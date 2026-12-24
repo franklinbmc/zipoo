@@ -1,10 +1,9 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/permissions_lib.php';
 
-session_start();
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -140,7 +139,7 @@ function save_group_settings(PDO $pdo, int $businessId, string $group, array $se
 
 try {
     $userId = require_user();
-    $pdo = db();
+    $pdo = vendor_db();
     ensure_settings_tables($pdo);
     $businessId = get_active_business_id($pdo, $userId);
     if ($businessId > 0) {

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/vat_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
@@ -11,7 +11,6 @@ use Dompdf\Options;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as MailException;
 
-session_start();
 
 function respond(int $status, array $payload): void
 {
@@ -272,7 +271,7 @@ function render_po_pdf(array $po, array $supplier, array $items, array $biz): st
 
 try {
     $userId = require_user();
-    $pdo = db();
+    $pdo = vendor_db();
     $biz = get_active_business($pdo, $userId);
 
     if (empty($biz)) {
@@ -280,6 +279,8 @@ try {
     }
 
     $businessId = (int) $biz['id'];
+    require_once __DIR__ . '/modules_lib.php';
+    require_business_module($pdo, $businessId, 'trade');
 
     ensure_vat_columns($pdo);
 

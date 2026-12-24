@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/laundry_lib.php';
 
-session_start();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -23,7 +23,7 @@ function load_billing_admin(PDO $pdo): array
 {
     $accounts = $pdo->query(
         'SELECT a.*, u.full_name AS owner_name, u.phone AS owner_phone,
-                s.status AS subscription_status, p.plan_name,
+                s.status AS subscription_status, s.grace_until, s.next_due_date, p.plan_name,
                 COALESCE(w.balance, 0) AS sms_balance,
                 (SELECT COUNT(*) FROM tbl_account_businesses ab WHERE ab.account_id = a.id) AS business_count,
                 (SELECT COUNT(*) FROM tbl_account_subscription_invoices i WHERE i.account_id = a.id AND i.status IN ("pending_payment","pending_review")) AS open_invoices
@@ -61,6 +61,11 @@ function load_billing_admin(PDO $pdo): array
     )->fetchAll(PDO::FETCH_ASSOC);
 
     return [
+        'sms_review_token' => $_SESSION['sms_review_token'] ??= bin2hex(random_bytes(24)),
+        'sms_review' => $pdo->query('SELECT n.id,n.order_id,n.updated_at,n.attempts,n.recipient,n.provider_id,n.milestone,b.business_name
+            FROM tbl_laundry_sms n LEFT JOIN tbl_businesses b ON b.id=n.business_id
+            WHERE n.status="unknown" OR (n.status="sending" AND n.updated_at < NOW() - INTERVAL 5 MINUTE)
+            ORDER BY n.id LIMIT 100')->fetchAll(PDO::FETCH_ASSOC),
         'accounts' => $accounts,
         'invoices' => $invoices,
         'lipa_transactions' => $transactions,
@@ -100,6 +105,7 @@ function parse_lipa_numbers(string $value): string
 try {
     $pdo = db();
     ensure_billing_tables($pdo);
+    laundry_sms_schema($pdo);
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         respond(200, ['ok' => true] + load_billing_admin($pdo));
@@ -110,40 +116,26 @@ try {
     }
 
     $action = trim((string) ($_POST['action'] ?? ''));
+    if ($action === 'review_laundry_sms') {
+        $decision = $_POST['decision'] ?? '';
+        if (empty($_SESSION['sms_review_token']) || !hash_equals($_SESSION['sms_review_token'], (string) ($_POST['token'] ?? ''))
+            || !in_array($decision, ['accepted','rejected'], true)) {
+            respond(403, ['ok'=>false, 'message'=>'Refresh Billing and confirm the gateway result.']);
+        }
+        laundry_sms_finish($pdo,(int) ($_POST['sms_id'] ?? 0),(int) ($_POST['attempts'] ?? 0),
+            $decision,'',(int) $_SESSION['saas_admin_id']);
+        respond(200, ['ok'=>true,'message'=>'SMS review saved.'] + load_billing_admin($pdo));
+    }
     if ($action === 'create_invoice') {
         $accountId = (int) ($_POST['account_id'] ?? 0);
         if ($accountId <= 0) {
             respond(422, ['ok' => false, 'message' => 'Choose an account.']);
         }
+        $exists = $pdo->prepare('SELECT id FROM tbl_billing_accounts WHERE id = ?');
+        $exists->execute([$accountId]);
+        if (!$exists->fetchColumn()) throw new DomainException('Billing account not found.');
         ensure_account_subscription($pdo, $accountId);
-        $stmt = $pdo->prepare(
-            'SELECT s.id AS subscription_id, s.businesses_paid_count, p.monthly_price, p.business_limit, p.extra_business_price
-             FROM tbl_account_subscriptions s
-             LEFT JOIN tbl_saas_plans p ON p.id = s.plan_id
-             WHERE s.account_id = :aid LIMIT 1'
-        );
-        $stmt->execute([':aid' => $accountId]);
-        $sub = $stmt->fetch(PDO::FETCH_ASSOC);
-        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM tbl_account_businesses WHERE account_id = :aid');
-        $countStmt->execute([':aid' => $accountId]);
-        $businessCount = (int) $countStmt->fetchColumn();
-        $paidBusinesses = max(1, (int) ($sub['businesses_paid_count'] ?? $businessCount ?: 1));
-        $included = max(1, (int) ($sub['business_limit'] ?? 1));
-        $extra = max(0, $paidBusinesses - $included);
-        $amount = (float) ($sub['monthly_price'] ?? 0) + ($extra * (float) ($sub['extra_business_price'] ?? 0));
-        $pdo->prepare(
-            'INSERT INTO tbl_account_subscription_invoices
-                (account_id, subscription_id, invoice_number, amount, businesses_count, extra_businesses_count, status, due_date)
-             VALUES
-                (:aid, :sid, :invoice_number, :amount, :businesses_count, :extra_businesses_count, "pending_payment", CURDATE())'
-        )->execute([
-            ':aid' => $accountId,
-            ':sid' => $sub['subscription_id'] ?? null,
-            ':invoice_number' => billing_generate_invoice_number($accountId),
-            ':amount' => $amount,
-            ':businesses_count' => $paidBusinesses,
-            ':extra_businesses_count' => $extra,
-        ]);
+        billing_issue_current_plan($pdo, $accountId);
         respond(201, ['ok' => true, 'message' => 'Invoice created.'] + load_billing_admin($pdo));
     }
 
@@ -152,11 +144,12 @@ try {
         if ($invoiceId <= 0) {
             respond(422, ['ok' => false, 'message' => 'Choose an invoice.']);
         }
-        $stmt = $pdo->prepare('SELECT * FROM tbl_account_subscription_invoices WHERE id = :id LIMIT 1');
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('SELECT * FROM tbl_account_subscription_invoices WHERE id = :id FOR UPDATE');
         $stmt->execute([':id' => $invoiceId]);
         $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$invoice) {
-            respond(404, ['ok' => false, 'message' => 'Invoice not found.']);
+        if (!$invoice || !in_array($invoice['status'], ['pending_payment','pending_review'], true)) {
+            throw new DomainException('Only an open invoice can be changed.');
         }
         $pdo->prepare('UPDATE tbl_account_subscription_invoices SET status = "paid", paid_at = NOW(), updated_at = NOW() WHERE id = :id')
             ->execute([':id' => $invoiceId]);
@@ -172,8 +165,15 @@ try {
             ':ref' => $invoice['payment_reference'],
             ':admin' => (int) $_SESSION['saas_admin_id'],
         ]);
-        $pdo->prepare('UPDATE tbl_account_subscriptions SET status = "active", current_period_start = CURDATE(), current_period_end = DATE_ADD(CURDATE(), INTERVAL 30 DAY), next_due_date = DATE_ADD(CURDATE(), INTERVAL 30 DAY), grace_until = DATE_ADD(CURDATE(), INTERVAL 37 DAY), updated_at = NOW() WHERE account_id = :aid')
-            ->execute([':aid' => $invoice['account_id']]);
+        if ($invoice['payment_reference']) {
+            $check = $pdo->prepare('SELECT id FROM tbl_account_subscription_invoices WHERE payment_reference = ? AND status = "paid" AND id <> ? FOR UPDATE');
+            $check->execute([$invoice['payment_reference'], $invoiceId]);
+            if ($check->fetchColumn()) throw new DomainException('Reference already paid.');
+            $pdo->prepare('UPDATE tbl_lipa_transactions SET status = "matched", invoice_id = ?, matched_at = NOW() WHERE reference = ? AND status IN ("review","unmatched")')
+                ->execute([$invoiceId, $invoice['payment_reference']]);
+        }
+        billing_renew($pdo, $invoice);
+        $pdo->commit();
         respond(200, ['ok' => true, 'message' => 'Invoice confirmed.'] + load_billing_admin($pdo));
     }
 
@@ -182,28 +182,18 @@ try {
         if ($invoiceId <= 0) {
             respond(422, ['ok' => false, 'message' => 'Choose an invoice.']);
         }
-        $stmt = $pdo->prepare('SELECT * FROM tbl_account_subscription_invoices WHERE id = :id LIMIT 1');
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('SELECT * FROM tbl_account_subscription_invoices WHERE id = :id FOR UPDATE');
         $stmt->execute([':id' => $invoiceId]);
         $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$invoice) {
-            respond(404, ['ok' => false, 'message' => 'Invoice not found.']);
+        if (!$invoice || !in_array($invoice['status'], ['pending_payment','pending_review'], true)) {
+            throw new DomainException('Only an open invoice can be changed.');
         }
-        $pdo->beginTransaction();
-        try {
-            $pdo->prepare('UPDATE tbl_lipa_transactions SET invoice_id = NULL, status = IF(status = "matched", "review", status), updated_at = NOW() WHERE invoice_id = :id')
-                ->execute([':id' => $invoiceId]);
-            $pdo->prepare('DELETE FROM tbl_account_payments WHERE invoice_id = :id')
-                ->execute([':id' => $invoiceId]);
-            $pdo->prepare('DELETE FROM tbl_account_subscription_invoices WHERE id = :id')
-                ->execute([':id' => $invoiceId]);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
-        respond(200, ['ok' => true, 'message' => 'Invoice deleted.'] + load_billing_admin($pdo));
+        $pdo->prepare('UPDATE tbl_lipa_transactions SET invoice_id = NULL WHERE invoice_id = ? AND status = "review"')->execute([$invoiceId]);
+        $pdo->prepare('DELETE FROM tbl_billing_claims WHERE invoice_id = ?')->execute([$invoiceId]);
+        $pdo->prepare('UPDATE tbl_account_subscription_invoices SET status = "cancelled" WHERE id = ?')->execute([$invoiceId]);
+        $pdo->commit();
+        respond(200, ['ok' => true, 'message' => 'Invoice cancelled.'] + load_billing_admin($pdo));
     }
 
     if ($action === 'adjust_sms') {
@@ -264,13 +254,17 @@ try {
         if ($transactionId <= 0) {
             respond(422, ['ok' => false, 'message' => 'Choose a transaction.']);
         }
-        $pdo->prepare('UPDATE tbl_lipa_transactions SET status = "ignored", notes = COALESCE(NULLIF(notes, ""), "Ignored by SaaS admin"), updated_at = NOW() WHERE id = :id')
+        $pdo->prepare('UPDATE tbl_lipa_transactions SET status = "ignored", note = COALESCE(NULLIF(note, ""), "Ignored by SaaS admin"), updated_at = NOW() WHERE id = :id AND status IN ("unmatched","review")')
             ->execute([':id' => $transactionId]);
         respond(200, ['ok' => true, 'message' => 'Transaction ignored.'] + load_billing_admin($pdo));
     }
 
     respond(400, ['ok' => false, 'message' => 'Unsupported billing action.']);
+} catch (DomainException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    respond(409, ['ok' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
     respond(500, ['ok' => false, 'message' => $e->getMessage()]);
 }
 

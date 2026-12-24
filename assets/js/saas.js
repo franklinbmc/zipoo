@@ -296,7 +296,7 @@ const renderBusinesses = (businesses) => {
 };
 
 const money = (value) => new Intl.NumberFormat("en-TZ", {
-  maximumFractionDigits: 0,
+  maximumFractionDigits: 2,
 }).format(Number(value || 0));
 
 const textOrDash = (value) => {
@@ -535,7 +535,7 @@ const renderPlans = (plans) => {
     row.className = "plan-row";
     row.dataset.planId = plan.id;
     row.innerHTML = `
-      <div><strong>${plan.plan_name}</strong><span>${plan.notes || "No notes"} · ${plan.business_count || 0} businesses</span></div>
+      <div><strong></strong><span></span></div>
       <b>TZS ${money(plan.monthly_price)}</b>
       <span>${plan.user_limit} users</span>
       <span>${plan.business_limit} businesses</span>
@@ -545,11 +545,16 @@ const renderPlans = (plans) => {
         <button type="button" data-plan-delete="${plan.id}">Delete</button>
       </div>
     `;
+    row.querySelector("strong").textContent = plan.plan_name;
+    row.querySelector("span").textContent = (plan.notes || "No notes") + " | " + plan.business_count + " businesses";
     row.querySelector("[data-plan-edit]").addEventListener("click", () => {
       const form = document.querySelector("[data-plan-form]");
       form.plan_id.value = plan.id;
       form.plan_name.value = plan.plan_name || "";
       form.monthly_price.value = plan.monthly_price || "0";
+      for (const field of ["extra_user_price", "extra_business_price", "included_sms"]) {
+        form.elements[field].value = plan[field] ?? "0";
+      }
       form.user_limit.value = plan.user_limit || "1";
       form.business_limit.value = plan.business_limit || "1";
       form.status.value = plan.status || "active";
@@ -566,6 +571,31 @@ const setupPlansPage = async () => {
   if (!form || !list) return;
   const status = form.querySelector("[data-plan-status]");
   const endpoint = `${getBasePath()}api/saas-plans.php`;
+  const prices = document.querySelector("[data-module-prices]");
+  const feedback = prices.querySelector("[data-module-status]");
+  const save = prices.querySelector("button");
+  let token;
+  const message = (text, failed) => {
+    feedback.hidden = false;
+    feedback.textContent = text;
+    feedback.classList.toggle("error", failed);
+  };
+  prices.addEventListener("submit", async event => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      const body = new FormData(prices);
+      body.set("action", "save_module_prices");
+      body.set("token", token);
+      const result = await fetch(endpoint, {method: "POST", body});
+      const data = await result.json();
+      message(data.message, !result.ok || !data.ok);
+    } catch {
+      message("Unable to save prices. Check your connection.", true);
+    } finally {
+      save.disabled = false;
+    }
+  });
 
   const load = async () => {
     const response = await fetch(endpoint);
@@ -574,10 +604,23 @@ const setupPlansPage = async () => {
       return;
     }
     const payload = await response.json();
-    if (response.ok && payload.ok) renderPlans(payload.plans || []);
+    if (!response.ok || !payload.ok) return message(payload.message || "Unable to load prices.", true);
+    renderPlans(payload.plans || []);
+    token = payload.token;
+    for (const [key, mod] of Object.entries(payload.modules)) {
+      const label = document.createElement("label");
+      const name = document.createElement("span");
+      name.textContent = mod.label + " (TZS)";
+      const input = document.createElement("input");
+      Object.assign(input, {type:"number", min:"0", step:"0.01", required:true,
+        name:"prices[" + key + "]", value:mod.monthly_price});
+      label.append(name, input);
+      feedback.before(label);
+    }
+    save.disabled = false;
   };
 
-  await load();
+  await load().catch(() => message("Unable to load plans. Refresh to retry.", true));
 
   document.querySelector("[data-new-plan]")?.addEventListener("click", () => {
     form.reset();
@@ -652,6 +695,37 @@ const setupSaasBillingPage = async () => {
   const render = (payload) => {
     const accounts = payload.accounts || [];
     const invoices = payload.invoices || [];
+    const review = root.querySelector("[data-sms-review]");
+    if (review) {
+      const pending = payload.sms_review || [];
+      review.hidden = !pending.length;
+      review.querySelector("[data-sms-review-list]").replaceChildren(...pending.map(job=>{
+        const row = document.createElement("article");
+        row.className = "admin-data-row";
+        const info = document.createElement("div");
+        const stage = {0:"Received",2:"Ready",3:"Collected"}[job.milestone];
+        info.textContent = [job.business_name, "Order #" + job.order_id, stage, job.recipient, job.updated_at, job.provider_id].filter(Boolean).join(" · ");
+        const actions = document.createElement("div");
+        actions.className = "admin-row-actions";
+        for (const [decision,label] of [["accepted","Confirm accepted"],["rejected","Refund 1 credit"]]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.onclick = async () => {
+            if (!window.confirm(label + " for order #" + job.order_id + " after checking MegaSMS?")) return;
+            const body = new FormData();
+            for (const [key,value] of Object.entries({action:"review_laundry_sms",decision,sms_id:job.id,
+                attempts:job.attempts,token:payload.sms_review_token})) body.set(key,value);
+            button.disabled = true;
+            try { await postAction(body); } catch { setStatus("Refresh to check the SMS review result.",true); }
+            finally { button.disabled = false; }
+          };
+          actions.append(button);
+        }
+        row.append(info,actions);
+        return row;
+      }));
+    }
     const transactions = payload.lipa_transactions || [];
     const devices = payload.lipa_devices || [];
     const settings = payload.lipa_settings || {};
@@ -679,6 +753,10 @@ const setupSaasBillingPage = async () => {
       blocks[1].querySelector("strong").textContent = textOrDash(account.owner_name);
       blocks[1].querySelector("span").textContent = `${textOrDash(account.owner_phone)} · SMS ${money(account.sms_balance)}`;
       row.querySelector("b").textContent = `${account.open_invoices || 0} open`;
+      row.querySelector("b").textContent += " | " + (account.subscription_status || "No subscription");
+      if (account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
+      if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + account.next_due_date;
+      row.querySelector("[data-create-invoice]").disabled = Number(account.open_invoices) > 0;
       return row;
     }));
 
@@ -695,19 +773,33 @@ const setupSaasBillingPage = async () => {
       row.querySelector("span").textContent = `${invoice.owner_name || invoice.account_name || "Account"} · ${invoice.due_date || ""}`;
       row.querySelectorAll("strong")[1].textContent = `TZS ${money(invoice.amount)}`;
       row.querySelectorAll("span")[1].textContent = invoice.payment_reference || "No reference yet";
+      if (invoice.price_snapshot) {
+        const quote = JSON.parse(invoice.price_snapshot);
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Charges";
+        details.append(summary);
+        for (const [label, amount] of [[quote.plan, quote.base], ...quote.modules.map(m => [m.business + " / " + m.label, m.price]),
+          ["Extra businesses", quote.business_fee], ["Extra users", quote.user_fee]]) {
+          const line = document.createElement("p");
+          line.textContent = label + " | TZS " + money(amount);
+          details.append(line);
+        }
+        row.firstElementChild.append(details);
+      }
       row.querySelector("b").textContent = invoice.status || "pending";
-      if (invoice.status !== "paid") {
+      if (["pending_review","pending_payment"].includes(invoice.status)) {
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.confirmInvoice = invoice.id;
         button.textContent = "Confirm";
         row.querySelector(".admin-row-actions").appendChild(button);
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.dataset.deleteInvoice = invoice.id;
+        deleteButton.textContent = "Cancel";
+        row.querySelector(".admin-row-actions").appendChild(deleteButton);
       }
-      const deleteButton = document.createElement("button");
-      deleteButton.type = "button";
-      deleteButton.dataset.deleteInvoice = invoice.id;
-      deleteButton.textContent = "Delete";
-      row.querySelector(".admin-row-actions").appendChild(deleteButton);
       return row;
     }));
 
@@ -806,7 +898,7 @@ const setupSaasBillingPage = async () => {
       return;
     }
     if (deleteInvoice) {
-      if (!window.confirm("Delete this invoice? Paid invoices and their payment record will also be removed.")) return;
+      if (!window.confirm("Cancel this open invoice? It will remain in the billing history.")) return;
       body.set("action", "delete_invoice");
       body.set("invoice_id", deleteInvoice.dataset.deleteInvoice);
       await postAction(body);

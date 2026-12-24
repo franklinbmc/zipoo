@@ -1,10 +1,9 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/uploaded_files_lib.php';
 
-session_start();
 
 $userId = (int) ($_SESSION['zipoo_user_id'] ?? 0);
 $businessId = (int) ($_SESSION['zipoo_business_id'] ?? 0);
@@ -16,7 +15,7 @@ if ($userId <= 0 || $id <= 0) {
 }
 
 try {
-    $pdo = db();
+    $pdo = vendor_db();
     ensure_uploaded_files_table($pdo);
 
     $stmt = $pdo->prepare(

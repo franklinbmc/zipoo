@@ -1,0 +1,231 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/accounts_lib.php';
+require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/customers_lib.php';
+require_once __DIR__ . '/laundry_sms_lib.php';
+
+const LAUNDRY_STAGES = ['Received', 'Cleaning', 'Ready', 'Collected', 'Cancelled'];
+
+function laundry_schema(PDO $pdo): void
+{
+    ensure_customers_table($pdo);
+    laundry_sms_schema($pdo);
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_orders (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id BIGINT UNSIGNED NOT NULL,
+        customer VARCHAR(120) NOT NULL, garments VARCHAR(255) NOT NULL, due_date DATE NOT NULL,
+        stage TINYINT UNSIGNED NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX queue (business_id, stage, due_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    // Existing queue tickets keep their number and stage. Null items denotes a legacy ticket.
+    $columns = array_column($pdo->query('SHOW COLUMNS FROM tbl_laundry_orders')->fetchAll(), 'Field');
+    $changes = [];
+    foreach ([
+        'sms_enabled' => 'TINYINT NOT NULL DEFAULT 1',
+        'customer_id' => 'BIGINT UNSIGNED NULL', 'phone' => 'VARCHAR(50) NULL',
+        'pickup_time' => 'TIME NULL', 'rack' => 'VARCHAR(50) NULL', 'notes' => 'TEXT NULL',
+        'items' => 'TEXT NULL', 'discount' => 'DECIMAL(14,2) NOT NULL DEFAULT 0',
+        'total' => 'DECIMAL(14,2) NOT NULL DEFAULT 0', 'paid' => 'DECIMAL(14,2) NOT NULL DEFAULT 0',
+        'revision' => 'INT UNSIGNED NOT NULL DEFAULT 0', 'currency' => 'VARCHAR(10) NOT NULL DEFAULT "TZS"',
+    ] as $key => $definition) {
+        if (!in_array($key, $columns, true)) $changes[] = "ADD COLUMN $key $definition";
+    }
+    if ($changes) $pdo->exec('ALTER TABLE tbl_laundry_orders ' . implode(', ', $changes));
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_rates (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id BIGINT UNSIGNED NOT NULL,
+        garment VARCHAR(80) NOT NULL, service VARCHAR(80) NOT NULL, unit VARCHAR(8) NOT NULL,
+        price DECIMAL(14,2) NOT NULL, active TINYINT NOT NULL DEFAULT 1,
+        UNIQUE KEY rate (business_id, garment, service, unit)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_events (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id BIGINT UNSIGNED NOT NULL,
+        order_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL,
+        request_key VARCHAR(64) NOT NULL, description VARCHAR(500) NOT NULL,
+        amount DECIMAL(14,2) NOT NULL DEFAULT 0, txn_id BIGINT UNSIGNED NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY request_once (business_id,request_key), KEY history (business_id,order_id),
+        KEY activity (business_id,created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+}
+
+function laundry_text($input, int $limit, bool $required = false): string
+{
+    if (!is_string($input)) throw new DomainException('Invalid text field.');
+    $value = trim($input);
+    if (($required && $value === '') || mb_strlen($value) > $limit) {
+        throw new DomainException("Check required fields and text length (maximum $limit characters).");
+    }
+    return $value;
+}
+
+function laundry_number($input, bool $positive = false): int
+{
+    if (!is_scalar($input) || !preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D', (string) $input)) {
+        throw new DomainException('Enter a non-negative number with up to two decimal places.');
+    }
+    $amount = billing_cents((string) $input);
+    if ($positive && !$amount) throw new DomainException('Quantity and unit price must be positive.');
+    return $amount;
+}
+
+function laundry_items(array $data): array
+{
+    $items = $data['items'] ?? [];
+    if (!is_array($items) || !$items || count($items) > 50) throw new DomainException('Enter 1 to 50 order lines.');
+    $lines = [];
+    $subtotal = 0;
+    foreach ($items as $item) {
+        $unit = $item['unit'] ?? '';
+        $qty = laundry_number($item['qty'] ?? '', true);
+        $price = laundry_number($item['price'] ?? '', true);
+        if (!in_array($unit, ['pc','kg'], true) || $qty > 100000 || ($unit === 'pc' && $qty % 100)) {
+            throw new DomainException('Use whole pieces or a weight in kg, up to 1,000 per line.');
+        }
+        $amount = intdiv($price * $qty + 50, 100);
+        if (!$amount) throw new DomainException('Line total is too small.');
+        $subtotal += $amount;
+        $lines[] = [
+            'garment' => laundry_text($item['garment'] ?? '', 80, true),
+            'service' => laundry_text($item['service'] ?? '', 80, true),
+            'details' => laundry_text($item['details'] ?? '', 160),
+            'unit' => $unit, 'qty' => billing_money($qty), 'price' => billing_money($price),
+            'amount' => billing_money($amount),
+        ];
+    }
+    $discount = laundry_number($data['discount'] ?? '0');
+    if ($discount >= $subtotal || $subtotal > 999999999999) throw new DomainException('Check the total and discount.');
+    return [$lines, billing_money($discount), billing_money($subtotal - $discount)];
+}
+
+function laundry_payment(PDO $pdo, int $bid, int $uid, int $id, int $amount, array $data): int
+{
+    $stmt = $pdo->prepare('SELECT id FROM tbl_accounts WHERE business_id = ? AND id = ? AND status = "active" FOR UPDATE');
+    $stmt->execute([$bid, $data['account'] ?? 0]);
+    $account = (int) $stmt->fetchColumn();
+    if (!$account) throw new DomainException('Select an active receiving account.');
+    $ref = laundry_text($data['reference'] ?? '', 100);
+    return post_account_txn($pdo, $bid, $account, 'in', 'invoice_payment', $amount / 100, 'LAUNDRY',
+        (string) $id, trim("Laundry #$id $ref"), $uid);
+}
+
+function laundry_order(PDO $pdo, int $bid, int $id, bool $lock = false): array
+{
+    $stmt = $pdo->prepare('SELECT * FROM tbl_laundry_orders WHERE business_id = ? AND id = ?' . ($lock ? ' FOR UPDATE' : ''));
+    $stmt->execute([$bid, $id]);
+    $order = $stmt->fetch();
+    if (!$order) throw new DomainException('Order not found in this business.');
+    $order['items'] = json_decode($order['items'] ?? '[]', true, 512, JSON_THROW_ON_ERROR);
+    if (!$lock) {
+        $stmt = $pdo->prepare('SELECT e.description, e.amount, e.created_at, u.full_name, a.name AS account, t.notes AS reference
+            FROM tbl_laundry_events e LEFT JOIN tbl_users u ON u.id=e.user_id
+            LEFT JOIN tbl_account_transactions t ON t.id=e.txn_id AND t.business_id=e.business_id
+            LEFT JOIN tbl_accounts a ON a.id=t.account_id AND a.business_id=e.business_id
+            WHERE e.business_id=? AND e.order_id=? ORDER BY e.id');
+        $stmt->execute([$bid, $id]);
+        $order['events'] = $stmt->fetchAll();
+        $stmt = $pdo->prepare('SELECT id, milestone, status, attempts, recipient, message, provider_id, updated_at
+            FROM tbl_laundry_sms WHERE business_id=? AND order_id=? ORDER BY id DESC');
+        $stmt->execute([$bid, $id]);
+        $order['sms'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+    return $order;
+}
+
+function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $currency, ?callable $send = null): int
+{
+    $key = $data['key'] ?? '';
+    if (!is_string($key) || !preg_match('/^[A-Za-z0-9-]{16,64}$/D', $key)) throw new DomainException('Please refresh the page.');
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare('SELECT order_id FROM tbl_laundry_events WHERE business_id=? AND request_key=? AND user_id=?');
+    $stmt->execute([$bid, $key, $uid]);
+    if ($existing = $stmt->fetchColumn()) {
+        $pdo->commit();
+        return (int) $existing;
+    }
+    $action = $data['action'];
+    $id = (int) ($data['id'] ?? 0);
+    $amount = 0;
+    $txn = null;
+    $stage = 0;
+    $paid = 0;
+    if ($action !== 'create') {
+        $order = laundry_order($pdo, $bid, $id, true);
+        $stage = (int) $order['stage'];
+        $paid = billing_cents($order['paid']);
+        if ((int) ($data['revision'] ?? -1) !== (int) $order['revision']) {
+            throw new DomainException('This order has changed. Reopen it to see the latest details.');
+        }
+        if ($stage >= 3) throw new DomainException('This order is already closed.');
+    }
+    if (in_array($action, ['create','edit'], true)) {
+        [$lines, $discount, $total] = laundry_items($data);
+        $customer = laundry_text($data['customer'] ?? '', 120, true);
+        $phone = laundry_text($data['phone'] ?? '', 50);
+        if ($phone !== '' && !preg_match('/^\+?[0-9 ()-]{6,30}$/D', $phone)) throw new DomainException('Check the phone number.');
+        $due = laundry_text($data['due'] ?? '', 10, true);
+        $time = laundry_text($data['time'] ?? '', 5, true);
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i', "$due $time");
+        if (!$date || $date->format('Y-m-d H:i') !== "$due $time" || (int) $date->format('Y') < 1000) {
+            throw new DomainException('Select a valid pickup date and time.');
+        }
+        $customerId = null;
+        if ($phone !== '') {
+            $find = $pdo->prepare('SELECT id FROM tbl_customers WHERE business_id=? AND phone=? LIMIT 1');
+            $find->execute([$bid, $phone]);
+            $customerId = $find->fetchColumn();
+            if (!$customerId) {
+                $pdo->prepare('INSERT INTO tbl_customers (business_id,full_name,phone) VALUES (?,?,?)')
+                    ->execute([$bid, $customer, $phone]);
+                $customerId = $pdo->lastInsertId();
+            }
+        }
+        $summary = mb_substr(implode(', ', array_map(fn($l) => (float) $l['qty'] . ' ' . $l['unit'] . ' ' . $l['garment'], $lines)), 0, 255);
+        $smsEnabled = (int) (bool) ($data['sms_enabled'] ?? $order['sms_enabled'] ?? true);
+        $fields = [$smsEnabled, $customerId, $customer, $phone, $summary, $due, $time, laundry_text($data['rack'] ?? '', 50),
+            laundry_text($data['notes'] ?? '', 600), json_encode($lines, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $discount, $total];
+        $set = 'sms_enabled=?,customer_id=?,customer=?,phone=?,garments=?,due_date=?,pickup_time=?,rack=?,notes=?,items=?,discount=?,total=?';
+        if ($action === 'create') {
+            $pdo->prepare("INSERT INTO tbl_laundry_orders SET $set, business_id=?, currency=?")->execute([...$fields,$bid,$currency]);
+            $id = (int) $pdo->lastInsertId();
+            $amount = laundry_number($data['amount'] ?? '0');
+            $event = 'Order received';
+        } else {
+            $pdo->prepare("UPDATE tbl_laundry_orders SET $set WHERE business_id=? AND id=?")->execute([...$fields,$bid,$id]);
+            $event = 'Order updated from ' . $order['total'] . ' to ' . $total;
+        }
+        if ($paid + $amount > billing_cents($total)) throw new DomainException('Total cannot be lower than payments.');
+    } elseif ($action === 'pay') {
+        $amount = laundry_number($data['amount'] ?? '', true);
+        if ($paid + $amount > billing_cents($order['total'])) throw new DomainException('Payment exceeds the outstanding balance.');
+        $event = 'Payment received';
+    } elseif ($action === 'advance') {
+        if ($stage === 2 && $paid !== billing_cents($order['total'])) throw new DomainException('Settle the balance before collection.');
+        ++$stage;
+        $event = LAUNDRY_STAGES[$stage];
+        if ($stage === 3) $event .= ' by ' . laundry_text($data['collector'] ?? '', 120, true);
+    } elseif ($action === 'cancel') {
+        if ($paid) throw new DomainException('Only unpaid orders can be cancelled.');
+        $stage = 4;
+        $event = 'Cancelled: ' . laundry_text($data['reason'] ?? '', 180, true);
+    } else {
+        throw new DomainException('Unknown order action.');
+    }
+    if ($amount) $txn = laundry_payment($pdo, $bid, $uid, $id, $amount, $data);
+    $pdo->prepare('UPDATE tbl_laundry_orders SET paid=?, stage=?, revision=revision+1 WHERE business_id=? AND id=?')
+        ->execute([billing_money($paid + $amount), $stage, $bid, $id]);
+    $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
+        VALUES (?,?,?,?,?,?,?)')->execute([$bid,$id,$uid,$key,$event,billing_money($amount),$txn]);
+    $smsId = null;
+    if ($action === 'create' || ($action === 'advance' && in_array($stage, [2,3], true))) {
+        $eventId = (int) $pdo->lastInsertId();
+        $notify = (bool) ($smsEnabled ?? $order['sms_enabled']);
+        $pdo->prepare('INSERT INTO tbl_laundry_sms (business_id,order_id,event_id,milestone,status)
+            VALUES (?,?,?,?,?)')->execute([$bid,$id,$eventId,$stage,$notify ? 'queued' : 'opted_out']);
+        if ($notify) $smsId = (int) $pdo->lastInsertId();
+    }
+    $pdo->commit();
+    if ($smsId !== null) laundry_sms_dispatch($pdo,$bid,$smsId,null,$send);
+    return $id;
+}

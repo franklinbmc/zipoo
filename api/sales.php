@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/audit_lib.php';
@@ -17,7 +17,6 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 
-session_start();
 
 function respond(int $status, array $payload): void
 {
@@ -476,10 +475,12 @@ function export_sales_report_pdf(PDO $pdo, int $businessId, string $range): void
 }
 
 try {
-    $pdo = db();
+    $pdo = vendor_db();
     $userId = require_user();
     $biz = get_active_business($pdo, $userId);
     $businessId = (int) ($biz['id'] ?? 0);
+    require_once __DIR__ . '/modules_lib.php';
+    require_business_module($pdo, $businessId, 'trade');
     if ($businessId <= 0) {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }

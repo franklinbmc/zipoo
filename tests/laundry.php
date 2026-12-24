@@ -1,0 +1,39 @@
+<?php
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+require_once __DIR__ . '/../api/laundry_lib.php';
+
+$shirt = ['garment'=>'Shirt', 'service'=>'Press', 'unit'=>'pc', 'qty'=>'2', 'price'=>'2000'];
+$load = ['garment'=>'Bedding', 'service'=>'Wash', 'unit'=>'kg', 'qty'=>'1.25', 'price'=>'3200'];
+[$lines, $discount, $total] = laundry_items(['items'=>[$shirt, $load], 'discount'=>'500']);
+if ($total !== '7500.00' || $discount !== '500.00' || $lines[1]['amount'] !== '4000.00') {
+    throw new RuntimeException('Incorrect order total.');
+}
+[, , $rounded] = laundry_items(['items'=>[array_replace($load, ['qty'=>'0.50', 'price'=>'10.01'])]]);
+if ($rounded !== '5.01') throw new RuntimeException('Incorrect rounding.');
+
+$cases = [
+    ['items'=>[]],
+    ['items'=>array_fill(0, 51, $shirt)],
+    ['items'=>[$shirt], 'discount'=>'5000'],
+    ['items'=>[$shirt], 'discount'=>'-1'],
+    ['items'=>[array_replace($shirt, ['qty'=>'1.5'])]],
+    ['items'=>[array_replace($load, ['qty'=>'1001'])]],
+    ['items'=>[array_replace($load, ['unit'=>'unknown'])]],
+    ['items'=>[array_replace($load, ['price'=>'0'])]],
+    ['items'=>[array_replace($load, ['price'=>'3.141'])]],
+    ['items'=>[array_replace($shirt, ['service'=>''])]],
+];
+foreach ($cases as $case) {
+    try {
+        laundry_items($case);
+    } catch (DomainException) {
+        continue;
+    }
+    throw new RuntimeException('Invalid laundry order accepted: ' . json_encode($case));
+}
+echo "Laundry pricing and validation passed.\n";

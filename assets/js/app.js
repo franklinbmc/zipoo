@@ -3363,11 +3363,10 @@ const setupBillingPage = () => {
 
   const planEl = document.querySelector("[data-billing-plan]");
   const businessesEl = document.querySelector("[data-billing-businesses]");
-  const paidBusinessesEl = document.querySelector("[data-billing-paid-businesses]");
+  const usersEl = page.querySelector("[data-billing-users]");
   const totalEl = document.querySelector("[data-billing-total]");
   const smsEl = document.querySelector("[data-billing-sms]");
   const plansEl = document.querySelector("[data-billing-plans]");
-  const paidBusinessInput = document.querySelector("[data-billing-paid-business-input]");
   const planStatus = document.querySelector("[data-billing-plan-status]");
   const lipaNumbersEl = document.querySelector("[data-lipa-numbers]");
   const invoicesEl = document.querySelector("[data-billing-invoices]");
@@ -3379,7 +3378,7 @@ const setupBillingPage = () => {
   const refError = document.querySelector("[data-billing-reference-error]");
   const submitBtn = document.querySelector("[data-billing-reference-submit]");
 
-  const money = (value) => `TZS ${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  const money = (value) => `TZS ${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
     "<": "&lt;",
@@ -3388,20 +3387,25 @@ const setupBillingPage = () => {
     "'": "&#39;",
   }[char]));
   const badgeClass = (status) => status === "paid" ? "approved" : (status === "pending_review" ? "pending" : "rejected");
-  let billingState = {};
-  const getPaidBusinessCount = () => {
-    const associated = Math.max(1, Number(billingState.business_count || 1));
-    const value = Math.max(1, Number(paidBusinessInput?.value || billingState.paid_businesses_count || associated));
-    return Math.min(value, associated);
-  };
-  const planTotal = (plan, paidBusinessCount) => {
-    const included = Math.max(1, Number(plan.business_limit || 1));
-    const extra = Math.max(0, Number(paidBusinessCount || 0) - included);
-    return {
-      included,
-      extra,
-      amount: Number(plan.monthly_price || 0) + (extra * Number(plan.extra_business_price || 0)),
+  const renderBreakdown = (root, quote) => {
+    root.replaceChildren();
+    if (!quote) return;
+    const line = (title, value) => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:12px;justify-content:space-between;padding:6px 0;font-size:13px;overflow-wrap:anywhere";
+      const label = document.createElement("span");
+      label.textContent = title;
+      const price = document.createElement("strong");
+      price.style.whiteSpace = "nowrap";
+      price.textContent = money(value);
+      row.append(label, price);
+      root.append(row);
     };
+    line(quote.plan + " plan", quote.base);
+    for (const mod of quote.modules) line(mod.business + " / " + mod.label, mod.price);
+    if (quote.extra_businesses) line(quote.extra_businesses + " extra businesses", quote.business_fee);
+    if (quote.extra_users) line(quote.extra_users + " extra users", quote.user_fee);
+    line("Monthly total", quote.total);
   };
 
   const openReferenceModal = (invoiceId) => {
@@ -3419,39 +3423,47 @@ const setupBillingPage = () => {
   };
 
   const render = (data) => {
-    billingState = data || {};
+    renderBreakdown(page.querySelector("[data-billing-breakdown]"), data.quote);
     const sub = data.subscription || {};
-    if (planEl) planEl.textContent = sub.plan_name || "-";
+    if (planEl) planEl.textContent = [sub.plan_name, sub.billing_state || sub.status, sub.next_due_date && "Due " + sub.next_due_date, sub.billing_state === "grace" && "Grace until " + sub.grace_until].filter(Boolean).join(" | ");
     if (businessesEl) businessesEl.textContent = `${data.business_count || 0} associated`;
-    if (paidBusinessesEl) paidBusinessesEl.textContent = `${data.paid_businesses_count || 1} paid • ${data.extra_businesses || 0} extra`;
+    if (usersEl) usersEl.textContent = String(data.quote?.users ?? "-");
+    const notice = page.querySelector("[data-billing-notice]");
+    notice.hidden = !["grace", "suspended", "cancelled"].includes(sub.status);
+    notice.textContent = sub.status === "grace"
+      ? "Please pay by " + sub.grace_until + " to avoid suspension."
+      : Number(sub.billing_hold) ? "Your seven-day grace period has ended. Pay the open invoice below to restore access automatically."
+      : "Your account is on hold. Contact support for assistance.";
     if (totalEl) totalEl.textContent = money(data.estimated_monthly_total);
     if (smsEl) smsEl.textContent = `${Number(data.sms_balance || 0).toLocaleString("en-US")} SMS`;
-    if (paidBusinessInput) {
-      paidBusinessInput.max = String(Math.max(1, Number(data.business_count || 1)));
-      paidBusinessInput.value = String(data.paid_businesses_count || data.business_count || 1);
-    }
+
 
     const plans = Array.isArray(data.plans) ? data.plans : [];
     plansEl?.replaceChildren(...(plans.length ? plans.map((plan) => {
       const current = String(plan.id) === String(sub.plan_id || "");
-      const paidCount = getPaidBusinessCount();
-      const calc = planTotal(plan, paidCount);
+
       const row = document.createElement("div");
       row.className = "settings-list-row";
       row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;";
       const left = document.createElement("div");
       left.style.minWidth = "0";
-      left.innerHTML = `<strong style="display:block;color:var(--color-navy);font-size:0.92rem;">${escapeHtml(plan.plan_name || "Plan")}</strong><small style="display:block;color:var(--color-muted);font-size:0.76rem;margin-top:3px;">Paying for ${paidCount} of ${Number(data.business_count || 0)} associated businesses • includes ${Number(plan.business_limit || 1)} • ${calc.extra} extra • ${Number(plan.included_sms || 0).toLocaleString("en-US")} SMS</small>`;
+      left.innerHTML = `<strong style="display:block;color:var(--color-navy);font-size:0.92rem;">${escapeHtml(plan.plan_name || "Plan")}</strong><small style="display:block;color:var(--color-muted);font-size:0.76rem;margin-top:3px;">Includes ${Number(plan.business_limit)} businesses and ${Number(plan.user_limit)} users • ${Number(plan.included_sms || 0).toLocaleString("en-US")} SMS</small>`;
       const right = document.createElement("div");
       right.style.cssText = "display:flex;align-items:center;gap:8px;flex:0 0 auto;";
       const amount = document.createElement("strong");
       amount.style.cssText = "color:var(--color-navy);white-space:nowrap;font-size:0.9rem;";
-      amount.textContent = money(calc.amount);
+      amount.textContent = money(plan.estimate);
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = current ? "btn btn-outline btn-sm" : "btn btn-primary btn-sm";
       btn.dataset.billingChoosePlan = plan.id;
-      btn.textContent = current ? "Update" : "Choose";
+      btn.dataset.total = plan.estimate;
+      btn.disabled = (data.invoices || []).some(i => ["pending_payment","pending_review"].includes(i.status));
+      btn.textContent = btn.disabled ? "Invoice open" : current ? "Renew" : "Choose";
+      if (Number(plan.estimate) === 0) {
+        btn.disabled = true;
+        btn.textContent = current ? "Free" : "Contact support";
+      }
       right.append(amount, btn);
       row.append(left, right);
       return row;
@@ -3488,11 +3500,22 @@ const setupBillingPage = () => {
       const amount = document.createElement("strong");
       amount.style.cssText = "color:var(--color-navy);white-space:nowrap;font-size:0.9rem;";
       amount.textContent = money(invoice.amount);
+      row.style.flexWrap = "wrap";
+      right.style.flexWrap = "wrap";
+      if (invoice.price_snapshot) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Charges";
+        const lines = document.createElement("div");
+        renderBreakdown(lines, JSON.parse(invoice.price_snapshot));
+        details.append(summary, lines);
+        left.append(details);
+      }
       const badge = document.createElement("span");
       badge.className = `badge-status ${badgeClass(invoice.status)}`;
-      badge.textContent = invoice.status || "pending";
+      badge.textContent = invoice.status === "pending_payment" && invoice.payment_reference ? "Awaiting SMS" : invoice.status || "pending";
       right.append(amount, badge);
-      if (invoice.status !== "paid") {
+      if (data.lipa_enabled && invoice.status === "pending_payment" && !invoice.payment_reference) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-primary btn-sm";
@@ -3510,9 +3533,7 @@ const setupBillingPage = () => {
     })()]));
   };
 
-  paidBusinessInput?.addEventListener("input", () => {
-    if (billingState?.plans) render(billingState);
-  });
+
 
   plansEl?.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-billing-choose-plan]");
@@ -3527,7 +3548,7 @@ const setupBillingPage = () => {
       const body = new FormData();
       body.set("action", "choose_plan");
       body.set("plan_id", button.dataset.billingChoosePlan);
-      body.set("paid_businesses_count", String(getPaidBusinessCount()));
+      body.set("expected_total", button.dataset.total);
       const res = await fetch(`${getBasePath()}api/billing.php`, { method: "POST", body });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.message || "Unable to choose plan.");
@@ -11867,6 +11888,139 @@ const setupSupportModal = () => {
   });
 };
 
+const setupBusinessModules = async () => {
+  const main = document.querySelector(".dashboard-main");
+  if (!main) return;
+
+  const bar = document.createElement("nav");
+  bar.setAttribute("aria-label", "Business modules");
+  bar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px";
+  main.prepend(bar);
+  const dialog = document.createElement("dialog");
+  dialog.style.cssText = "margin:auto;border:0;border-radius:18px;padding:20px;width:min(92vw,440px);max-height:82dvh;color:var(--color-navy);box-shadow:0 10px 60px #12274e40";
+  document.body.append(dialog);
+  const element = (tag, text) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+  };
+  const error = element("p", "");
+  error.setAttribute("role", "alert");
+  error.style.color = "#ae283d";
+  const showError = err => {
+    error.textContent = err.message;
+    (dialog.open ? dialog : bar).append(error);
+  };
+  const button = (title, action, primary = false) => {
+    const btn = element("button", title);
+    btn.type = "button";
+    btn.className = primary ? "btn btn-primary btn-sm" : "btn btn-sm";
+    btn.style.cssText = "width:auto;border:1px solid #cad8e6;border-radius:12px;padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer";
+    if (!primary) {
+      btn.style.background = "#eff5fb";
+      btn.style.color = "var(--color-navy)";
+    }
+    btn.onclick = async () => {
+      btn.disabled = true;
+      error.remove();
+      try { await action(); } catch (err) { showError(err); }
+      finally { btn.disabled = false; }
+    };
+    return btn;
+  };
+  let state;
+  const request = async (action, body) => {
+    if (body) {
+      body.set("action", action);
+      body.set("business", state.bid);
+      body.set("token", state.token);
+    }
+    const url = getBasePath() + "api/modules.php?action=" + action;
+    const res = await fetch(url, {method: body ? "POST" : "GET", body, cache: "no-store"});
+    const data = await res.json();
+    if (!res.ok || data.ok === false) throw new Error(data.message || "Modules unavailable");
+    return data;
+  };
+  const open = title => {
+    const close = button("Close", () => dialog.close());
+    close.style.float = "right";
+    dialog.replaceChildren(close, element("small", state.name), element("h3", title));
+    if (!dialog.open) dialog.showModal();
+  };
+  const configure = () => {
+    open("Business modules");
+    const form = document.createElement("form");
+    for (const [key, mod] of Object.entries(state.catalog)) {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:15px 0;border-bottom:1px solid #e3eaf1";
+      const box = document.createElement("input");
+      Object.assign(box, {type:"checkbox", name:"enabled[]", value:key, checked:state.enabled.includes(key)});
+      const price = element("strong", "TZS " + Number(mod.monthly_price).toLocaleString("en-US"));
+      price.style.cssText = "margin-left:auto;white-space:nowrap";
+      row.append(box, mod.label, price);
+      form.append(row);
+    }
+    const subtotal = element("strong", "");
+    const update = () => {
+      const amount = new FormData(form).getAll("enabled[]").reduce((sum, key) => sum + Math.round(Number(state.catalog[key].monthly_price) * 100), 0);
+      subtotal.textContent = "Modules per month: TZS " + (amount / 100).toLocaleString("en-US");
+    };
+    form.addEventListener("change", update);
+    update();
+    dialog.append(form, subtotal, element("p", "Prices apply to this business in addition to the plan. Changes affect the next invoice. Disabling a module keeps its data."), button("Save modules", async () => {
+      await request("save", new FormData(form));
+      location.reload();
+    }, true));
+  };
+  try {
+    state = await request("list");
+    if (state.graceUntil) {
+      const reminder = element("p", "Payment overdue. Renew by " + state.graceUntil + " to keep access. ");
+      reminder.style.cssText = "width:100%;background:#fff4d6;color:#75420b;border-radius:12px;padding:12px;font-size:14px;margin:0";
+      if (state.owner) {
+        const link = element("a", "Review invoice");
+        link.href = getBasePath() + "billing";
+        reminder.append(link);
+      }
+      bar.append(reminder);
+    }
+    for (const [key, mod] of Object.entries(state.catalog)) {
+      if (!state.enabled.includes(key)) {
+        document.querySelectorAll("a[href]").forEach(link => {
+          if (mod.routes.includes(link.pathname.split("/").pop())) link.style.setProperty("display", "none", "important");
+        });
+      } else if (key !== "laundry" || state.canLaundry) {
+        bar.append(button(mod.label, () => location.assign(getBasePath() + mod.routes[0])));
+      }
+    }
+    if (state.owner) bar.append(button("Modules", configure, true));
+    if (!state.enabled.includes("trade")) {
+      main.querySelector(".dashboard-sales-panel")?.style.setProperty("display", "none");
+    }
+    if (state.canLaundry && state.enabled.includes("laundry")) {
+      const banner = element("section", "");
+      banner.className = "dashboard-pos-banner";
+      const queue = element("a", "");
+      queue.href = getBasePath() + "laundry";
+      queue.className = "pos-banner-info";
+      queue.style.cssText = "color:inherit;text-decoration:none;flex:1";
+      const summary = element("small", "View the pickup queue");
+      queue.append(element("strong", "Laundry orders"), summary);
+      const create = element("a", "New order →");
+      create.href = queue.href + "?new=1";
+      create.className = "pos-banner-btn";
+      create.style.textDecoration = "none";
+      banner.append(queue, create);
+      bar.after(banner);
+      const response = await fetch(getBasePath() + "api/laundry.php?summary=1&business=" + state.bid);
+      if (response.ok) {
+        const stats = await response.json();
+        summary.textContent = stats.pending + " open · " + stats.ready + " ready · " + stats.late + " overdue";
+      }
+    }
+  } catch (err) { showError(err); }
+};
+
 const setupDashboardPage = () => {
   const page = document.querySelector("[data-dashboard-page]");
   if (!page) return;
@@ -12156,6 +12310,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupReportsPage();
   setupRealEstatePage();
   setupDashboardPage();
+  setupBusinessModules();
   initAmountAutosize();
   updateConnectionStatus();
   registerServiceWorker();

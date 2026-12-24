@@ -1,9 +1,8 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -57,8 +56,10 @@ function get_active_business_id(PDO $pdo, int $userId): int
 
 try {
     $userId = require_user();
-    $pdo = db();
+    $pdo = vendor_db();
     $businessId = get_active_business_id($pdo, $userId);
+    require_once __DIR__ . '/modules_lib.php';
+    require_business_module($pdo, $businessId, 'trade');
 
     if ($businessId <= 0) {
         respond(400, ['ok' => false, 'message' => 'No active business selected.']);

@@ -1,9 +1,8 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -69,7 +68,7 @@ function make_otp(): string
 
 try {
     $userId = require_user();
-    $pdo = db();
+    $pdo = vendor_db();
 
     $stmt = $pdo->prepare(
         'SELECT u.id, u.business_id, u.full_name, u.phone, u.email,

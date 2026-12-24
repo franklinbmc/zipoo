@@ -1,0 +1,374 @@
+(function laundry(){
+  "use strict";
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const sheet = $("#sheet"), content = $("#content");
+  const stages = ["Received", "Cleaning", "Ready", "Collected", "Cancelled"];
+  let state, filter = "open", offset = 0, loading = 0, busy = false, timer;
+  const html = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
+  const cents = n => Math.round(Number(n || 0)*100);
+  const ticket = id => "L-" + String(id).padStart(5,"0");
+  const day = date => new Date(date + "T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  const pickup = o => `${day(o.due_date)} ${html(o.pickup_time?.slice(0,5) || "")}`;
+  const badge = stage => `<span class="badge s${Number(stage)}">${stages[stage]}</span>`;
+  const pair = (label, value) => `<div class="pair"><span>${label}</span><strong>${value}</strong></div>`;
+  const key = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join("");
+  const values = form => Object.fromEntries(new FormData(form));
+  const error = e => {
+    const box = $(sheet.open ? "#warning" : "#error");
+    box.textContent = e.message || "Something went wrong. Refresh and try again.";
+    box.hidden = false;
+  };
+  async function api(query={}, data=null) {
+    const url = new URL("/api/laundry.php",location.origin);
+    if (state) url.searchParams.set("business",state.bid);
+    Object.entries(query).forEach(([k,v]) => url.searchParams.set(k,v));
+    const response = await fetch(url, data ? {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({...data, token:state.token, business:state.bid})} : {cache:"no-store"});
+    if (response.status === 401) { location.replace("/login"); throw new Error("Please sign in."); }
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load the laundry workspace.");
+    return result;
+  }
+  function show(title, markup) {
+    $("#title").textContent = title;
+    $("#warning").hidden = true;
+    content.innerHTML = markup;
+    if (!sheet.open) sheet.showModal();
+    sheet.scrollTop = 0;
+  }
+  $("#close").onclick = () => sheet.close();
+  $("#warning").onclick = () => $("#warning").hidden = true;
+  sheet.oncancel = e => { if (busy) e.preventDefault(); };
+  async function save(data) {
+    if (busy) return;
+    busy = true;
+    $("#warning").hidden = true;
+    const controls = [...sheet.querySelectorAll("button:not(:disabled)")];
+    controls.forEach(b => b.disabled=true);
+    try {
+      const result = await api({},data);
+      if (data.action === "create") {
+        filter = "open"; offset = 0; $("#search").value = "";
+      }
+      await load();
+      if (result.id) await detail(result.id);
+      else prices();
+    } catch (err) { error(err); }
+    finally { busy=false; controls.forEach(b => b.disabled=false); }
+  }
+  async function load(){
+    const seq = ++loading;
+    $("#error").hidden = true;
+    const next = await api({filter,offset,q:$("#search").value.trim()});
+    if (seq !== loading) return;
+    state=next;
+    if (!state.orders.length && offset) { offset = Math.max(0,offset-30); return load(); }
+    $("#business").textContent=state.name;
+    const wallet = $("#wallet");
+    wallet.hidden = false;
+    wallet.textContent = "SMS wallet · " + Number(state.sms_balance || 0).toLocaleString() +
+      " credits" + (Number(state.sms_balance) < 1 ? " · Top up to send customer updates." : "");
+    wallet.classList.toggle("danger", Number(state.sms_balance) < 1);
+    $("#new").disabled = $("#rates").disabled = false;
+    const stats=state.stats;
+    $("#open").textContent=stats.open_count;
+    $("#ready").textContent=stats.ready_count;
+    $("#late").textContent=stats.late_count;
+    $("#balance").innerHTML=money(stats.balance);
+    $("#received").innerHTML=money(stats.received);
+    document.querySelectorAll("#filters button").forEach(btn=>btn.setAttribute("aria-pressed",String(btn.dataset.filter===filter)));
+    $("#orders").innerHTML=state.orders.map(o=>{
+      const due = cents(o.total)-cents(o.paid);
+      return `<button class="columns ticket" data-id="${o.id}">
+        <span><strong>${html(o.customer)}</strong><small>${ticket(o.id)} ${html(o.phone)}</small></span>
+        <span>${html(o.garments)}${o.rack ? `<small>Rack ${html(o.rack)}</small>`:""}</span>
+        <span class="${+o.overdue?"danger":""}">${pickup(o)}${+o.overdue?"<small class='danger'>Overdue</small>":""}</span>
+        ${badge(o.stage)}
+        <span>${+o.stage===4?"—":`<strong>${due ? money(due/100,o.currency) : +o.total ? "Paid" : "Unpriced"}</strong><small>${money(o.total,o.currency)} total</small>`}</span>
+      </button>`;
+    }).join("") || `<p class="empty">${$("#search").value || filter!=="open" ? "No matching orders." : "No open orders. Choose New order to receive garments."}</p>`;
+    $("#pages").hidden = !offset && !state.more;
+    $("#prev").disabled=!offset;
+    $("#next").disabled=!state.more;
+    $("#page").textContent=`${offset+1}–${offset+state.orders.length}`;
+  }
+  const refresh=()=>load().catch(error);
+  document.querySelectorAll("[data-filter]").forEach(btn=>btn.onclick=()=>{
+    filter=btn.dataset.filter; offset=0;
+    if (btn.closest(".metrics")) $("#search").value="";
+    refresh();
+  });
+  $("#search").oninput=()=>{ clearTimeout(timer);offset=0;timer=setTimeout(refresh,250); };
+  $("#refresh").onclick=refresh;
+  $("#prev").onclick=()=>{offset-=30;refresh();};
+  $("#next").onclick=()=>{offset+=30;refresh();};
+  $("#orders").onclick=e=>{
+    const id=e.target.closest("[data-id]")?.dataset.id;
+    if (id) detail(id).catch(error);
+  };
+  $("#rates").onclick=()=>prices();
+  $("#new").onclick=()=>editor();
+  const units = unit => `<label>Unit<select name="unit"><option value="pc">Piece</option><option value="kg" ${unit==="kg"?"selected":""}>kg</option></select></label>`;
+  const services = `<datalist id="services">${["Dry clean","Wash & fold","Wash & iron","Iron only","Stain removal","Steam press","Bedding"].map(s=>`<option value="${html(s)}"></option>`).join("")}</datalist>`;
+  function basicFields(item){
+    return `<div class="grid"><label>Garment / load<input name="garment" placeholder="e.g. Suit" maxlength="80" required value="${html(item.garment)}"></label>
+      <label>Service<input list="services" name="service" placeholder="Dry clean" maxlength="80" required value="${html(item.service)}"></label></div>`;
+  }
+  const price = item => `<label>Unit price<input type="number" name="price" inputmode="decimal" min="0.01" step="0.01" required value="${html(item.price)}"></label>`;
+  function prices(){
+    show("Service price list",`<div class="stack">
+      <p class="muted">Prices in ${html(state.currency)}. Saved rates are available when adding garments. Previous orders keep their prices.</p>
+      ${state.owner ? `<form class="box stack">${services}${basicFields({})}
+      <div class="grid">${units("pc")}${price({})}</div>
+      <button class="primary">Save rate</button></form>`:""}
+      ${state.rates.map(r=>`<div class="row"><div class="pair"><span>${html(r.garment)}<small>${html(r.service)}</small></span>
+        <strong>${money(r.price)} / ${r.unit}</strong></div>
+        ${state.owner?`<button class="link" data-edit="${r.id}">Edit price</button>
+        <button class="link" data-archive="${r.id}">Remove</button>`:""}</div>`).join("") || "<p>No saved rates yet. Custom prices can be entered on each order.</p>"}</div>`);
+    if (!state.owner) return;
+    const form=$("form",content);
+    form.onsubmit=e=>{e.preventDefault(); save({action:"rate",...values(form)});};
+    content.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{
+      const rate=state.rates.find(r=>r.id==b.dataset.edit);
+      for (const k of ["garment","service","unit","price"]) form.elements[k].value=rate[k];
+      form.elements.price.focus();
+    });
+    content.querySelectorAll("[data-archive]").forEach(b=>b.onclick=()=>{
+      if (confirm("Remove this rate from future orders?")) save({action:"archive",id:b.dataset.archive});
+    });
+  }
+  function paymentFields(balance){
+    return `<div class="grid"><label>${balance ? "Amount received" : "Deposit received"}<input type="number" min="${balance?"0.01":"0"}" step="0.01" name="amount" value="${balance||0}" required inputmode="decimal"></label>
+      <label>Receive into<select name="account">${state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("")}</select></label></div>
+      <label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
+  }
+  function editor(order=null){
+    const requestKey=key(), o=order||{};
+    show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
+      <h3>Customer</h3>
+      <div class="grid"><label>Name<input name="customer" autocomplete="off" value="${html(o.customer)}" required maxlength="120" placeholder="Find or add"></label>
+      <label>Phone<input name="phone" type="tel" value="${html(o.phone)}" maxlength="30" placeholder="+255…"></label></div>
+      <div id="matches" hidden></div>
+      <label class="sms-switch box"><input type="checkbox" name="sms_enabled" ${Number(o.sms_enabled ?? 1)?"checked":""}>
+        <span>Text the customer about this order
+        <small>Received, ready for collection and collected. Each message uses 1 vendor SMS credit. Only enable this for customers who want updates.</small></span>
+      </label>
+      <div class="grid"><label>Pickup date<input name="due" type="date" required value="${o.due_date||state.tomorrow}"></label>
+      <label>Pickup time<input name="time" type="time" required value="${o.pickup_time?.slice(0,5)||"17:00"}"></label></div>
+      <label>Rack or bag number<input name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></label>
+      <h3>Garments & services</h3>${services}
+      <div class="stack" id="lines"></div>
+      <button type="button" id="add">＋ Add another line</button>
+      <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
+      <div class="grid"><label>Discount (${html(o.currency||state.currency)})<input type="number" name="discount" min="0" step="0.01" value="${o.discount||0}" inputmode="decimal"></label>
+      <label>Subtotal<strong id="subtotal"></strong></label></div>
+      ${order?pair("Already paid",money(o.paid,o.currency)):paymentFields(0)}
+      <div class="box stack"><h3 id="total"></h3><div id="due"></div></div>
+      <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`);
+    const form=$("#editor"), lines=$("#lines");
+    const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.value]));
+    const calculate=()=>{
+      let subtotal=0;
+      for(const row of lines.children){
+        const line=itemValues(row);
+        const amount=Math.round(cents(line.qty)*cents(line.price)/100);
+        subtotal+=amount;
+        $(".lineTotal",row).innerHTML=money(amount/100,o.currency);
+        $("[name=qty]",row).step=line.unit==="pc"?"1":"0.01";
+        $("[name=qty]",row).min=line.unit==="pc"?"1":"0.01";
+      }
+      const total=subtotal-cents(form.elements.discount.value);
+      const due=total-cents(o.paid||form.elements.amount?.value);
+      $("#subtotal").innerHTML=money(subtotal/100,o.currency);
+      $("#total").innerHTML=pair("Total",money(total/100,o.currency));
+      $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
+      $("#due").className=due<0?"danger":"";
+    };
+    const addLine=(item={})=>{
+      const row=document.createElement("section");
+      row.className="box stack";
+      row.innerHTML=`<div class="pair"><strong class="lineTotal"></strong><button type="button" class="link">Remove</button></div>
+        ${state.rates.length?`<label>Apply saved rate<select class="preset"><option value="">Custom price</option>${state.rates.map(r=>`<option value="${r.id}">${html(r.garment)} · ${html(r.service)} · ${money(r.price)} / ${r.unit}</option>`).join("")}</select></label>`:""}
+        ${basicFields(item)}<div class="three"><label>Quantity<input name="qty" type="number" max="1000" inputmode="decimal" required value="${html(+item.qty||1)}"></label>
+        ${units(item.unit)}${price(item)}</div>
+        <label>Colour, brand or marks<input name="details" maxlength="160" value="${html(item.details)}" placeholder="Blue, embroidered collar…"></label>`;
+      lines.append(row);
+      $("button",row).onclick=()=>{if(lines.children.length>1){row.remove();calculate();}else error(new Error("Keep at least one line."));};
+      const select=$(".preset",row);
+      if(select) select.onchange=()=>{
+        const r=state.rates.find(r=>r.id==select.value);
+        if(!r)return;
+        for(const k of ["garment","service","price","unit"]) $(`[name=${k}]`,row).value=r[k];
+        calculate();
+      };
+      calculate();
+    };
+    (o.items?.length?o.items:[{}]).forEach(addLine);
+    $("#add").onclick=()=>{addLine();$("input",lines.lastElementChild).focus();};
+    form.oninput=calculate;
+    let searchTimer,sequence=0;
+    for(const field of [form.elements.customer,form.elements.phone]){
+      field.oninput=()=>{
+        const seq=++sequence, q=field.value.trim(), matches=$("#matches");
+        matches.hidden=true;clearTimeout(searchTimer);
+        if(q.length<2)return;
+        searchTimer=setTimeout(async()=>{
+          try{
+            const {customers}=await api({customers:q});
+            if(seq!==sequence || !form.isConnected)return;
+            matches.replaceChildren(...customers.map(c=>{
+              const b=document.createElement("button");
+              b.type="button";b.textContent=`${c.full_name} ${c.phone||""}`;
+              b.onclick=()=>{form.elements.customer.value=c.full_name;form.elements.phone.value=c.phone||"";matches.hidden=true;};
+              return b;
+            }));
+            matches.hidden=!customers.length;
+          }catch(err){error(err);}
+        },250);
+      };
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const data=values(form);
+      data.sms_enabled = form.elements.sms_enabled.checked;
+      save({...data,action:order?"edit":"create",id:o.id,revision:o.revision,key:requestKey,items:[...lines.children].map(itemValues)});
+    };
+  }
+
+  function receipt(o){
+    const due=cents(o.total)-cents(o.paid);
+    const fmt=n=>money(n,o.currency);
+    return `<div class="stack">
+      <div class="pair"><strong>${html(o.customer)}</strong>${badge(o.stage)}</div>
+      ${o.phone?`<a href="tel:${html(o.phone)}">${html(o.phone)}</a>`:""}
+      ${pair("Pickup",pickup(o))}
+      ${o.rack?pair("Rack / bag",html(o.rack)):""}
+      ${o.items.map(i=>`<div class="row">${pair(`${html(i.garment)} · ${html(i.service)}`,fmt(i.amount))}
+        <small>${Number(i.qty)} ${html(i.unit)} × ${fmt(i.price)}</small>
+        ${i.details?`<small>${html(i.details)}</small>`:""}</div>`).join("")||`<p class="pre">${html(o.garments)}<br>Legacy ticket · no prices recorded</p>`}
+      ${o.notes?`<p class="pre">${html(o.notes)}</p>`:""}
+      ${+o.stage===4 ? "<strong>Cancelled · no balance due</strong>" : `<div class="box">
+      ${+o.discount ? pair("Discount","− "+fmt(o.discount)):""}
+      ${pair("Total",fmt(o.total))}${pair("Received",fmt(o.paid))}
+      <h3>${pair("Balance",fmt(due/100))}</h3></div>`}
+    </div>`;
+  }
+  function print(o,tags){
+    const root=$("#print");
+    root.innerHTML=tags ? (o.items.length?o.items:[{garment:o.garments,qty:1,unit:"pc"}]).map((line,index)=>{
+      const count=line.unit==="pc"?Number(line.qty):1;
+      return Array.from({length:count},(_,n)=>`<div class="tag">
+        <small>${html(state.name)}</small><strong>${ticket(o.id)} · ${index+1}.${n+1}</strong>
+        <p>${html(line.garment)} ${line.unit==="kg"?`${+line.qty} kg`:""} · ${html(line.service)}</p>
+        <p>${html(line.details)}</p><p>${pickup(o)} · ${html(o.rack)}</p></div>`).join("");
+    }).join("") : `<h2>${html(state.name)}</h2><h3>Laundry · ${ticket(o.id)}</h3>
+      <p>Received ${html(o.created_at)}</p>${receipt(o)}
+      ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(e.created_at)} · ${html(e.account)} · ${money(e.amount,o.currency)}</p>`).join("")}
+      <div class="tag">Bring this ticket when collecting your order.</div>`;
+    sheet.close();
+    window.print();
+    sheet.showModal();
+  }
+  function payment(o,remaining){
+    const requestKey=key();
+    show(`Payment · ${ticket(o.id)}`,`<form class="stack">
+      <h3>${html(o.customer)}</h3>${pair("Outstanding",money(remaining,o.currency))}
+      ${paymentFields(remaining)}
+      <small>Record only payments you have received. This posts to Bank &amp; Cash.</small>
+      <div class="actions"><button type="button">Back</button><button class="primary">Record payment</button></div>
+    </form>`);
+    const form=$("form",content);
+    form.elements.amount.max=remaining;
+    $("button",form).onclick=()=>detail(o.id).catch(error);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      save({...values(form),action:"pay",key:requestKey,id:o.id,revision:o.revision});
+    };
+  }
+  function notifications(o){
+    const labels = {
+      queued: "Waiting to send", accepted: "Accepted by MegaSMS",
+      sending: "Sending · 1 credit reserved",
+      unknown: "Gateway result unclear · 1 credit held for SaaS review",
+      no_credit: "Not sent · top up your SMS wallet",
+      no_gateway: "Not sent · configure MegaSMS",
+      no_phone: "Not sent · valid mobile number required",
+      rejected: "Gateway rejected the message · credit returned",
+      opted_out: "Customer SMS disabled", superseded: "Order changed before sending"
+    };
+    const rows = (o.sms || []).map(n=>{
+      const current = Number(n.milestone) === Number(o.stage) && Number(o.sms_enabled);
+      const retry = current && ["queued","no_credit","no_gateway","rejected","no_phone"].includes(n.status);
+      const tone = n.status === "accepted" ? "green" : retry || n.status==="unknown" ? "danger" : "muted";
+      return `<div class="sms-row">
+        <details><summary>${stages[n.milestone]} · <span class="${tone}">${html(labels[n.status] || n.status)}</span></summary>
+        <small>${html(n.updated_at)} · ${html(n.recipient || "No recipient")}</small>
+        <p>${html(n.message)}</p>
+        ${n.provider_id ? "<small>Gateway reference: "+html(n.provider_id)+"</small>" : ""}</details>
+        ${retry ? '<button class="link" data-sms="'+n.id+'">Retry SMS</button>' : ""}
+      </div>`;
+    }).join("");
+    return rows ? '<section class="box"><h3>Customer SMS</h3>'+rows+'</section>' : "";
+  }
+  async function detail(id){
+    const {order:o}=await api({id});
+    const stage=Number(o.stage), remaining=(cents(o.total)-cents(o.paid))/100;
+    const open=stage<3;
+    show(ticket(o.id),`<div class="stack">
+      ${receipt(o)}
+      ${open ? `<div class="actions">
+        <button id="edit">Edit order</button>
+        ${remaining>0?`<button id="payment" class="primary">Record payment</button>`:""}
+        ${stage===2 && remaining>0 ? "" : `<button class="primary" id="advance">${["Start cleaning","Mark ready","Collect order"][stage]}</button>`}
+        </div>`:""}
+      ${stage===2 && remaining>0?`<p class="muted">Settle the balance before handing over this order.</p>`:""}
+      <div class="actions">
+        <button id="receipt">Print receipt</button>
+        ${open?`<button id="tags">Print tags</button>`:""}
+        ${stage===2?`<button id="copy">Copy pickup message</button>`:""}
+      </div>
+      ${notifications(o)}
+      <h3>Order history</h3>
+      ${o.events.map(e=>`<div class="row"><strong>${html(e.description)}</strong>
+        ${+e.amount ? `${pair(html(e.account),money(e.amount,o.currency))}<small>${html(e.reference)}</small>`:""}
+        <small>${html(e.created_at)} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(o.created_at)}</small>`}
+      ${open && !+o.paid?`<button class="danger" id="cancel">Cancel order</button>`:""}
+    </div>`);
+    $("#receipt").onclick=()=>print(o,false);
+    content.querySelectorAll("[data-sms]").forEach(btn=>btn.onclick=()=>{
+      const n = o.sms.find(row=>String(row.id)===btn.dataset.sms);
+      if (confirm("Send the current status to " + (o.phone || "the customer") + " using 1 SMS credit?")) {
+        save({action:"retry_sms",id:o.id,sms_id:n.id,attempts:n.attempts});
+      }
+    });
+    if(!open)return;
+    $("#edit").onclick=()=>editor(o);
+    $("#tags").onclick=()=>{
+      const count=o.items.reduce((sum,l)=>sum+(l.unit==="pc"?Number(l.qty):1),0);
+      if (count<=50 || confirm(`Print ${count} tags?`)) print(o,true);
+    };
+    if($("#payment"))$("#payment").onclick=()=>payment(o,remaining);
+    const change=(action,more)=>save({action,...more,id:o.id,revision:o.revision,key:key()});
+    if($("#advance"))$("#advance").onclick=()=>{
+      const collector=stage===2 ? prompt("Confirm collection. Who received the garments?",o.customer) : null;
+      if(stage===2 && !collector?.trim())return;
+      change("advance",{collector});
+    };
+    if($("#cancel"))$("#cancel").onclick=()=>{
+      const reason=prompt("Why are you cancelling this unpaid order? This will close the ticket.");
+      if(reason?.trim())change("cancel",{reason});
+    };
+    if($("#copy"))$("#copy").onclick=async e=>{
+      const text=`Hello ${o.customer}, your order ${ticket(o.id)} is ready for pickup at ${state.name}. Balance: ${o.currency} ${remaining.toLocaleString("en-US")}.`;
+      try { await navigator.clipboard.writeText(text);e.target.textContent="Copied"; }
+      catch { prompt("Copy pickup message",text); }
+    };
+  }
+  load().then(() => {
+    if (new URLSearchParams(location.search).has("new")) {
+      history.replaceState(null,"",location.pathname);
+      editor();
+    }
+  }).catch(error);
+})();

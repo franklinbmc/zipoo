@@ -4,7 +4,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/billing_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -66,7 +65,7 @@ function lipa_numbers(PDO $pdo): array
 function billing_payload(PDO $pdo, int $accountId): array
 {
     $subStmt = $pdo->prepare(
-        'SELECT s.*, p.plan_name, p.monthly_price, p.business_limit, p.extra_business_price, p.included_sms
+        'SELECT s.*, s.status AS billing_state, p.plan_name, p.monthly_price, p.business_limit, p.extra_business_price, p.user_limit, p.extra_user_price, p.included_sms
          FROM tbl_account_subscriptions s
          LEFT JOIN tbl_saas_plans p ON p.id = s.plan_id
          WHERE s.account_id = :aid
@@ -75,20 +74,13 @@ function billing_payload(PDO $pdo, int $accountId): array
     $subStmt->execute([':aid' => $accountId]);
     $subscription = $subStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-    $businessCountStmt = $pdo->prepare('SELECT COUNT(*) FROM tbl_account_businesses WHERE account_id = :aid');
-    $businessCountStmt->execute([':aid' => $accountId]);
-    $businessCount = (int) $businessCountStmt->fetchColumn();
-    $paidBusinesses = max(1, (int) ($subscription['businesses_paid_count'] ?? $businessCount ?: 1));
-    $includedBusinesses = max(1, (int) ($subscription['business_limit'] ?? 1));
-    $extraBusinesses = max(0, $paidBusinesses - $includedBusinesses);
-    $monthlyPrice = (float) ($subscription['monthly_price'] ?? 0);
-    $extraPrice = (float) ($subscription['extra_business_price'] ?? 0);
-    $estimatedTotal = $monthlyPrice + ($extraBusinesses * $extraPrice);
+    $usage = billing_usage($pdo, $accountId);
+    $quote = isset($subscription['plan_name']) ? billing_quote($usage, $subscription) : null;
 
     $invoiceStmt = $pdo->prepare(
         'SELECT * FROM tbl_account_subscription_invoices
          WHERE account_id = :aid
-         ORDER BY id DESC
+         ORDER BY status IN ("pending_payment","pending_review") DESC, id DESC
          LIMIT 12'
     );
     $invoiceStmt->execute([':aid' => $accountId]);
@@ -100,20 +92,26 @@ function billing_payload(PDO $pdo, int $accountId): array
 
     $bundles = $pdo->query('SELECT id, name, sms_count, price FROM tbl_sms_bundles WHERE status = "active" ORDER BY price ASC, sms_count ASC')->fetchAll(PDO::FETCH_ASSOC);
     $plans = $pdo->query(
-        'SELECT id, plan_name, monthly_price, user_limit, business_limit, extra_business_price, included_sms, notes
+        'SELECT id, plan_name, monthly_price, user_limit, business_limit, extra_business_price, extra_user_price, included_sms, notes
          FROM tbl_saas_plans
          WHERE status = "active"
          ORDER BY monthly_price ASC, id ASC'
     )->fetchAll(PDO::FETCH_ASSOC);
 
+    foreach ($plans as &$plan) {
+        $plan['estimate'] = billing_quote($usage, $plan)['total'];
+    }
+    unset($plan);
+
     return [
+        'quote' => $quote,
         'subscription' => $subscription,
         'plans' => $plans,
-        'business_count' => $businessCount,
-        'paid_businesses_count' => $paidBusinesses,
-        'included_businesses' => $includedBusinesses,
-        'extra_businesses' => $extraBusinesses,
-        'estimated_monthly_total' => $estimatedTotal,
+        'business_count' => $usage['businesses'],
+        'paid_businesses_count' => $usage['businesses'],
+        'included_businesses' => $subscription['business_limit'] ?? 0,
+        'extra_businesses' => $quote['extra_businesses'] ?? 0,
+        'estimated_monthly_total' => $quote['total'] ?? 0,
         'invoices' => $invoices,
         'sms_balance' => $smsBalance,
         'sms_bundles' => $bundles,
@@ -143,6 +141,8 @@ try {
         respond(403, ['ok' => false, 'message' => 'Only the account owner can manage billing.']);
     }
 
+    ensure_account_subscription($pdo, $accountId);
+    billing_process_due($pdo, $accountId);
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         respond(200, ['ok' => true] + billing_payload($pdo, $accountId));
     }
@@ -154,59 +154,9 @@ try {
     $action = trim((string) ($_POST['action'] ?? ''));
     if ($action === 'choose_plan') {
         $planId = (int) ($_POST['plan_id'] ?? 0);
-        $paidBusinesses = max(1, (int) ($_POST['paid_businesses_count'] ?? 1));
-        if ($planId <= 0) {
-            respond(422, ['ok' => false, 'message' => 'Choose a package plan.']);
-        }
-        $planStmt = $pdo->prepare('SELECT * FROM tbl_saas_plans WHERE id = :id AND status = "active" LIMIT 1');
-        $planStmt->execute([':id' => $planId]);
-        $plan = $planStmt->fetch(PDO::FETCH_ASSOC);
-        if (!$plan) {
-            respond(404, ['ok' => false, 'message' => 'Package plan not found.']);
-        }
-
-        $subscriptionId = ensure_account_subscription($pdo, $accountId);
-        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM tbl_account_businesses WHERE account_id = :aid');
-        $countStmt->execute([':aid' => $accountId]);
-        $businessCount = (int) $countStmt->fetchColumn();
-        if ($businessCount > 0 && $paidBusinesses > $businessCount) {
-            respond(422, ['ok' => false, 'message' => 'Paid businesses cannot exceed the businesses associated with this account.']);
-        }
-        $included = max(1, (int) ($plan['business_limit'] ?? 1));
-        $extra = max(0, $paidBusinesses - $included);
-        $amount = (float) ($plan['monthly_price'] ?? 0) + ($extra * (float) ($plan['extra_business_price'] ?? 0));
-
-        $pdo->beginTransaction();
-        try {
-            $pdo->prepare(
-                'UPDATE tbl_account_subscriptions
-                 SET plan_id = :plan_id, businesses_paid_count = :paid_businesses_count, updated_at = NOW()
-                 WHERE account_id = :aid'
-            )->execute([':plan_id' => $planId, ':paid_businesses_count' => $paidBusinesses, ':aid' => $accountId]);
-
-            $pdo->prepare(
-                'INSERT INTO tbl_account_subscription_invoices
-                    (account_id, subscription_id, invoice_number, amount, businesses_count, extra_businesses_count, status, due_date, notes)
-                 VALUES
-                    (:aid, :sid, :invoice_number, :amount, :businesses_count, :extra_businesses_count, "pending_payment", CURDATE(), :notes)'
-            )->execute([
-                ':aid' => $accountId,
-                ':sid' => $subscriptionId,
-                ':invoice_number' => billing_generate_invoice_number($accountId),
-                ':amount' => $amount,
-                ':businesses_count' => $paidBusinesses,
-                ':extra_businesses_count' => $extra,
-                ':notes' => 'Plan selected: ' . (string) $plan['plan_name'] . '. Associated businesses: ' . $businessCount . '. Paid businesses: ' . $paidBusinesses . '.',
-            ]);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
-        }
-
-        respond(200, ['ok' => true, 'message' => 'Plan selected and invoice issued.'] + billing_payload($pdo, $accountId));
+        if ($planId <= 0) respond(422, ['ok' => false, 'message' => 'Choose an active plan.']);
+        billing_issue_current_plan($pdo, $accountId, $planId, $_POST['expected_total'] ?? null);
+        respond(200, ['ok' => true, 'message' => 'Invoice issued. Plan activates after payment.'] + billing_payload($pdo, $accountId));
     }
 
     if ($action === 'submit_lipa_reference') {
@@ -215,19 +165,38 @@ try {
         if ($invoiceId <= 0 || $reference === '') {
             respond(422, ['ok' => false, 'message' => 'Choose an invoice and enter the payment reference.']);
         }
-        $stmt = $pdo->prepare('SELECT id FROM tbl_account_subscription_invoices WHERE id = :id AND account_id = :aid LIMIT 1');
-        $stmt->execute([':id' => $invoiceId, ':aid' => $accountId]);
-        if (!$stmt->fetchColumn()) {
-            respond(404, ['ok' => false, 'message' => 'Invoice not found.']);
+        if (strlen($reference) > 80 || saas_setting($pdo, 'lipa', 'lipa_payment_enabled', '1') !== '1') {
+            throw new DomainException('Check the reference and Lipa payment availability.');
         }
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('SELECT * FROM tbl_account_subscription_invoices WHERE id = :id AND account_id = :aid FOR UPDATE');
+        $stmt->execute([':id' => $invoiceId, ':aid' => $accountId]);
+        $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$invoice || $invoice['status'] !== 'pending_payment' ||
+            ($invoice['payment_reference'] && $invoice['payment_reference'] !== $reference)) {
+            throw new DomainException('Invoice unavailable or reference already submitted.');
+        }
+        $check = $pdo->prepare('SELECT id FROM tbl_account_subscription_invoices WHERE payment_reference = ? AND id <> ? AND status <> "cancelled"');
+        $check->execute([$reference, $invoiceId]);
+        if ($check->fetchColumn()) throw new DomainException('Reference already claimed.');
+        $pdo->prepare('INSERT INTO tbl_billing_claims VALUES (?, ?) ON DUPLICATE KEY UPDATE invoice_id = invoice_id')
+            ->execute([$reference, $invoiceId]);
+        $check = $pdo->prepare('SELECT invoice_id FROM tbl_billing_claims WHERE payment_reference = ? FOR UPDATE');
+        $check->execute([$reference]);
+        if ((int) $check->fetchColumn() !== $invoiceId) throw new DomainException('Reference already claimed.');
         $pdo->prepare('UPDATE tbl_account_subscription_invoices SET payment_method = "lipa_namba", payment_reference = :ref, status = "pending_payment", updated_at = NOW() WHERE id = :id AND account_id = :aid')
             ->execute([':ref' => $reference, ':id' => $invoiceId, ':aid' => $accountId]);
+        $pdo->commit();
         $outcome = lipa_reconcile_reference($pdo, $reference);
         respond(200, ['ok' => true, 'message' => $outcome['message'], 'outcome' => $outcome] + billing_payload($pdo, $accountId));
     }
 
     respond(400, ['ok' => false, 'message' => 'Unsupported billing action.']);
+} catch (DomainException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    respond(409, ['ok' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
     respond(500, ['ok' => false, 'message' => $e->getMessage()]);
 }
 

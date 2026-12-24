@@ -27,7 +27,37 @@
   "use strict";
   if (window.__zipooOffline) return;
 
-  const nativeFetch = window.fetch.bind(window);
+  const networkFetch = window.fetch.bind(window);
+  const nativeFetch = async (input, init) => {
+    const res = await networkFetch(input, init);
+    if (res.status === 402 && !document.querySelector("[data-billing-page]")) {
+      const data = await res.clone().json().catch(() => null);
+      if (data?.billing_required && !document.querySelector("[data-billing-hold]")) {
+        if (data.owner) {
+          location.replace(BASE + "billing");
+        } else {
+          const panel = document.createElement("dialog");
+          panel.dataset.billingHold = "true";
+          panel.style.cssText = "border:0;border-radius:16px;max-width:min(90vw,420px);padding:24px;margin:auto";
+          const message = document.createElement("p");
+          message.textContent = data.message;
+          const signOut = document.createElement("button");
+          signOut.className = "btn btn-primary";
+          signOut.textContent = "Sign out";
+          signOut.onclick = async () => {
+            await networkFetch(BASE + "api/logout.php", {method:"POST"});
+            localStorage.removeItem("zipoo.isLoggedIn");
+            location.replace(BASE + "login");
+          };
+          panel.append(message, signOut);
+          panel.oncancel = event => event.preventDefault();
+          document.body.append(panel);
+          panel.showModal();
+        }
+      }
+    }
+    return res;
+  };
   const SCRIPT = document.currentScript;
   const BASE = (() => {
     try { return new URL("../../", SCRIPT.src).pathname; } catch { return "/"; }
@@ -156,6 +186,7 @@
 
   /* Never touched by the offline layer (auth, registration, SaaS admin). */
   const PASSTHROUGH = new Set([
+    "laundry", "modules", "billing", "saas-billing",
     "login", "logout", "register", "check-registration", "verify-registration-otp", "ping",
     "password-reset",
     "saas-login", "saas-logout", "saas-password-reset", "saas-impersonate", "saas-businesses",
@@ -1415,6 +1446,9 @@
           }
           await removeOp(op);
           applied++;
+        } else if (res.status === 402) {
+          stoppedEarly = true;
+          break;
         } else if (res.status === 401) {
           state.authExpired = true;
           stoppedEarly = true;
@@ -1742,7 +1776,7 @@
     setTimeout(() => {
       const a = document.activeElement;
       const typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-      const modalOpen = document.querySelector("[role='dialog']:not([hidden]), .modal:not([hidden]), .app-modal:not([hidden]), .pos-workspace:not([hidden])");
+      const modalOpen = document.querySelector("dialog[open], [role='dialog']:not(dialog):not([hidden]), .modal:not([hidden]), .app-modal:not([hidden]), .pos-workspace:not([hidden])");
       if (state.online && !typing && !modalOpen && Date.now() - lastInteraction > 8000 && document.visibilityState === "visible") location.reload();
     }, 9000);
   }

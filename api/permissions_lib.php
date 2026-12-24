@@ -5,6 +5,7 @@ function rbac_permission_catalog(): array
 {
     return [
         'dashboard.view' => ['Dashboard', 'View dashboard'],
+        'laundry.manage' => ['Laundry', 'View and manage laundry orders'],
         'sales.view' => ['Sales', 'View sales'],
         'sales.create' => ['Sales', 'Create sales'],
         'sales.edit' => ['Sales', 'Edit sales'],

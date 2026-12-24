@@ -1,13 +1,12 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/warehouses_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/billing_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -128,7 +127,7 @@ function load_businesses(PDO $pdo, int $userId, ?int $businessId): array
 
 try {
     $userId = require_user();
-    $pdo = db();
+    $pdo = vendor_db();
     ensure_business_preference_columns($pdo);
     $currentBusinessId = isset($_SESSION['zipoo_business_id']) ? (int) $_SESSION['zipoo_business_id'] : null;
 

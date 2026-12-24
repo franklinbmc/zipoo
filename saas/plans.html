@@ -48,6 +48,15 @@
       </header>
 
       <section class="saas-table-wrap">
+        <div class="saas-section-head"><h2>Monthly module prices</h2></div>
+        <form class="settings-form two-col plan-form" method="post" data-module-prices>
+          <p class="full-span">TZS per business each month, in addition to the plan. Set a price to zero to include a module at no charge. Prices apply to newly issued invoices. Businesses without saved preferences have Buy and Sale and Real Estate enabled by default.</p>
+          <p class="inline-status full-span" role="status" data-module-status hidden></p>
+          <button class="btn btn-primary" type="submit" disabled>Save module prices</button>
+        </form>
+      </section>
+
+      <section class="saas-table-wrap">
         <div class="saas-section-head">
           <h2>Plan Setup</h2>
           <button class="btn btn-primary" type="button" data-new-plan>New Plan</button>
@@ -58,6 +67,9 @@
           <label><span>Monthly Price</span><input type="text" inputmode="decimal" name="monthly_price" value="0"></label>
           <label><span>User Limit</span><input type="number" min="1" name="user_limit" value="1"></label>
           <label><span>Business Limit</span><input type="number" min="1" name="business_limit" value="1"></label>
+          <label><span>Extra business / month (TZS)</span><input type="number" min="0" step="0.01" name="extra_business_price" value="0" required></label>
+          <label><span>Extra user / month (TZS)</span><input type="number" min="0" step="0.01" name="extra_user_price" value="0" required></label>
+          <label><span>SMS per paid renewal</span><input type="number" min="0" name="included_sms" value="0" required></label>
           <label><span>Status</span><select class="css-formatted-select" name="status"><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
           <label class="full-span"><span>Notes</span><input type="text" name="notes" placeholder="Short internal note"></label>
           <p class="inline-status" hidden data-plan-status></p>
@@ -71,6 +83,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=28" defer></script>
+  <script src="/assets/js/saas.js?v=29" defer></script>
 </body>
 </html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d2b5b">
+  <title>Dry Cleaning &amp; Laundry · Zipoo</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/assets/css/laundry.css?v=2">
+  <script src="/assets/js/offline.js?v=6"></script>
+  <script defer src="/assets/js/laundry.js?v=2"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="back" href="/dashboard" aria-label="Back to dashboard"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></a>
+      <div class="identity"><span id="business">Zipoo</span><h1>Dry Cleaning &amp; Laundry</h1></div>
+      <button id="rates" disabled>Price list</button>
+      <button id="new" class="primary" disabled>＋ New order</button>
+    </header>
+    <p id="wallet" class="muted" hidden></p>
+    <p id="error" role="alert" hidden></p>
+    <section class="metrics" aria-label="Laundry overview">
+      <button data-filter="open"><span>Open orders</span><strong id="open">–</strong></button>
+      <button data-filter="ready"><span>Ready for pickup</span><strong id="ready">–</strong></button>
+      <button data-filter="late"><span>Past pickup time</span><strong id="late">–</strong></button>
+      <div><span>Payments today</span><strong id="received">–</strong></div>
+      <button data-filter="unpaid"><span>Outstanding</span><strong id="balance">–</strong></button>
+    </section>
+    <section class="board">
+      <div class="toolbar">
+        <h2>Orders</h2>
+        <input type="search" id="search" aria-label="Search orders" placeholder="Order, name, phone, rack or garment">
+        <button id="refresh" aria-label="Refresh orders"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+      </div>
+      <nav aria-label="Filter orders" id="filters">
+        <button data-filter="open" aria-pressed="true">Open</button>
+        <button data-filter="received">Received</button><button data-filter="cleaning">Cleaning</button>
+        <button data-filter="ready">Ready</button><button data-filter="late">Overdue</button>
+        <button data-filter="unpaid">Unpaid</button><button data-filter="collected">Collected</button>
+        <button data-filter="cancelled">Cancelled</button><button data-filter="all">All orders</button>
+      </nav>
+      <div class="columns headings"><span>Order / customer</span><span>Garments</span><span>Pickup</span><span>Status</span><span>Balance</span></div>
+      <div id="orders" aria-live="polite"><p class="empty">Loading orders…</p></div>
+      <footer id="pages" hidden><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></footer>
+    </section>
+  </main>
+  <dialog id="sheet" role="dialog" aria-labelledby="title">
+    <header><h2 id="title"></h2><button id="close" aria-label="Close">✕</button></header>
+    <div id="content"></div>
+    <p id="warning" role="alert" hidden></p>
+  </dialog>
+  <section id="print"></section>
+</body>
+</html>

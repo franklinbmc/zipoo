@@ -1,13 +1,12 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/pos_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/shift_report_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -100,12 +99,14 @@ function shift_payload(array $s, array $totals = null): array
 }
 
 try {
-    $pdo = db();
+    $pdo = vendor_db();
     $userId = require_user();
     ensure_pos_shifts_table($pdo);
     ensure_sales_pos_columns($pdo);
 
     $businessId = active_business_id($pdo, $userId);
+    require_once __DIR__ . '/modules_lib.php';
+    require_business_module($pdo, $businessId, 'trade');
     if ($businessId <= 0) {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }

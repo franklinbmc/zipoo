@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/vendor_access.php';
+require_once __DIR__ . '/modules_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
+require_once __DIR__ . '/laundry_lib.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+function respond(int $status, array $payload): never
+{
+    http_response_code($status);
+    echo json_encode($payload + ['ok' => $status < 400], JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+try {
+    ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'business' => $business, 'owner' => $owner,
+        'enabled' => $enabled, 'canLaundry' => $canLaundry, 'token' => $token] = module_context();
+    if (!in_array('laundry', $enabled, true)) respond(403, ['message' => 'Enable Dry Cleaning & Laundry under Dashboard > Modules.']);
+    if (!$canLaundry) respond(403, ['message' => 'Ask the owner for permission to manage laundry orders.']);
+    $stmt = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id=?');
+    $stmt->execute([$bid]);
+    $business = $stmt->fetch();
+    $currency = $business['currency'] ?? 'TZS';
+    $zone = $business['timezone'] ?? '';
+    $local = new DateTimeZone(in_array($zone, timezone_identifiers_list(), true) ? $zone : 'Africa/Dar_es_Salaam');
+    $now = new DateTimeImmutable('now', $local);
+    $pdo->exec('SET time_zone = ' . $pdo->quote($now->format('P')));
+    laundry_schema($pdo);
+    if (isset($_GET['summary']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        if ((int) ($_GET['business'] ?? 0) !== $bid) respond(409, ['message' => 'Business changed.']);
+        $summary = $pdo->prepare('SELECT COUNT(*) AS pending, COALESCE(SUM(stage=2),0) AS ready,
+            COALESCE(SUM(TIMESTAMP(due_date,COALESCE(pickup_time,"23:59:59")) < NOW()),0) AS late
+            FROM tbl_laundry_orders WHERE business_id=? AND stage<3');
+        $summary->execute([$bid]);
+        respond(200, $summary->fetch());
+    }
+    ensure_default_account($pdo, $bid);
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($data) || !hash_equals($token, (string) ($data['token'] ?? '')) || (int) ($data['business'] ?? 0) !== $bid) {
+            respond(403, ['message' => 'Refresh the workspace and check your active business.']);
+        }
+        $action = $data['action'] ?? '';
+        if ($action === 'retry_sms') {
+            $id = (int) ($data['id'] ?? 0);
+            $smsId = (int) ($data['sms_id'] ?? 0);
+            $stmt = $pdo->prepare('SELECT id FROM tbl_laundry_sms WHERE business_id=? AND order_id=? AND id=?');
+            $stmt->execute([$bid,$id,$smsId]);
+            if (!$stmt->fetchColumn()) throw new DomainException('Unknown notification.');
+            laundry_sms_dispatch($pdo,$bid,$smsId,(int) ($data['attempts'] ?? -1));
+            respond(200, ['id'=>$id]);
+        }
+        if (in_array($action, ['rate','archive'], true)) {
+            if (!$owner) respond(403, ['message' => 'Only the owner can change the price list.']);
+            if ($action === 'archive') {
+                $pdo->prepare('UPDATE tbl_laundry_rates SET active=0 WHERE business_id=? AND id=?')->execute([$bid,$data['id'] ?? 0]);
+            } else {
+                $unit = $data['unit'] ?? '';
+                if (!in_array($unit, ['pc','kg'], true)) throw new DomainException('Choose pieces or kilograms.');
+                $pdo->prepare('INSERT INTO tbl_laundry_rates (business_id, garment, service, unit, price)
+                    VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE price=VALUES(price), active=1')
+                    ->execute([$bid, laundry_text($data['garment'] ?? '', 80, true),
+                        laundry_text($data['service'] ?? '', 80, true), $unit,
+                        billing_money(laundry_number($data['price'] ?? '', true))]);
+            }
+            respond(200, []);
+        }
+        if (!in_array($action, ['create','edit','pay','advance','cancel'], true)) throw new DomainException('Unknown action.');
+        $id = laundry_ticket($pdo, $bid, $uid, $data, $currency);
+        respond(200, ['id' => $id]);
+    }
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') respond(405, ['message' => 'Use GET or POST.']);
+    if (isset($_GET['business']) && (int) $_GET['business'] !== $bid) respond(409, ['message' => 'Business changed. Reload this page.']);
+    if (isset($_GET['id'])) respond(200, ['order' => laundry_order($pdo, $bid, (int) $_GET['id'])]);
+    if (isset($_GET['customers'])) {
+        $q = '%' . trim((string) $_GET['customers']) . '%';
+        $stmt = $pdo->prepare('SELECT full_name, phone FROM tbl_customers WHERE business_id=? AND (full_name LIKE ? OR phone LIKE ?)
+            ORDER BY full_name LIMIT 10');
+        $stmt->execute([$bid,$q,$q]);
+        respond(200, ['customers' => $stmt->fetchAll()]);
+    }
+
+    $stmt = $pdo->prepare('SELECT id, name, type FROM tbl_accounts WHERE business_id=? AND status="active" ORDER BY is_default DESC,name');
+    $stmt->execute([$bid]);
+    $accounts = $stmt->fetchAll();
+    $stmt = $pdo->prepare('SELECT id, garment, service, unit, price FROM tbl_laundry_rates WHERE business_id=? AND active=1 ORDER BY garment, service');
+    $stmt->execute([$bid]);
+    $rates = $stmt->fetchAll();
+    $late = 'stage < 3 AND TIMESTAMP(due_date,COALESCE(pickup_time,"23:59:59")) < NOW()';
+    $stmt = $pdo->prepare("SELECT COUNT(*) AS open_count, COALESCE(SUM(stage=2),0) AS ready_count,
+        COALESCE(SUM($late),0) AS late_count, COALESCE(SUM(total-paid),0) AS balance
+        FROM tbl_laundry_orders WHERE business_id=? AND stage<3");
+    $stmt->execute([$bid]);
+    $stats = $stmt->fetch();
+    $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM tbl_laundry_events WHERE business_id=? AND created_at>=CURDATE()');
+    $stmt->execute([$bid]);
+    $stats['received'] = $stmt->fetchColumn();
+    $filters = ['open'=>'stage<3', 'received'=>'stage=0', 'cleaning'=>'stage=1', 'ready'=>'stage=2',
+        'late'=>$late, 'unpaid'=>'stage<3 AND paid<total', 'collected'=>'stage=3', 'cancelled'=>'stage=4', 'all'=>'1=1'];
+    $where = $filters[$_GET['filter'] ?? 'open'] ?? 'stage<3';
+    $params = [$bid];
+    $q = trim((string) ($_GET['q'] ?? ''));
+    if ($q !== '') {
+        $where .= ' AND (customer LIKE ? OR phone LIKE ? OR id=? OR rack LIKE ? OR garments LIKE ?)';
+        $like = "%$q%";
+        array_push($params, $like, $like, (int) preg_replace('/^#?L-?/i', '', ltrim($q,'#')), $like, $like);
+    }
+    $offset = max(0, (int) ($_GET['offset'] ?? 0));
+    $stmt = $pdo->prepare("SELECT id,customer,phone,garments,rack,stage,due_date,pickup_time,total,paid,currency,($late) AS overdue
+        FROM tbl_laundry_orders WHERE business_id=? AND $where
+        ORDER BY stage>=3, IF(stage<3,due_date,NULL), IF(stage<3,pickup_time,NULL), updated_at DESC,id DESC LIMIT 31 OFFSET $offset");
+    $stmt->execute($params);
+    $orders = $stmt->fetchAll();
+    $more = count($orders) > 30;
+    if ($more) array_pop($orders);
+    respond(200, compact('accounts','rates','stats','orders','more','token','bid','owner','currency') +
+        ['sms_balance'=>laundry_sms_wallet($pdo,$bid), 'name'=>$business['business_name'], 'today'=>$now->format('Y-m-d'), 'tomorrow'=>$now->modify('+1 day')->format('Y-m-d')]);
+} catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+    if ($e instanceof DomainException) respond(422, ['message' => $e->getMessage()]);
+    error_log('Laundry: ' . $e->getMessage());
+    respond(500, ['message' => 'Could not complete this request. Refresh to check the order before retrying.']);
+}

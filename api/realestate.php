@@ -1,13 +1,12 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/realestate_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/billing_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -573,7 +572,7 @@ function fetch_or_404(PDO $pdo, string $table, int $businessId, int $id, string 
 }
 
 try {
-    $pdo = db();
+    $pdo = vendor_db();
     $userId = require_user();
     ensure_realestate_tables($pdo);
     ensure_rent_period_columns($pdo);
@@ -582,6 +581,8 @@ try {
     ensure_rent_txn_type($pdo);
 
     $businessId = active_business_id($pdo, $userId);
+    require_once __DIR__ . '/modules_lib.php';
+    require_business_module($pdo, $businessId, 'property');
     if ($businessId <= 0) {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }

@@ -1,11 +1,10 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/vat_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -104,10 +103,12 @@ function ensure_suppliers_table(PDO $pdo): void
 
 try {
     $userId = require_user();
-    $pdo = db();
+    $pdo = vendor_db();
     ensure_suppliers_table($pdo);
     ensure_party_tax_ids($pdo);
     $businessId = get_active_business_id($pdo, $userId);
+    require_once __DIR__ . '/modules_lib.php';
+    require_business_module($pdo, $businessId, 'trade');
 
     if ($businessId <= 0) {
         respond(400, ['ok' => false, 'message' => 'No active business selected.']);

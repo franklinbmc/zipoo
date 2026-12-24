@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 
-session_start();
+require_once __DIR__ . '/billing_lib.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -18,49 +18,13 @@ if (empty($_SESSION['saas_admin_id'])) {
     respond(401, ['ok' => false, 'message' => 'Admin login required.']);
 }
 
-function ensure_plans_table(PDO $pdo): void
-{
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS tbl_saas_plans (
-            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-            plan_name VARCHAR(80) NOT NULL UNIQUE,
-            monthly_price DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-            user_limit INT UNSIGNED NOT NULL DEFAULT 1,
-            business_limit INT UNSIGNED NOT NULL DEFAULT 1,
-            status ENUM("active", "inactive") NOT NULL DEFAULT "active",
-            notes VARCHAR(255) NULL,
-            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
-    );
-
-    $count = (int) $pdo->query('SELECT COUNT(*) FROM tbl_saas_plans')->fetchColumn();
-    if ($count === 0) {
-        $stmt = $pdo->prepare(
-            'INSERT INTO tbl_saas_plans (plan_name, monthly_price, user_limit, business_limit, status, notes)
-             VALUES (:name, :price, :users, :businesses, "active", :notes)'
-        );
-        foreach ([
-            ['Starter', 0, 3, 1, 'Entry plan for small shops.'],
-            ['Growth', 25000, 10, 2, 'Growing team plan.'],
-            ['Business', 50000, 25, 5, 'SME operations plan.'],
-        ] as $plan) {
-            $stmt->execute([
-                ':name' => $plan[0],
-                ':price' => $plan[1],
-                ':users' => $plan[2],
-                ':businesses' => $plan[3],
-                ':notes' => $plan[4],
-            ]);
-        }
-    }
-}
-
 function load_plans(PDO $pdo): array
 {
     return $pdo->query(
         'SELECT p.*,
-                (SELECT COUNT(*) FROM tbl_businesses b WHERE b.plan_name = p.plan_name) AS business_count
+                (SELECT COUNT(*) FROM tbl_account_subscriptions s
+                    JOIN tbl_account_businesses ab ON ab.account_id = s.account_id
+                    JOIN tbl_businesses b ON b.id = ab.business_id WHERE s.plan_id = p.id) AS business_count
          FROM tbl_saas_plans p
          ORDER BY p.monthly_price ASC, p.plan_name ASC'
     )->fetchAll();
@@ -68,10 +32,11 @@ function load_plans(PDO $pdo): array
 
 try {
     $pdo = db();
-    ensure_plans_table($pdo);
+    ensure_billing_tables($pdo);
+    $token = $_SESSION['module_pricing_token'] ??= bin2hex(random_bytes(24));
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        respond(200, ['ok' => true, 'plans' => load_plans($pdo)]);
+        respond(200, ['ok' => true, 'plans' => load_plans($pdo), 'modules' => module_catalog($pdo), 'token' => $token]);
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -81,10 +46,32 @@ try {
     $action = trim((string) ($_POST['action'] ?? 'save'));
     $planId = (int) ($_POST['plan_id'] ?? 0);
 
+    if ($action === 'save_module_prices') {
+        if (!hash_equals($token, (string) ($_POST['token'] ?? ''))) {
+            respond(403, ['ok' => false, 'message' => 'Refresh Plans before saving prices.']);
+        }
+        $prices = $_POST['prices'] ?? [];
+        if (!is_array($prices) || array_diff_key(BUSINESS_MODULES, $prices) || array_diff_key($prices, BUSINESS_MODULES)) {
+            throw new DomainException('Supply a price for each available module.');
+        }
+        $pdo->beginTransaction();
+        $save = $pdo->prepare('INSERT INTO tbl_module_prices (module_key, monthly_price, updated_by) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE monthly_price = VALUES(monthly_price), updated_by = VALUES(updated_by)');
+        foreach (array_keys(BUSINESS_MODULES) as $key) {
+            $save->execute([$key, billing_money(billing_cents(trim((string) $prices[$key]))), $_SESSION['saas_admin_id']]);
+        }
+        $pdo->commit();
+        respond(200, ['ok' => true, 'message' => 'Monthly module prices saved. Existing invoices are unchanged.', 'modules' => module_catalog($pdo)]);
+    }
+    if (!in_array($action, ['delete', 'save'], true)) throw new DomainException('Unknown action.');
     if ($action === 'delete') {
         if ($planId <= 0) {
             respond(422, ['ok' => false, 'message' => 'Select a valid plan.']);
         }
+        $assigned = $pdo->prepare('SELECT 1 FROM tbl_account_subscriptions WHERE plan_id = ?
+            UNION ALL SELECT 1 FROM tbl_account_subscription_invoices WHERE plan_id = ? AND status IN ("pending_payment","pending_review") LIMIT 1');
+        $assigned->execute([$planId, $planId]);
+        if ($assigned->fetchColumn()) throw new DomainException('Plan is assigned to a subscription or open invoice.');
         $used = $pdo->prepare('SELECT COUNT(*) FROM tbl_businesses b JOIN tbl_saas_plans p ON p.plan_name = b.plan_name WHERE p.id = :id');
         $used->execute([':id' => $planId]);
         if ((int) $used->fetchColumn() > 0) {
@@ -95,7 +82,19 @@ try {
     }
 
     $name = trim((string) ($_POST['plan_name'] ?? ''));
-    $price = (float) preg_replace('/[^\d.]/', '', (string) ($_POST['monthly_price'] ?? '0'));
+    $price = billing_money(billing_cents(trim((string) ($_POST['monthly_price'] ?? ''))));
+    $prior = [];
+    if ($planId > 0) {
+        $lookup = $pdo->prepare('SELECT * FROM tbl_saas_plans WHERE id = ?');
+        $lookup->execute([$planId]);
+        $prior = $lookup->fetch();
+        if (!$prior) throw new DomainException('Plan not found.');
+    }
+    $extras = [
+        ':branch' => billing_money(billing_cents(trim((string) ($_POST['extra_business_price'] ?? $prior['extra_business_price'] ?? '0')))),
+        ':seat' => billing_money(billing_cents(trim((string) ($_POST['extra_user_price'] ?? $prior['extra_user_price'] ?? '0')))),
+        ':sms' => max(0, (int) ($_POST['included_sms'] ?? $prior['included_sms'] ?? 0)),
+    ];
     $users = max(1, (int) ($_POST['user_limit'] ?? 1));
     $businesses = max(1, (int) ($_POST['business_limit'] ?? 1));
     $status = trim((string) ($_POST['status'] ?? 'active'));
@@ -112,10 +111,10 @@ try {
         $stmt = $pdo->prepare(
             'UPDATE tbl_saas_plans
              SET plan_name = :name, monthly_price = :price, user_limit = :users,
-                 business_limit = :businesses, status = :status, notes = :notes
+                 business_limit = :businesses, extra_business_price = :branch, extra_user_price = :seat, included_sms = :sms, status = :status, notes = :notes
              WHERE id = :id'
         );
-        $stmt->execute([
+        $stmt->execute($extras + [
             ':name' => $name,
             ':price' => $price,
             ':users' => $users,
@@ -126,10 +125,10 @@ try {
         ]);
     } else {
         $stmt = $pdo->prepare(
-            'INSERT INTO tbl_saas_plans (plan_name, monthly_price, user_limit, business_limit, status, notes)
-             VALUES (:name, :price, :users, :businesses, :status, :notes)'
+            'INSERT INTO tbl_saas_plans (plan_name, monthly_price, user_limit, business_limit, extra_business_price, extra_user_price, included_sms, status, notes)
+             VALUES (:name, :price, :users, :businesses, :branch, :seat, :sms, :status, :notes)'
         );
-        $stmt->execute([
+        $stmt->execute($extras + [
             ':name' => $name,
             ':price' => $price,
             ':users' => $users,
@@ -140,6 +139,9 @@ try {
     }
 
     respond(200, ['ok' => true, 'message' => 'Plan saved.', 'plans' => load_plans($pdo)]);
+} catch (DomainException $error) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    respond(422, ['ok' => false, 'message' => $error->getMessage()]);
 } catch (Throwable $error) {
     respond(500, ['ok' => false, 'message' => 'Unable to manage plans right now.']);
 }

@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>Billing & SMS Wallet - Zipoo</title>
   <link rel="stylesheet" href="/assets/css/styles.css?v=155">
-  <script src="/assets/js/offline.js?v=3"></script>
+  <script src="/assets/js/offline.js?v=5"></script>
 </head>
 <body>
   <div class="app-shell customers-page-shell billing-page-shell">
@@ -23,6 +23,7 @@
       <span class="topbar-spacer" aria-hidden="true"></span>
     </header>
     <main class="customers-page" data-billing-page>
+      <section class="settings-subcard" role="status" data-billing-notice hidden></section>
       <section class="settings-list flush-list" style="display:grid;gap:10px;">
         <div class="settings-list-row field-display-row">
           <span>Current plan</span>
@@ -33,8 +34,8 @@
           <strong data-billing-businesses>-</strong>
         </div>
         <div class="settings-list-row field-display-row">
-          <span>Businesses paid for</span>
-          <strong data-billing-paid-businesses>-</strong>
+          <span>Registered users</span>
+          <strong data-billing-users>-</strong>
         </div>
         <div class="settings-list-row field-display-row">
           <span>Monthly estimate</span>
@@ -47,12 +48,12 @@
       </section>
 
       <section class="settings-subcard" style="margin-top:14px;">
+        <h2 class="settings-subcard-title">Monthly breakdown</h2>
+        <div data-billing-breakdown></div>
+      </section>
+      <section class="settings-subcard" style="margin-top:14px;">
         <h2 class="settings-subcard-title">Choose Package Plan</h2>
-        <p class="settings-subcard-desc">Zipoo detects all businesses under this account. If your businesses exceed the plan limit, the extra business price is added automatically.</p>
-        <label class="form-field" style="margin-top:12px;">
-          <span>Businesses to pay for</span>
-          <input type="number" min="1" step="1" data-billing-paid-business-input>
-        </label>
+        <p class="settings-subcard-desc">Each estimate includes all linked businesses, enabled modules and registered users. Open invoices keep their original prices.</p>
         <p class="inline-status" hidden data-billing-plan-status></p>
         <div data-billing-plans style="display:grid;gap:8px;margin-top:12px;"></div>
       </section>
@@ -101,6 +102,6 @@
       <button class="btn btn-primary full" type="button" data-app-modal-ok>OK</button>
     </section>
   </div>
-  <script src="/assets/js/app.js?v=157" defer></script>
+  <script src="/assets/js/app.js?v=165" defer></script>
 </body>
 </html>

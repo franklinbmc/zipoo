@@ -67,6 +67,11 @@
         </div>
 
         <section class="saas-table-wrap active" data-tab-panel="accounts">
+          <section hidden data-sms-review>
+            <div class="saas-section-head"><h2>Laundry SMS awaiting review</h2></div>
+            <p>Check the gateway log before releasing a reserved credit. Refunding makes a retry possible.</p>
+            <div class="admin-data-list" data-sms-review-list></div>
+          </section>
           <div class="saas-section-head"><h2>Billing Accounts</h2></div>
           <div class="admin-data-list" data-billing-accounts-list></div>
         </section>
@@ -105,6 +110,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=28" defer></script>
+  <script src="/assets/js/saas.js?v=30" defer></script>
 </body>
 </html>

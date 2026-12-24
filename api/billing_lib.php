@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/lipa_sms_parser_lib.php';
+require_once __DIR__ . '/modules_lib.php';
+require_once __DIR__ . '/commercial_lib.php';
 
 function ensure_billing_tables(PDO $pdo): void
 {
@@ -247,6 +249,71 @@ function ensure_billing_tables(PDO $pdo): void
             KEY idx_invoice (invoice_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    foreach (['tbl_account_subscription_invoices' => 'plan_id BIGINT UNSIGNED NULL',
+              'tbl_account_subscriptions' => 'renewal_day TINYINT UNSIGNED NULL'] as $table => $definition) {
+        $column = explode(' ', $definition)[0];
+        if (!$pdo->query("SHOW COLUMNS FROM $table LIKE '$column'")->fetch()) {
+            $pdo->exec("ALTER TABLE $table ADD COLUMN $definition");
+        }
+    }
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_billing_claims (
+        payment_reference VARCHAR(80) PRIMARY KEY, invoice_id BIGINT UNSIGNED NOT NULL UNIQUE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    ensure_module_tables($pdo);
+    foreach ([
+        'tbl_saas_plans' => 'extra_user_price DECIMAL(14,2) NOT NULL DEFAULT 0',
+        'tbl_account_subscription_invoices' => 'price_snapshot LONGTEXT NULL',
+        'tbl_account_subscriptions' => 'billing_hold TINYINT UNSIGNED NOT NULL DEFAULT 0',
+    ] as $table => $definition) {
+        $column = explode(' ', $definition)[0];
+        if (!$pdo->query("SHOW COLUMNS FROM $table LIKE '$column'")->fetch()) {
+            $pdo->exec("ALTER TABLE $table ADD COLUMN $definition");
+        }
+    }
+}
+
+// Both invoice entry points serialize on the same account subscription.
+function billing_lock_for_issue(PDO $pdo, int $accountId): void
+{
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare('SELECT id FROM tbl_account_subscriptions WHERE account_id = ? FOR UPDATE');
+    $stmt->execute([$accountId]);
+    if (!$stmt->fetchColumn()) {
+        throw new DomainException('Subscription missing.');
+    }
+    $stmt = $pdo->prepare('SELECT invoice_number FROM tbl_account_subscription_invoices
+        WHERE account_id = ? AND status IN ("pending_payment","pending_review") LIMIT 1 FOR UPDATE');
+    $stmt->execute([$accountId]);
+    if ($number = $stmt->fetchColumn()) {
+        throw new DomainException("Invoice $number is still open. Complete it or ask support to cancel it first.");
+    }
+}
+
+function billing_renew(PDO $pdo, array $invoice): void
+{
+    $stmt = $pdo->prepare('SELECT *, CURDATE() AS today FROM tbl_account_subscriptions WHERE account_id = ? FOR UPDATE');
+    $stmt->execute([$invoice['account_id']]);
+    $sub = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$sub || $sub['status'] === 'cancelled' || ($sub['status'] === 'suspended' && !$sub['billing_hold'])) {
+        throw new DomainException('Check the subscription before confirming payment.');
+    }
+    $due = max($sub['today'], $sub['next_due_date'] ?? '');
+    $start = new DateTimeImmutable($due);
+    $anchor = $due === $sub['next_due_date'] && $sub['renewal_day']
+        ? (int) $sub['renewal_day'] : (int) $start->format('j');
+    $end = billing_next_month($start, $anchor);
+    $pdo->prepare('UPDATE tbl_account_subscriptions SET status = "active", billing_hold = 0,
+        plan_id = COALESCE(?, plan_id), businesses_paid_count = ?, renewal_day = ?,
+        current_period_start = ?, current_period_end = ?, next_due_date = ?, grace_until = ?
+        WHERE id = ?')->execute([$invoice['plan_id'], $invoice['businesses_count'], $anchor,
+            $due, $end->format('Y-m-d'), $end->format('Y-m-d'), $end->modify('+7 days')->format('Y-m-d'), $sub['id']]);
+    billing_credit_included_sms($pdo, $invoice);
+}
+
+function billing_next_month(DateTimeImmutable $start, int $anchor): DateTimeImmutable
+{
+    $next = $start->modify('first day of next month');
+    return $next->modify('+' . (min($anchor, (int) $next->format('t')) - 1) . ' days');
 }
 
 function saas_setting(PDO $pdo, string $group, string $key, string $default = ''): string
@@ -270,7 +337,7 @@ function ensure_account_for_owner(PDO $pdo, int $ownerUserId): int
     $userStmt = $pdo->prepare('SELECT full_name FROM tbl_users WHERE id = :uid LIMIT 1');
     $userStmt->execute([':uid' => $ownerUserId]);
     $name = (string) ($userStmt->fetchColumn() ?: 'Zipoo Account');
-    $pdo->prepare('INSERT INTO tbl_billing_accounts (owner_user_id, account_name) VALUES (:uid, :name)')
+    $pdo->prepare('INSERT INTO tbl_billing_accounts (owner_user_id, account_name) VALUES (:uid, :name) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)')
         ->execute([':uid' => $ownerUserId, ':name' => $name]);
     return (int) $pdo->lastInsertId();
 }
@@ -312,7 +379,7 @@ function ensure_account_subscription(PDO $pdo, int $accountId): int
         'INSERT INTO tbl_account_subscriptions
             (account_id, plan_id, status, current_period_start, current_period_end, next_due_date, grace_until)
          VALUES
-            (:aid, :plan_id, "trial", CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY), DATE_ADD(CURDATE(), INTERVAL 30 DAY), DATE_ADD(CURDATE(), INTERVAL 37 DAY))'
+            (:aid, :plan_id, "trial", CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY), DATE_ADD(CURDATE(), INTERVAL 30 DAY), DATE_ADD(CURDATE(), INTERVAL 37 DAY)) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)'
     )->execute([':aid' => $accountId, ':plan_id' => $planId > 0 ? $planId : null]);
     return (int) $pdo->lastInsertId();
 }
@@ -362,12 +429,17 @@ function lipa_reconcile_reference(PDO $pdo, string $reference): array
             return ['outcome' => 'awaiting_claim', 'message' => 'Payment SMS received, but no Zipoo invoice has claimed this reference yet.'];
         }
 
+        $claims = $pdo->prepare('SELECT COUNT(*) FROM tbl_account_subscription_invoices WHERE payment_reference = ? AND status IN ("paid","pending_payment","pending_review")');
+        $claims->execute([$reference]);
+        if ((int) $claims->fetchColumn() !== 1) {
+            throw new DomainException('Multiple invoices have this reference. Contact support.');
+        }
         $due = (float) $invoice['amount'];
         $paid = (float) $txn['amount'];
         $autoApprove = saas_setting($pdo, 'lipa', 'lipa_auto_approve', '1') === '1';
         $maxAuto = (float) saas_setting($pdo, 'lipa', 'lipa_auto_approve_max', '0');
         $review = null;
-        if ($paid + 0.999 < $due) {
+        if ($paid < $due) {
             $review = 'Amount paid is less than invoice total.';
         } elseif (!$autoApprove) {
             $review = 'Lipa Namba auto validation is off.';
@@ -398,8 +470,7 @@ function lipa_reconcile_reference(PDO $pdo, string $reference): array
             ':currency' => $invoice['currency'],
             ':ref' => $reference,
         ]);
-        $pdo->prepare('UPDATE tbl_account_subscriptions SET status = "active", current_period_start = CURDATE(), current_period_end = DATE_ADD(CURDATE(), INTERVAL 30 DAY), next_due_date = DATE_ADD(CURDATE(), INTERVAL 30 DAY), grace_until = DATE_ADD(CURDATE(), INTERVAL 37 DAY), updated_at = NOW() WHERE account_id = :aid')
-            ->execute([':aid' => $invoice['account_id']]);
+        billing_renew($pdo, $invoice);
         $pdo->commit();
         return ['outcome' => 'approved', 'message' => 'Payment confirmed. Your Zipoo subscription is active.'];
     } catch (Throwable $e) {

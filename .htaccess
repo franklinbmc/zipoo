@@ -30,6 +30,7 @@ AddType application/vnd.android.package-archive .apk
   RewriteRule ^bank/?$ pages/bank.html [L]
   RewriteRule ^billing/?$ pages/billing.html [L]
   RewriteRule ^expenses/?$ pages/expenses.html [L]
+  RewriteRule ^laundry/?$ pages/laundry.html [L]
   RewriteRule ^real-?estate/?$ pages/realestate.html [L]
 
   # SaaS admin routes.

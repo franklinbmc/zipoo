@@ -8,7 +8,7 @@
  *  - /api/ requests are NOT handled here: assets/js/offline.js caches API data
  *    in IndexedDB and queues offline writes.
  */
-const CACHE_NAME = "zipoo-offline-v6";
+const CACHE_NAME = "zipoo-offline-v10";
 
 const PAGES = [
   "./index.html",
@@ -20,6 +20,7 @@ const PAGES = [
   "./pages/sales.html",
   "./pages/bank.html",
   "./pages/expenses.html",
+  "./pages/laundry.html",
   "./pages/realestate.html",
   "./pages/users.html",
   "./pages/login.html",
@@ -41,6 +42,8 @@ const PAGES = [
 
 const ASSETS = [
   "./assets/css/styles.css",
+  "./assets/js/laundry.js",
+  "./assets/css/laundry.css",
   "./assets/js/app.js",
   "./assets/js/offline.js",
   "./assets/js/saas.js",
@@ -100,6 +103,7 @@ const ROUTES = [
   [/\/sales(\.html)?\/?$/, "./pages/sales.html"],
   [/\/bank(\.html)?\/?$/, "./pages/bank.html"],
   [/\/expenses(\.html)?\/?$/, "./pages/expenses.html"],
+  [/\/laundry(\.html)?\/?$/, "./pages/laundry.html"],
   [/\/real-?estate(\.html)?\/?$/, "./pages/realestate.html"],
   [/\/register(\.html)?\/?$/, "./pages/register.html"],
   [/\/login(\.html)?\/?$/, "./pages/login.html"],

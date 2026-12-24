@@ -1,14 +1,13 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/audit_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/expenses_export_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -400,7 +399,7 @@ function fetch_account_or_404(PDO $pdo, int $businessId, int $accountId): array
 }
 
 try {
-    $pdo = db();
+    $pdo = vendor_db();
     $userId = require_user();
     ensure_accounts_tables($pdo);
     ensure_audit_logs_table($pdo);
@@ -432,7 +431,7 @@ try {
                     'id' => (int) $t['id'],
                     'direction' => (string) $t['direction'],
                     'type' => $type,
-                    'type_label' => TXN_TYPE_LABELS[$type] ?? $type,
+                    'type_label' => ($t['reference_type'] ?? '') === 'LAUNDRY' ? 'Laundry payment' : (TXN_TYPE_LABELS[$type] ?? $type),
                     'amount' => (float) $t['amount'],
                     'reference_type' => (string) ($t['reference_type'] ?? ''),
                     'reference_id' => (string) ($t['reference_id'] ?? ''),
@@ -466,7 +465,7 @@ try {
                     'account_type' => (string) $t['account_type'],
                     'direction' => (string) $t['direction'],
                     'type' => $type,
-                    'type_label' => TXN_TYPE_LABELS[$type] ?? $type,
+                    'type_label' => ($t['reference_type'] ?? '') === 'LAUNDRY' ? 'Laundry payment' : (TXN_TYPE_LABELS[$type] ?? $type),
                     'amount' => (float) $t['amount'],
                     'reference_type' => (string) ($t['reference_type'] ?? ''),
                     'reference_id' => (string) ($t['reference_id'] ?? ''),
