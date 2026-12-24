@@ -7,6 +7,12 @@ require_once __DIR__ . '/commercial_lib.php';
 
 function ensure_billing_tables(PDO $pdo): void
 {
+    // Repeated DDL would implicitly commit a caller's transaction.
+    static $ready;
+    $ready ??= new WeakMap();
+    if (isset($ready[$pdo])) {
+        return;
+    }
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS tbl_saas_plans (
             id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -270,6 +276,7 @@ function ensure_billing_tables(PDO $pdo): void
             $pdo->exec("ALTER TABLE $table ADD COLUMN $definition");
         }
     }
+    $ready[$pdo] = true;
 }
 
 // Both invoice entry points serialize on the same account subscription.

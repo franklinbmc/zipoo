@@ -7,8 +7,31 @@ const BUSINESS_MODULES = [
     'laundry' => ['label' => 'Dry Cleaning & Laundry', 'routes' => ['laundry'], 'default' => false, 'permission' => 'laundry.manage'],
 ];
 
+function registration_modules(array $data): array
+{
+    $choices = $data['modules'] ?? [];
+    if (!is_array($choices) || !$choices || array_filter($choices, 'is_string') !== $choices
+        || array_diff($choices, [...array_keys(BUSINESS_MODULES), 'other'])) {
+        throw new InvalidArgumentException('Select at least one module.');
+    }
+    $enabled = array_values(array_intersect(array_keys(BUSINESS_MODULES), $choices));
+    $suggestion = null;
+    if (in_array('other', $choices, true)) {
+        $suggestion = is_string($data['module_other'] ?? null) ? trim($data['module_other']) : '';
+        if (!preg_match('/\A.{1,160}\z/u', $suggestion) || !preg_match('/\S/u', $suggestion)) {
+            throw new InvalidArgumentException('Enter a module name of up to 160 characters.');
+        }
+    }
+    return [$enabled, $suggestion];
+}
+
 function ensure_module_tables(PDO $pdo): void
 {
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_module_requests (
+        business_id BIGINT UNSIGNED PRIMARY KEY,
+        suggestion VARCHAR(160) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_business_modules (
         business_id BIGINT UNSIGNED PRIMARY KEY, enabled TEXT NOT NULL,
         updated_by BIGINT UNSIGNED NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

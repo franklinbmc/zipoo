@@ -147,6 +147,11 @@ $phone = input('phone');
 $email = strtolower(input('email'));
 $businessName = input('business_name');
 $businessType = input('business_type');
+try {
+    [$enabled, $suggestion] = registration_modules($_POST);
+} catch (InvalidArgumentException $e) {
+    respond(422, ['ok' => false, 'message' => $e->getMessage()]);
+}
 $region = input('region');
 $district = input('district');
 $password = (string) ($_POST['password'] ?? '');
@@ -208,6 +213,8 @@ try {
         ]);
     }
 
+    ensure_rbac_tables($pdo);
+    ensure_billing_tables($pdo);
     $pdo->beginTransaction();
 
     $business = $pdo->prepare(
@@ -246,6 +253,13 @@ try {
         ->execute([':owner_user_id' => $userId, ':id' => $businessId]);
     ensure_business_rbac($pdo, $businessId);
     ensure_business_account($pdo, $businessId);
+
+    $pdo->prepare('INSERT INTO tbl_business_modules (business_id, enabled, updated_by) VALUES (?, ?, ?)')
+        ->execute([$businessId, json_encode($enabled), $userId]);
+    if ($suggestion !== null) {
+        $pdo->prepare('INSERT INTO tbl_module_requests (business_id, suggestion) VALUES (?, ?)')
+            ->execute([$businessId, $suggestion]);
+    }
 
     $otp = (string) random_int(100000, 999999);
     $otpStmt = $pdo->prepare(

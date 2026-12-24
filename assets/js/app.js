@@ -5,7 +5,7 @@
 })();
 
 const DEFAULT_LANGUAGE = "en";
-const LOCALE_VERSION = "18";
+const LOCALE_VERSION = "20";
 const SUPPORTED_LANGUAGES = ["en", "sw"];
 const TRANSLATION_CACHE = {};
 const REGISTER_DRAFT_COOKIE = "zipoo_register_draft";
@@ -483,7 +483,7 @@ const applyAutoTranslations = (language, root = document.body) => {
   if (!elementRoot) return;
 
   const translateElement = (element) => {
-    if (!element || element.closest?.("script, style, textarea, [contenteditable='true']")) return;
+    if (!element || element.closest?.("[data-register-flow], script, style, textarea, [contenteditable='true']")) return;
     if (element.childNodes.length === 1 && element.firstChild?.nodeType === Node.TEXT_NODE) {
       if (!element.dataset.i18nAutoText) element.dataset.i18nAutoText = element.textContent;
       element.textContent = translateAutoText(element.dataset.i18nAutoText, language);
@@ -620,8 +620,9 @@ const readRegisterDraft = () => {
 };
 
 const writeRegisterDraft = (form) => {
-  const draft = {};
+  const draft = { modules: new FormData(form).getAll("modules[]") };
   form.querySelectorAll("input[name], select[name]").forEach((field) => {
+    if (field.name === "modules[]") return;
     if (field.type !== "password") {
       draft[field.name] = field.value;
     }
@@ -4045,9 +4046,23 @@ const setupRegisterFlow = () => {
   const actions = form.querySelector(".flow-actions");
   let index = 0;
 
+  const moduleStep = form.querySelector("[data-module-step]");
+  const other = moduleStep?.querySelector('[value="other"]');
+  const suggestion = form.elements.module_other;
+  const syncOther = () => {
+    if (!other) return;
+    moduleStep.querySelector("[data-other-field]").hidden = !other.checked;
+    suggestion.disabled = !other.checked;
+    suggestion.required = other.checked;
+  };
+  other?.addEventListener("change", syncOther);
   const restoreDraft = () => {
     const draft = readRegisterDraft();
     form.querySelectorAll("input[name], select[name]").forEach((field) => {
+      if (field.name === "modules[]") {
+        field.checked = Array.isArray(draft.modules) && draft.modules.includes(field.value);
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(draft, field.name)) {
         field.value = draft[field.name];
         field.dispatchEvent(new Event("change", { bubbles: true }));
@@ -4107,6 +4122,19 @@ const setupRegisterFlow = () => {
   };
 
   const activeInputIsValid = () => {
+    if (fields[index] === moduleStep) {
+      const sw = getSavedLanguage() === "sw";
+      if (!moduleStep.querySelector("input:checked")) {
+        showFlowError(sw ? "Chagua angalau moduli moja." : "Select at least one module.");
+        return false;
+      }
+      if (other.checked && !suggestion.value.trim()) {
+        suggestion.focus();
+        showFlowError(sw ? "Andika jina la moduli." : "Enter the module you need.");
+        return false;
+      }
+      return true;
+    }
     const input = fields[index]?.querySelector("[data-search-select-value], input, select");
     const value = input?.value.trim() || "";
     let errorKey = "";
@@ -4390,6 +4418,7 @@ const setupRegisterFlow = () => {
   });
 
   restoreDraft();
+  syncOther();
   showStep(index);
 };
 
@@ -11891,12 +11920,13 @@ const setupSupportModal = () => {
 
 const setupBusinessModules = async () => {
   const main = document.querySelector(".dashboard-main");
-  if (!main) return;
+  const settings = document.querySelector("[data-module-settings]");
+  if (!main && !settings) return;
 
   const bar = document.createElement("nav");
   bar.setAttribute("aria-label", "Business modules");
   bar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px";
-  main.prepend(bar);
+  (settings || main).prepend(bar);
   const dialog = document.createElement("dialog");
   dialog.style.cssText = "margin:auto;border:0;border-radius:18px;padding:20px;width:min(92vw,440px);max-height:82dvh;color:var(--color-navy);box-shadow:0 10px 60px #12274e40";
   document.body.append(dialog);
@@ -11992,7 +12022,7 @@ const setupBusinessModules = async () => {
   };
   try {
     state = await request("list");
-    if (state.graceUntil) {
+    if (main && state.graceUntil) {
       const reminder = element("p", "Payment overdue. Renew by " + state.graceUntil + " to keep access. ");
       reminder.style.cssText = "width:100%;background:#fff4d6;color:#75420b;border-radius:12px;padding:12px;font-size:14px;margin:0";
       if (state.owner) {
@@ -12007,11 +12037,16 @@ const setupBusinessModules = async () => {
         document.querySelectorAll("a[href]").forEach(link => {
           if (mod.routes.includes(link.pathname.split("/").pop())) link.style.setProperty("display", "none", "important");
         });
-      } else if (key !== "laundry" || state.canLaundry) {
+      } else if (settings && (key !== "laundry" || state.canLaundry)) {
         bar.append(button(mod.label, () => location.assign(getBasePath() + mod.routes[0])));
       }
     }
-    if (state.owner) bar.append(button("Modules", configure, true));
+    if (settings && state.owner) bar.append(button(getSavedLanguage() === "sw" ? "Dhibiti moduli" : "Manage modules", configure, true));
+    if (!main) {
+      if (!state.enabled.length) bar.append(element("p", "No modules are enabled for this business."));
+      return;
+    }
+    if (!bar.childElementCount) bar.style.margin = "0";
     if (!state.enabled.length) bar.append(element("p", "No modules are enabled for this business."));
     if (!state.enabled.includes("trade")) {
       main.querySelector(".dashboard-sales-panel")?.style.setProperty("display", "none");

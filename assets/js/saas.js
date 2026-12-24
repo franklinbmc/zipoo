@@ -607,6 +607,17 @@ const setupPlansPage = async () => {
     if (!response.ok || !payload.ok) return message(payload.message || "Unable to load prices.", true);
     renderPlans(payload.plans || []);
     token = payload.token;
+    const requests = document.querySelector("[data-module-requests]");
+    if (requests) {
+      requests.replaceChildren();
+      document.querySelector("[data-no-requests]").hidden = !!payload.requests?.length;
+      for (const item of payload.requests || []) {
+        const row = requests.insertRow();
+        for (const value of [item.suggestion, item.business_name, item.created_at]) {
+          row.insertCell().textContent = value;
+        }
+      }
+    }
     for (const [key, mod] of Object.entries(payload.modules)) {
       const label = document.createElement("label");
       const name = document.createElement("span");

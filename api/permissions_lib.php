@@ -116,6 +116,12 @@ function rbac_default_roles(): array
 
 function ensure_rbac_tables(PDO $pdo): void
 {
+    // Repeated DDL would implicitly commit a caller's transaction.
+    static $ready;
+    $ready ??= new WeakMap();
+    if (isset($ready[$pdo])) {
+        return;
+    }
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS tbl_permissions (
             id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -162,6 +168,7 @@ function ensure_rbac_tables(PDO $pdo): void
             KEY idx_business (business_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    $ready[$pdo] = true;
 }
 
 function seed_permissions(PDO $pdo): void
