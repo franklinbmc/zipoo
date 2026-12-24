@@ -21,7 +21,7 @@ function vendor_db(): PDO
     $stmt->execute([$bid]);
     $owner = (int) $stmt->fetchColumn();
     if (!$owner) return $pdo;
-    $sql = 'SELECT s.account_id, s.status, a.status AS account_status, s.next_due_date <= CURDATE() AS due
+    $sql = 'SELECT s.*, a.status AS account_status, s.next_due_date <= CURDATE() AS due
         FROM tbl_account_businesses b JOIN tbl_billing_accounts a ON a.id = b.account_id
         JOIN tbl_account_subscriptions s ON s.account_id = a.id WHERE b.business_id = ?';
     try {
@@ -40,8 +40,9 @@ function vendor_db(): PDO
         $sub = $stmt->fetch();
         if (!$sub) throw new RuntimeException('Billing account unavailable.');
     }
-    $blocked = in_array($sub['account_status'], ['suspended','cancelled'], true)
-        || in_array($sub['status'], ['suspended','cancelled'], true);
+    $adminHold = billing_admin_hold($sub);
+    if (!$adminHold && billing_enforcement_paused($pdo)) return $pdo;
+    $blocked = $adminHold || $sub['status'] === 'suspended';
     if (!$blocked && $sub['due']) {
         ensure_billing_tables($pdo);
         $state = billing_process_due($pdo, (int) $sub['account_id']);

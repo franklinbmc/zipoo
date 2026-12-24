@@ -3425,11 +3425,12 @@ const setupBillingPage = () => {
   const render = (data) => {
     renderBreakdown(page.querySelector("[data-billing-breakdown]"), data.quote);
     const sub = data.subscription || {};
-    if (planEl) planEl.textContent = [sub.plan_name, sub.billing_state || sub.status, sub.next_due_date && "Due " + sub.next_due_date, sub.billing_state === "grace" && "Grace until " + sub.grace_until].filter(Boolean).join(" | ");
+    const billingState = sub.billing_state || sub.status;
+    if (planEl) planEl.textContent = [sub.plan_name, billingState, billingState !== "billing paused" && sub.next_due_date && "Due " + sub.next_due_date, billingState === "grace" && "Grace until " + sub.grace_until].filter(Boolean).join(" | ");
     if (businessesEl) businessesEl.textContent = `${data.business_count || 0} associated`;
     if (usersEl) usersEl.textContent = String(data.quote?.users ?? "-");
     const notice = page.querySelector("[data-billing-notice]");
-    notice.hidden = !["grace", "suspended", "cancelled"].includes(sub.status);
+    notice.hidden = !["grace", "suspended", "cancelled"].includes(billingState);
     notice.textContent = sub.status === "grace"
       ? "Please pay by " + sub.grace_until + " to avoid suspension."
       : Number(sub.billing_hold) ? "Your seven-day grace period has ended. Pay the open invoice below to restore access automatically."

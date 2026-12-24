@@ -65,14 +65,18 @@ function lipa_numbers(PDO $pdo): array
 function billing_payload(PDO $pdo, int $accountId): array
 {
     $subStmt = $pdo->prepare(
-        'SELECT s.*, s.status AS billing_state, p.plan_name, p.monthly_price, p.business_limit, p.extra_business_price, p.user_limit, p.extra_user_price, p.included_sms
+        'SELECT s.*, a.status AS account_status, s.status AS billing_state, p.plan_name, p.monthly_price, p.business_limit, p.extra_business_price, p.user_limit, p.extra_user_price, p.included_sms
          FROM tbl_account_subscriptions s
+         JOIN tbl_billing_accounts a ON a.id = s.account_id
          LEFT JOIN tbl_saas_plans p ON p.id = s.plan_id
          WHERE s.account_id = :aid
          LIMIT 1'
     );
     $subStmt->execute([':aid' => $accountId]);
     $subscription = $subStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    if ($subscription && billing_enforcement_paused($pdo) && !billing_admin_hold($subscription)) {
+        $subscription['billing_state'] = 'billing paused';
+    }
 
     $usage = billing_usage($pdo, $accountId);
     $quote = isset($subscription['plan_name']) ? billing_quote($usage, $subscription) : null;

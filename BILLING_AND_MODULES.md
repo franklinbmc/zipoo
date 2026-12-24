@@ -12,6 +12,10 @@ Create additional plans such as Enterprise in Plan Setup. Included SMS are credi
 
 ## Renewal and access
 
+**Automatic billing starts paused.** Under SaaS Admin > Billing, choose Enable billing or Pause billing. This platform-wide setting is saved in the database and affects both vendor requests and scheduled renewals. While paused, overdue vendors can work, automatic invoicing stops and the SMS wallet remains available. Manual suspensions and cancellations still apply. Existing invoices and due dates stay unchanged.
+
+Run the renewal preview and review existing holds before enabling billing. Accounts already past the grace period may lose access immediately. The rules below apply when automatic billing is on.
+
 A trial lasts 30 days. Payment extends coverage by a calendar month from the later of the due date or today, preserving the original day through short months. Payment against a new plan activates it immediately.
 
 The server uses the database calendar. For a bill due March 1, the seven grace days are March 2–8. Access is suspended on March 9 if payment is still outstanding. A submitted reference, underpayment or pending review is not confirmation. The dashboard shows the grace deadline. A suspended owner can sign in to Billing, submit a payment reference and see the invoice. Staff are blocked. Both Lipa reconciliation and manual confirmation clear billing suspensions. Separate account and subscription holds remain in effect. Zero-total renewals advance without an invoice or suspension.

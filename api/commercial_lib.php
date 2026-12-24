@@ -1,6 +1,19 @@
 <?php
 declare(strict_types=1);
 
+// Automatic billing stays off until a SaaS administrator explicitly enables it.
+function billing_enforcement_paused(PDO $pdo): bool
+{
+    return saas_setting($pdo, 'billing', 'enforcement_enabled', '0') !== '1';
+}
+
+function billing_admin_hold(array $sub): bool
+{
+    return in_array($sub['account_status'], ['cancelled','suspended'], true)
+        || $sub['status'] === 'cancelled'
+        || ($sub['status'] === 'suspended' && empty($sub['billing_hold']));
+}
+
 // Prices are read as DECIMAL strings. Keep all arithmetic in hundredths of TZS.
 function billing_cents(string $price): int
 {
@@ -108,9 +121,10 @@ function billing_process_due(PDO $pdo, int $accountId, bool $apply = true): arra
             WHERE s.account_id = ?' . ($apply ? ' FOR UPDATE' : ''));
         $stmt->execute([$accountId]);
         $sub = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$sub || in_array($sub['account_status'], ['cancelled','suspended'], true) ||
-            $sub['status'] === 'cancelled' || ($sub['status'] === 'suspended' && !$sub['billing_hold'])) {
+        if (!$sub || billing_admin_hold($sub)) {
             $result = ['state' => 'administrative hold', 'blocked' => true];
+        } elseif ($apply && billing_enforcement_paused($pdo)) {
+            $result = ['state' => 'billing paused', 'blocked' => false];
         } elseif (!$sub['next_due_date'] || $sub['next_due_date'] > $sub['today']) {
             $result = ['state' => 'current', 'blocked' => false];
         } else {

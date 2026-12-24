@@ -55,6 +55,15 @@
         <article class="saas-metric"><span>SMS balance</span><strong data-billing-metric="sms_balance">0</strong></article>
       </section>
 
+      <section class="saas-table-wrap" aria-label="Billing enforcement">
+        <div class="saas-section-head" style="flex-wrap:wrap">
+          <div style="flex:1 1 280px">
+            <h2>Automatic billing <span data-enforcement-state></span></h2>
+            <p class="settings-subcard-desc" data-enforcement-description>Checking billing settings…</p>
+          </div>
+          <button class="btn btn-primary" style="width:auto" type="button" disabled data-enforcement-toggle>Loading…</button>
+        </div>
+      </section>
       <p class="inline-status" hidden data-saas-billing-status></p>
 
       <section class="saas-billing-tabs" data-settings-tabs>
@@ -110,6 +119,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=30" defer></script>
+  <script src="/assets/js/saas.js?v=31" defer></script>
 </body>
 </html>

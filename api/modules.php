@@ -43,7 +43,7 @@ try {
             JOIN tbl_account_businesses ab ON ab.account_id = s.account_id
             WHERE ab.business_id = ? AND s.status = "grace"');
         $grace->execute([$bid]);
-        $graceUntil = $grace->fetchColumn() ?: null;
+        $graceUntil = billing_enforcement_paused($pdo) ? null : ($grace->fetchColumn() ?: null);
         respond(200, compact('enabled','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo), 'name' => $business['business_name']]);
     }
 } catch (Throwable $e) {

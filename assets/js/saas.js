@@ -695,6 +695,34 @@ const setupSaasBillingPage = async () => {
   const render = (payload) => {
     const accounts = payload.accounts || [];
     const invoices = payload.invoices || [];
+    const enforced = payload.enforcement_enabled === true;
+    const toggle = root.querySelector("[data-enforcement-toggle]");
+    if (toggle && payload.enforcement_token) {
+      root.querySelector("[data-enforcement-state]").textContent = enforced ? "· On" : "· Paused";
+      root.querySelector("[data-enforcement-description]").textContent = enforced
+        ? "Due accounts are invoiced automatically. Access stops after seven unpaid grace days."
+        : "Overdue vendors can use the app. Automatic invoices and payment suspensions are paused. Manual holds remain in effect.";
+      toggle.disabled = false;
+      toggle.textContent = enforced ? "Pause billing" : "Enable billing";
+      toggle.onclick = async () => {
+        const question = enforced
+          ? "Pause automatic billing for all vendors? Existing invoices and due dates will stay unchanged."
+          : "Enable automatic billing for all vendors? Accounts already past the seven-day grace period may lose access immediately.";
+        if (!window.confirm(question)) return;
+        const body = new FormData();
+        body.set("action", "set_billing_enforcement");
+        body.set("enabled", enforced ? "0" : "1");
+        body.set("token", payload.enforcement_token);
+        toggle.disabled = true;
+        try {
+          await postAction(body);
+        } catch {
+          setStatus("Refresh Billing to verify whether the setting changed.", true);
+        } finally {
+          toggle.disabled = false;
+        }
+      };
+    }
     const review = root.querySelector("[data-sms-review]");
     if (review) {
       const pending = payload.sms_review || [];
@@ -753,8 +781,9 @@ const setupSaasBillingPage = async () => {
       blocks[1].querySelector("strong").textContent = textOrDash(account.owner_name);
       blocks[1].querySelector("span").textContent = `${textOrDash(account.owner_phone)} · SMS ${money(account.sms_balance)}`;
       row.querySelector("b").textContent = `${account.open_invoices || 0} open`;
-      row.querySelector("b").textContent += " | " + (account.subscription_status || "No subscription");
-      if (account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
+      const pausedHold = !enforced && (Number(account.billing_hold) || account.subscription_status === "grace");
+      row.querySelector("b").textContent += " | " + (pausedHold ? "Billing paused" : account.subscription_status || "No subscription");
+      if (enforced && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
       if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + account.next_due_date;
       row.querySelector("[data-create-invoice]").disabled = Number(account.open_invoices) > 0;
       return row;
@@ -875,6 +904,7 @@ const setupSaasBillingPage = async () => {
   }
   const payload = await response.json();
   if (response.ok && payload.ok) render(payload);
+  else setStatus(payload.message || "Unable to load billing settings.", true);
 
   root.addEventListener("click", async (event) => {
     const invoice = event.target.closest("[data-create-invoice]");

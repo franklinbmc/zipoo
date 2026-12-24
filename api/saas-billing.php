@@ -23,7 +23,7 @@ function load_billing_admin(PDO $pdo): array
 {
     $accounts = $pdo->query(
         'SELECT a.*, u.full_name AS owner_name, u.phone AS owner_phone,
-                s.status AS subscription_status, s.grace_until, s.next_due_date, p.plan_name,
+                s.status AS subscription_status, s.billing_hold, s.grace_until, s.next_due_date, p.plan_name,
                 COALESCE(w.balance, 0) AS sms_balance,
                 (SELECT COUNT(*) FROM tbl_account_businesses ab WHERE ab.account_id = a.id) AS business_count,
                 (SELECT COUNT(*) FROM tbl_account_subscription_invoices i WHERE i.account_id = a.id AND i.status IN ("pending_payment","pending_review")) AS open_invoices
@@ -61,6 +61,8 @@ function load_billing_admin(PDO $pdo): array
     )->fetchAll(PDO::FETCH_ASSOC);
 
     return [
+        'enforcement_enabled' => !billing_enforcement_paused($pdo),
+        'enforcement_token' => $_SESSION['enforcement_token'] ??= bin2hex(random_bytes(24)),
         'sms_review_token' => $_SESSION['sms_review_token'] ??= bin2hex(random_bytes(24)),
         'sms_review' => $pdo->query('SELECT n.id,n.order_id,n.updated_at,n.attempts,n.recipient,n.provider_id,n.milestone,b.business_name
             FROM tbl_laundry_sms n LEFT JOIN tbl_businesses b ON b.id=n.business_id
@@ -116,6 +118,21 @@ try {
     }
 
     $action = trim((string) ($_POST['action'] ?? ''));
+    if ($action === 'set_billing_enforcement') {
+        if (empty($_SESSION['enforcement_token']) || !hash_equals($_SESSION['enforcement_token'], (string) ($_POST['token'] ?? ''))) {
+            respond(403, ['ok' => false, 'message' => 'Refresh Billing and try again.']);
+        }
+        $enabled = $_POST['enabled'] ?? '';
+        if (!in_array($enabled, ['0', '1'], true)) {
+            respond(422, ['ok' => false, 'message' => 'Select a valid billing setting.']);
+        }
+        $pdo->prepare('INSERT INTO tbl_saas_settings (setting_group, setting_key, setting_value)
+            VALUES ("billing", "enforcement_enabled", ?)
+            ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value), updated_at=NOW()')->execute([$enabled]);
+        respond(200, ['ok' => true, 'message' => $enabled === '1'
+            ? 'Automatic billing enabled for all vendors.'
+            : 'Automatic billing paused. Overdue vendors can access the app.'] + load_billing_admin($pdo));
+    }
     if ($action === 'review_laundry_sms') {
         $decision = $_POST['decision'] ?? '';
         if (empty($_SESSION['sms_review_token']) || !hash_equals($_SESSION['sms_review_token'], (string) ($_POST['token'] ?? ''))
