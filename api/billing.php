@@ -74,7 +74,7 @@ function billing_payload(PDO $pdo, int $accountId): array
     );
     $subStmt->execute([':aid' => $accountId]);
     $subscription = $subStmt->fetch(PDO::FETCH_ASSOC) ?: [];
-    if ($subscription && billing_enforcement_paused($pdo) && !billing_admin_hold($subscription)) {
+    if ($subscription && !billing_admin_hold($subscription) && billing_enforcement_paused($pdo, $accountId)) {
         $subscription['billing_state'] = 'billing paused';
     }
 

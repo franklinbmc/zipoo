@@ -35,6 +35,19 @@ function load_billing_admin(PDO $pdo): array
          ORDER BY a.id DESC'
     )->fetchAll(PDO::FETCH_ASSOC);
 
+    $platformEnabled = !billing_enforcement_paused($pdo);
+    $overrides = $pdo->query('SELECT setting_key, setting_value FROM tbl_saas_settings
+        WHERE setting_group = "billing_vendor"')->fetchAll(PDO::FETCH_KEY_PAIR);
+    foreach ($accounts as &$account) {
+        $account['billing_mode'] = $overrides[$account['id']] ?? 'inherit';
+        $account['billing_enabled'] = billing_vendor_enabled($account['billing_mode'], $platformEnabled);
+        $account['administrative_hold'] = billing_admin_hold([
+            'account_status' => $account['status'], 'status' => $account['subscription_status'],
+            'billing_hold' => $account['billing_hold'],
+        ]);
+    }
+    unset($account);
+
     $transactions = $pdo->query(
         'SELECT * FROM tbl_lipa_transactions ORDER BY id DESC LIMIT 100'
     )->fetchAll(PDO::FETCH_ASSOC);
@@ -61,7 +74,7 @@ function load_billing_admin(PDO $pdo): array
     )->fetchAll(PDO::FETCH_ASSOC);
 
     return [
-        'enforcement_enabled' => !billing_enforcement_paused($pdo),
+        'enforcement_enabled' => $platformEnabled,
         'enforcement_token' => $_SESSION['enforcement_token'] ??= bin2hex(random_bytes(24)),
         'sms_review_token' => $_SESSION['sms_review_token'] ??= bin2hex(random_bytes(24)),
         'sms_review' => $pdo->query('SELECT n.id,n.order_id,n.updated_at,n.attempts,n.recipient,n.provider_id,n.milestone,b.business_name
@@ -118,10 +131,34 @@ try {
     }
 
     $action = trim((string) ($_POST['action'] ?? ''));
-    if ($action === 'set_billing_enforcement') {
+    if (in_array($action, ['set_billing_enforcement', 'set_vendor_billing'], true)) {
         if (empty($_SESSION['enforcement_token']) || !hash_equals($_SESSION['enforcement_token'], (string) ($_POST['token'] ?? ''))) {
             respond(403, ['ok' => false, 'message' => 'Refresh Billing and try again.']);
         }
+    }
+    if ($action === 'set_vendor_billing') {
+        $accountId = filter_var($_POST['account_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $mode = $_POST['mode'] ?? '';
+        if (!$accountId || !in_array($mode, ['inherit', 'enabled', 'disabled'], true)) {
+            respond(422, ['ok' => false, 'message' => 'Choose a vendor and a valid billing setting.']);
+        }
+        $account = $pdo->prepare('SELECT id FROM tbl_billing_accounts WHERE id = ?');
+        $account->execute([$accountId]);
+        if (!$account->fetchColumn()) {
+            respond(404, ['ok' => false, 'message' => 'Billing account not found.']);
+        }
+        if ($mode === 'inherit') {
+            $pdo->prepare('DELETE FROM tbl_saas_settings WHERE setting_group = "billing_vendor" AND setting_key = ?')
+                ->execute([(string) $accountId]);
+        } else {
+            $pdo->prepare('INSERT INTO tbl_saas_settings (setting_group, setting_key, setting_value)
+                VALUES ("billing_vendor", ?, ?)
+                ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value), updated_at=NOW()')
+                ->execute([(string) $accountId, $mode]);
+        }
+        respond(200, ['ok' => true, 'message' => 'Vendor billing setting saved.'] + load_billing_admin($pdo));
+    }
+    if ($action === 'set_billing_enforcement') {
         $enabled = $_POST['enabled'] ?? '';
         if (!in_array($enabled, ['0', '1'], true)) {
             respond(422, ['ok' => false, 'message' => 'Select a valid billing setting.']);
@@ -130,8 +167,8 @@ try {
             VALUES ("billing", "enforcement_enabled", ?)
             ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value), updated_at=NOW()')->execute([$enabled]);
         respond(200, ['ok' => true, 'message' => $enabled === '1'
-            ? 'Automatic billing enabled for all vendors.'
-            : 'Automatic billing paused. Overdue vendors can access the app.'] + load_billing_admin($pdo));
+            ? 'Automatic billing enabled for vendors following the platform setting.'
+            : 'Automatic billing paused for vendors following the platform setting.'] + load_billing_admin($pdo));
     }
     if ($action === 'review_laundry_sms') {
         $decision = $_POST['decision'] ?? '';

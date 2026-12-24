@@ -41,7 +41,7 @@ function vendor_db(): PDO
         if (!$sub) throw new RuntimeException('Billing account unavailable.');
     }
     $adminHold = billing_admin_hold($sub);
-    if (!$adminHold && billing_enforcement_paused($pdo)) return $pdo;
+    if (!$adminHold && billing_enforcement_paused($pdo, (int) $sub['account_id'])) return $pdo;
     $blocked = $adminHold || $sub['status'] === 'suspended';
     if (!$blocked && $sub['due']) {
         ensure_billing_tables($pdo);

@@ -39,11 +39,13 @@ try {
         respond(405, ['message' => 'Use POST for changes.']);
     }
     if (in_array($action, ['list','save'], true)) {
-        $grace = $pdo->prepare('SELECT s.grace_until FROM tbl_account_subscriptions s
+        $grace = $pdo->prepare('SELECT s.account_id, s.grace_until FROM tbl_account_subscriptions s
             JOIN tbl_account_businesses ab ON ab.account_id = s.account_id
             WHERE ab.business_id = ? AND s.status = "grace"');
         $grace->execute([$bid]);
-        $graceUntil = billing_enforcement_paused($pdo) ? null : ($grace->fetchColumn() ?: null);
+        $subscription = $grace->fetch(PDO::FETCH_ASSOC);
+        $graceUntil = $subscription && !billing_enforcement_paused($pdo, (int) $subscription['account_id'])
+            ? $subscription['grace_until'] : null;
         respond(200, compact('enabled','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo), 'name' => $business['business_name']]);
     }
 } catch (Throwable $e) {

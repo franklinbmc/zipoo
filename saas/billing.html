@@ -23,7 +23,7 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=155">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=156">
 </head>
 <body>
   <div class="saas-admin-layout" data-saas-billing-page>
@@ -58,13 +58,13 @@
       <section class="saas-table-wrap" aria-label="Billing enforcement">
         <div class="saas-section-head" style="flex-wrap:wrap">
           <div style="flex:1 1 280px">
-            <h2>Automatic billing <span data-enforcement-state></span></h2>
+            <h2>Platform billing <span data-enforcement-state></span></h2>
             <p class="settings-subcard-desc" data-enforcement-description>Checking billing settings…</p>
           </div>
           <button class="btn btn-primary" style="width:auto" type="button" disabled data-enforcement-toggle>Loading…</button>
         </div>
       </section>
-      <p class="inline-status" hidden data-saas-billing-status></p>
+      <p class="inline-status" role="status" hidden data-saas-billing-status></p>
 
       <section class="saas-billing-tabs" data-settings-tabs>
         <div class="tab-list" role="tablist" aria-label="Billing sections">
@@ -81,8 +81,13 @@
             <p>Check the gateway log before releasing a reserved credit. Refunding makes a retry possible.</p>
             <div class="admin-data-list" data-sms-review-list></div>
           </section>
-          <div class="saas-section-head"><h2>Billing Accounts</h2></div>
+          <div class="saas-section-head">
+            <h2>Billing Accounts</h2>
+            <input type="search" data-vendor-search aria-label="Search vendor accounts" placeholder="Account, owner or phone">
+          </div>
+          <p class="settings-subcard-desc">Each setting covers all businesses on the account. Always on and Always off stay in effect when platform billing changes. Manual holds still apply.</p>
           <div class="admin-data-list" data-billing-accounts-list></div>
+          <p hidden data-no-vendors>No matching vendor accounts.</p>
         </section>
 
         <section class="saas-table-wrap" hidden data-tab-panel="invoices">
@@ -119,6 +124,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=31" defer></script>
+  <script src="/assets/js/saas.js?v=32" defer></script>
 </body>
 </html>

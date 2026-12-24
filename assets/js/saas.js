@@ -668,6 +668,18 @@ const setupSaasBillingPage = async () => {
   const endpoint = `${getBasePath()}api/saas-billing.php`;
   const status = root.querySelector("[data-saas-billing-status]");
   const accountsList = root.querySelector("[data-billing-accounts-list]");
+  const vendorSearch = root.querySelector("[data-vendor-search]");
+  const filterVendors = () => {
+    if (!vendorSearch) return;
+    const query = vendorSearch.value.trim().toLowerCase();
+    let matches = 0;
+    for (const row of accountsList.children) {
+      row.hidden = !row.dataset.search.includes(query);
+      if (!row.hidden) matches++;
+    }
+    root.querySelector("[data-no-vendors]").hidden = matches > 0;
+  };
+  vendorSearch?.addEventListener("input", filterVendors);
   const invoicesList = root.querySelector("[data-billing-invoices-list]");
   const transactionsList = root.querySelector("[data-lipa-transactions-list]");
   const devicesList = root.querySelector("[data-lipa-devices-list]");
@@ -699,15 +711,17 @@ const setupSaasBillingPage = async () => {
     const toggle = root.querySelector("[data-enforcement-toggle]");
     if (toggle && payload.enforcement_token) {
       root.querySelector("[data-enforcement-state]").textContent = enforced ? "· On" : "· Paused";
-      root.querySelector("[data-enforcement-description]").textContent = enforced
-        ? "Due accounts are invoiced automatically. Access stops after seven unpaid grace days."
-        : "Overdue vendors can use the app. Automatic invoices and payment suspensions are paused. Manual holds remain in effect.";
+      const overrides = accounts.filter(account => account.billing_mode && account.billing_mode !== "inherit").length;
+      root.querySelector("[data-enforcement-description]").textContent = (enforced
+        ? "By default, due accounts are invoiced automatically. Access stops after seven unpaid grace days."
+        : "By default, automatic invoices and payment suspensions are paused.")
+        + (overrides ? ` ${overrides} ${overrides === 1 ? "account has an override" : "accounts have overrides"}.` : "");
       toggle.disabled = false;
       toggle.textContent = enforced ? "Pause billing" : "Enable billing";
       toggle.onclick = async () => {
         const question = enforced
-          ? "Pause automatic billing for all vendors? Existing invoices and due dates will stay unchanged."
-          : "Enable automatic billing for all vendors? Accounts already past the seven-day grace period may lose access immediately.";
+          ? "Pause billing for vendors following the platform setting? Existing invoices and due dates will stay unchanged."
+          : "Enable billing for vendors following the platform setting? Accounts past the seven-day grace period may lose access immediately.";
         if (!window.confirm(question)) return;
         const body = new FormData();
         body.set("action", "set_billing_enforcement");
@@ -766,10 +780,18 @@ const setupSaasBillingPage = async () => {
     accountsList.replaceChildren(...accounts.map((account) => {
       const row = document.createElement("article");
       row.className = "admin-data-row";
+      row.dataset.search = [account.id, account.account_name, account.owner_name, account.owner_phone].join(" ").toLowerCase();
       row.innerHTML = `
+        <div><strong></strong><span></span><b></b></div>
         <div><strong></strong><span></span></div>
-        <div><strong></strong><span></span></div>
-        <b></b>
+        <label>
+          <span></span>
+          <select data-vendor-billing>
+            <option value="inherit">Follow platform</option>
+            <option value="enabled">Always on</option>
+            <option value="disabled">Always off</option>
+          </select>
+        </label>
         <div class="admin-row-actions">
           <button type="button" data-create-invoice="${account.id}">Invoice</button>
           <button type="button" data-adjust-sms="${account.id}">Add SMS</button>
@@ -780,15 +802,53 @@ const setupSaasBillingPage = async () => {
       blocks[0].querySelector("span").textContent = `${account.business_count || 0} businesses · ${account.plan_name || "No plan"}`;
       blocks[1].querySelector("strong").textContent = textOrDash(account.owner_name);
       blocks[1].querySelector("span").textContent = `${textOrDash(account.owner_phone)} · SMS ${money(account.sms_balance)}`;
-      row.querySelector("b").textContent = `${account.open_invoices || 0} open`;
-      const pausedHold = !enforced && (Number(account.billing_hold) || account.subscription_status === "grace");
-      row.querySelector("b").textContent += " | " + (pausedHold ? "Billing paused" : account.subscription_status || "No subscription");
-      if (enforced && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
+      const enabled = account.billing_enabled === true;
+      const pausedHold = !enabled && (Number(account.billing_hold) || account.subscription_status === "grace");
+      const state = account.administrative_hold ? "Admin hold" : pausedHold ? "Billing paused" : account.subscription_status || "No subscription";
+      row.querySelector("b").textContent = `${account.open_invoices || 0} open · ${state}`;
+      if (enabled && !account.administrative_hold && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
       if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + account.next_due_date;
+      const name = blocks[0].querySelector("strong").textContent;
+      const select = row.querySelector("[data-vendor-billing]");
+      select.setAttribute("aria-label", `Automatic billing for ${name}`);
+      select.value = account.billing_mode || "inherit";
+      select.disabled = !account.billing_mode || !payload.enforcement_token;
+      row.querySelector("label span").textContent = enabled ? "Billing on" : "Billing off";
+      select.onchange = async () => {
+        const mode = select.value;
+        const willEnable = mode === "enabled" || (mode === "inherit" && enforced);
+        const impact = willEnable
+          ? "Billing will be on. If payment is over seven days late, access may stop immediately."
+          : "Automatic invoices and payment suspensions will pause. Existing invoices and due dates will stay unchanged.";
+        const question = `Set billing to “${select.selectedOptions[0].text}” for ${name} (#${account.id})?\n\n${impact} This applies to all linked businesses.`;
+        if (!window.confirm(question)) {
+          select.value = account.billing_mode;
+          return;
+        }
+        const body = new FormData();
+        body.set("action", "set_vendor_billing");
+        body.set("account_id", account.id);
+        body.set("mode", mode);
+        body.set("token", payload.enforcement_token);
+        select.disabled = true;
+        try {
+          if (!await postAction(body)) {
+            select.value = account.billing_mode;
+            status?.scrollIntoView({ block: "nearest" });
+          }
+        } catch {
+          select.value = account.billing_mode;
+          setStatus("Refresh Billing to check the vendor setting.", true);
+          status?.scrollIntoView({ block: "nearest" });
+        } finally {
+          select.disabled = false;
+        }
+      };
       row.querySelector("[data-create-invoice]").disabled = Number(account.open_invoices) > 0;
       return row;
     }));
 
+    filterVendors();
     invoicesList.replaceChildren(...invoices.map((invoice) => {
       const row = document.createElement("article");
       row.className = "admin-data-row";

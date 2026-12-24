@@ -1,10 +1,27 @@
 <?php
 declare(strict_types=1);
 
-// Automatic billing stays off until a SaaS administrator explicitly enables it.
-function billing_enforcement_paused(PDO $pdo): bool
+function billing_vendor_enabled(?string $mode, bool $platformEnabled): bool
 {
-    return saas_setting($pdo, 'billing', 'enforcement_enabled', '0') !== '1';
+    return match ($mode) {
+        'enabled' => true,
+        'disabled' => false,
+        default => $platformEnabled,
+    };
+}
+
+// Read both settings together on vendor requests. Missing overrides follow the platform.
+function billing_enforcement_paused(PDO $pdo, ?int $accountId = null): bool
+{
+    if ($accountId === null) {
+        return saas_setting($pdo, 'billing', 'enforcement_enabled', '0') !== '1';
+    }
+    $stmt = $pdo->prepare('SELECT setting_group, setting_value FROM tbl_saas_settings
+        WHERE (setting_group = "billing" AND setting_key = "enforcement_enabled")
+           OR (setting_group = "billing_vendor" AND setting_key = ?)');
+    $stmt->execute([(string) $accountId]);
+    $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    return !billing_vendor_enabled($settings['billing_vendor'] ?? null, ($settings['billing'] ?? '0') === '1');
 }
 
 function billing_admin_hold(array $sub): bool
@@ -123,7 +140,7 @@ function billing_process_due(PDO $pdo, int $accountId, bool $apply = true): arra
         $sub = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$sub || billing_admin_hold($sub)) {
             $result = ['state' => 'administrative hold', 'blocked' => true];
-        } elseif ($apply && billing_enforcement_paused($pdo)) {
+        } elseif ($apply && billing_enforcement_paused($pdo, $accountId)) {
             $result = ['state' => 'billing paused', 'blocked' => false];
         } elseif (!$sub['next_due_date'] || $sub['next_due_date'] > $sub['today']) {
             $result = ['state' => 'current', 'blocked' => false];

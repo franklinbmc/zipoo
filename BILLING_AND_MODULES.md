@@ -12,7 +12,15 @@ Create additional plans such as Enterprise in Plan Setup. Included SMS are credi
 
 ## Renewal and access
 
-**Automatic billing starts paused.** Under SaaS Admin > Billing, choose Enable billing or Pause billing. This platform-wide setting is saved in the database and affects both vendor requests and scheduled renewals. While paused, overdue vendors can work, automatic invoicing stops and the SMS wallet remains available. Manual suspensions and cancellations still apply. Existing invoices and due dates stay unchanged.
+**Automatic billing starts paused.** In SaaS Admin > Billing, choose Enable billing or Pause billing to change the platform default. In Accounts, search by account name, owner or phone. The selector applies to all businesses and staff on that billing account.
+
+| Vendor setting | Platform paused | Platform on |
+| --- | --- | --- |
+| Follow platform (default) | Off | On |
+| Always on | On | On |
+| Always off | Off | Off |
+
+Choose Follow platform to remove an override. The database stores these settings for both vendor access and scheduled renewals. When billing is off, overdue vendors can work, automatic invoicing stops and the SMS wallet remains available. Manual suspensions and cancellations still apply. Existing invoices and due dates stay unchanged.
 
 Run the renewal preview and review existing holds before enabling billing. Accounts already past the grace period may lose access immediately. The rules below apply when automatic billing is on.
 
@@ -25,7 +33,7 @@ Operational APIs check on access, including existing sessions. The daily command
 ## Deployment
 
 1. Back up the database and verify its timezone. Open SaaS Plans once to install the new billing columns and module tables before the first preview. Review legacy overdue dates, multiple open invoices and default module selections. Old unpaid accounts already beyond grace can be suspended on their first request.
-2. Run the preview from the project root with `C:\xampp\php\php.exe api\billing-renewals.php`. It prints projected invoices and states without applying them. Preview again after changing rates.
+2. Run the preview from the project root with `C:\xampp\php\php.exe api\billing-renewals.php`. It prints projected invoices and states without applying them. For paused accounts, it shows what would happen if billing were enabled. Preview again after changing rates.
 3. On the host connected to the intended database, run `C:\xampp\php\php.exe C:\xampp\htdocs\zipoo\api\billing-renewals.php --apply` daily via Task Scheduler or use the equivalent PHP CLI path in cron. Capture output and investigate nonzero exits. Repeated runs reuse open invoices. Cancelling a due invoice allows a replacement at current prices.
 4. Verify payment details against the provider before approving manually. Keep SMS ingestion limited to trusted devices and senders. Review unmatched transactions and invoice discrepancies.
 
