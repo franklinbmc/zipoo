@@ -23,7 +23,7 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=160">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=161">
 </head>
 <body>
   <div class="saas-admin-layout" data-saas-billing-page>
@@ -55,8 +55,26 @@
         <article class="saas-metric"><span>SMS balance</span><strong data-billing-metric="sms_balance">0</strong></article>
       </section>
 
+      <section class="saas-table-wrap monthly-revenue collections-report" data-collections hidden>
+        <div class="saas-section-head">
+          <h2>Monthly collections · TZS</h2>
+          <form method="get"><label>Month <input type="month" name="month" required></label> <button type="submit">View</button></form>
+        </div>
+        <div class="saas-metrics-grid">
+          <article class="saas-metric"><span>Expected</span><strong data-expected></strong></article>
+          <article class="saas-metric"><span>Collected</span><strong data-collected></strong></article>
+          <article class="saas-metric"><span>Outstanding through month</span><strong data-outstanding></strong></article>
+        </div>
+        <p class="settings-subcard-desc" data-forecast-note></p>
+        <div class="collection-scroll" data-source-totals></div>
+        <p class="settings-subcard-desc">Collected counts confirmed subscription payments in the selected month, including late payments. Still due and Earlier debt show amounts unpaid today on invoices due that month and before it. Pending reviews remain unpaid. Unallocated means the original breakdown is missing or inconsistent.</p>
+        <details><summary>Breakdown by vendor</summary>
+          <input type="search" placeholder="Search account, owner or phone" aria-label="Search collection records">
+          <div class="collection-scroll" data-vendor-totals></div>
+        </details>
+      </section>
       <section class="saas-table-wrap monthly-revenue" data-monthly-revenue hidden>
-        <div class="saas-section-head"><h2>Monthly revenue · TZS</h2></div>
+        <div class="saas-section-head"><h2>Current monthly forecast · TZS</h2></div>
         <table aria-label="Monthly revenue by module and fee in TZS">
           <thead><tr><th scope="col">Source</th><th scope="col">All vendors</th><th scope="col">Expected</th></tr></thead>
           <tbody></tbody>
@@ -155,6 +173,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=36" defer></script>
+  <script src="/assets/js/saas.js?v=38" defer></script>
 </body>
 </html>

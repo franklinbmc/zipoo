@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/revenue_lib.php';
 require_once __DIR__ . '/laundry_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -21,6 +22,8 @@ if (empty($_SESSION['saas_admin_id'])) {
 
 function load_billing_admin(PDO $pdo): array
 {
+    $current = $pdo->query('SELECT DATE_FORMAT(CURDATE(), "%Y-%m")')->fetchColumn();
+    $month = $_GET['month'] ?? $current;
     $accounts = $pdo->query(
         'SELECT a.*, u.full_name AS owner_name, u.phone AS owner_phone,
                 s.status AS subscription_status, s.billing_hold, s.grace_until, s.next_due_date, p.plan_name,
@@ -122,6 +125,7 @@ function load_billing_admin(PDO $pdo): array
             ORDER BY n.id LIMIT 100')->fetchAll(PDO::FETCH_ASSOC),
         'accounts' => $accounts,
         'monthly_revenue' => billing_monthly_revenue($accounts),
+        'collections' => revenue_report($pdo, $accounts, $month, $current),
         'modules' => $catalog,
         'invoices' => $invoices,
         'lipa_transactions' => $transactions,
@@ -220,6 +224,10 @@ function parse_lipa_numbers(string $value): string
 
 try {
     $pdo = db();
+    if (isset($_GET['month']) && (!is_string($_GET['month']) || !preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $_GET['month'])
+        || $_GET['month'] > $pdo->query('SELECT DATE_FORMAT(CURDATE(), "%Y-%m")')->fetchColumn())) {
+        respond(422, ['ok'=>false, 'message'=>'Choose a valid current or previous month.']);
+    }
     ensure_billing_tables($pdo);
     laundry_sms_schema($pdo);
 

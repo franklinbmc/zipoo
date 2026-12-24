@@ -3606,6 +3606,24 @@ body.offline .status-dot {
   overflow-wrap: anywhere;
 }
 
+.collections-report, .collections-report details { min-width: 0; }
+.collection-scroll { overflow-x: auto; }
+.collections-report table { min-width: 720px; }
+.collections-report th:first-child { width: 25%; }
+.collections-report summary { cursor: pointer; font-weight: 800; }
+.collections-report input { margin: 8px 0; max-width: 100%; }
+.collections-report button {
+  background: var(--color-bg);
+  color: var(--color-navy);
+  border: 1px solid var(--color-line);
+  padding: 8px;
+  border-radius: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.collections-report th button { width: 100%; text-align: left; }
+.collections-report .charge-line { font-size: .85rem; color: var(--color-muted); }
+
 .monthly-revenue table {
   width: 100%;
   border-collapse: collapse;

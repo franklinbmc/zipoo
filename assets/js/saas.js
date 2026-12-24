@@ -676,7 +676,8 @@ const setupSaasBillingPage = async () => {
   const root = document.querySelector("[data-saas-billing-page]");
   if (!root) return;
 
-  const endpoint = `${getBasePath()}api/saas-billing.php`;
+  const month = new URLSearchParams(location.search).get("month");
+  const endpoint = `${getBasePath()}api/saas-billing.php` + (month ? "?month=" + encodeURIComponent(month) : "");
   const status = root.querySelector("[data-saas-billing-status]");
   const accountsList = root.querySelector("[data-billing-accounts-list]");
   const vendorSearch = root.querySelector("[data-vendor-search]");
@@ -804,7 +805,84 @@ const setupSaasBillingPage = async () => {
     priceDialog.showModal();
   };
 
+  const renderCollections = ({collections: report, accounts, modules}) => {
+    const panel = root.querySelector("[data-collections]");
+    if (!panel || !report) return;
+    panel.hidden = false;
+    const picker = panel.querySelector("[name=month]");
+    picker.value = report.month;
+    picker.max = report.current;
+    const current = report.month === report.current;
+    const format = cents => money((cents || 0) / 100);
+    panel.querySelector("[data-expected]").textContent = format(report.total.expected);
+    panel.querySelector("[data-collected]").textContent = format(report.total.collected);
+    panel.querySelector("[data-outstanding]").textContent = format((report.total.open || 0) + (report.total.prior || 0));
+    panel.querySelector("[data-forecast-note]").textContent = current
+      ? "Expected uses the current monthly forecast. Invoiced includes subscription invoices due this month."
+      : "Historical forecasts are unavailable. Expected uses invoices due in the selected month.";
+    const labels = {base:"Base plans", business_fee:"Extra businesses", user_fee:"Extra users", unallocated:"Unallocated", excess:"Excess payments"};
+    const sourceName = key => labels[key] || modules[key.slice(7)]?.label || key.slice(7);
+    const columns = {expected:"Expected", ...(current ? {invoiced:"Invoiced"} : {}), collected:"Collected", open:"Still due", prior:"Earlier debt"};
+    const table = (target, title) => {
+      const grid = document.createElement("table");
+      grid.setAttribute("aria-label", "Collections by " + title);
+      const head = grid.createTHead().insertRow();
+      for (const name of [title, ...Object.values(columns)]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = name;
+        head.append(cell);
+      }
+      panel.querySelector(target).replaceChildren(grid);
+      return grid;
+    };
+    const line = (body, name, amounts) => {
+      const row = body.insertRow();
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      heading.textContent = name;
+      row.append(heading);
+      for (const key of Object.keys(columns)) row.insertCell().textContent = format(amounts[key]);
+      return row;
+    };
+    const grid = table("[data-source-totals]", "Source");
+    const sources = grid.createTBody();
+    for (const [key, values] of Object.entries(report.sources)) line(sources, sourceName(key), values);
+    line(grid.createTFoot(), "Total", report.total);
+    const vendors = table("[data-vendor-totals]", "Vendor");
+    const lookup = new Map(accounts.map(account => [String(account.id), account]));
+    const search = panel.querySelector("input[type=search]");
+    const groups = [];
+    for (const [id, vendor] of Object.entries(report.vendors)) {
+      const account = lookup.get(id);
+      const name = [account?.account_name || account?.owner_name || "Account", "#" + id].join(" ");
+      const body = vendors.createTBody();
+      const row = line(body, name, vendor.total);
+      groups.push([body, [name, account?.owner_name, account?.owner_phone].join(" ").toLowerCase()]);
+      if (!Object.keys(vendor.sources).length) continue;
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.textContent = "+ " + name;
+      toggle.setAttribute("aria-expanded", "false");
+      row.cells[0].replaceChildren(toggle);
+      toggle.onclick = () => {
+        const show = toggle.getAttribute("aria-expanded") === "false";
+        toggle.setAttribute("aria-expanded", String(show));
+        toggle.textContent = (show ? "− " : "+ ") + name;
+        if (body.rows.length === 1) {
+          for (const [key, values] of Object.entries(vendor.sources)) line(body, sourceName(key), values).className = "charge-line";
+        }
+        for (const item of body.querySelectorAll(".charge-line")) item.hidden = !show;
+      };
+    }
+    search.oninput = () => {
+      for (const [body, text] of groups) body.hidden = !text.includes(search.value.trim().toLowerCase());
+    };
+    search.oninput();
+  };
+
   const render = (payload) => {
+    renderCollections(payload);
     const accounts = payload.accounts || [];
     const invoices = payload.invoices || [];
     const enforced = payload.enforcement_enabled === true;
@@ -1041,8 +1119,9 @@ const setupSaasBillingPage = async () => {
       row.querySelector("span").textContent = `${invoice.owner_name || invoice.account_name || "Account"} · ${invoice.due_date || ""}`;
       row.querySelectorAll("strong")[1].textContent = `TZS ${money(invoice.amount)}`;
       row.querySelectorAll("span")[1].textContent = invoice.payment_reference || "No reference yet";
-      if (invoice.price_snapshot) {
-        const quote = JSON.parse(invoice.price_snapshot);
+      let quote;
+      try { quote = JSON.parse(invoice.price_snapshot || "null"); } catch { quote = null; }
+      if (Array.isArray(quote?.modules) && quote.modules.every(item => item && typeof item === "object")) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
         summary.textContent = "Charges";

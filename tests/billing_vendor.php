@@ -107,3 +107,33 @@ if ($summary['all']['total'] !== '171000.00' || $summary['expected']['total'] !=
     throw new RuntimeException('Monthly revenue must reconcile across vendors, modules and fees.');
 }
 echo "Monthly revenue passed.\n";
+
+require_once __DIR__ . '/../api/revenue_lib.php';
+$pdo->exec("CREATE TABLE tbl_account_subscription_invoices (id INTEGER, account_id INTEGER, amount TEXT, status TEXT,
+    price_snapshot TEXT, due_date TEXT, paid_at TEXT, created_at TEXT, currency TEXT DEFAULT 'TZS');
+    CREATE TABLE tbl_account_payments (account_id INTEGER, invoice_id INTEGER, amount INTEGER, status TEXT,
+    received_at TEXT, created_at TEXT, currency TEXT DEFAULT 'TZS');
+    INSERT INTO tbl_account_payments (account_id,invoice_id,amount,status,received_at) VALUES
+    (1,1,28000,'confirmed','2026-02-01'),(1,1,600,'confirmed','2026-02-28'),(1,1,200,'rejected','2026-02-12'),
+    (2,2,35,'pending','2026-02-12')");
+$insert = $pdo->prepare('INSERT INTO tbl_account_subscription_invoices
+    (id,account_id,amount,status,price_snapshot,due_date,paid_at) VALUES (?,?,?,?,?,?,?)');
+$insert->execute([1,1,'28500.00','paid',json_encode($active['monthly_quote']),'2026-01-20','2026-02-01']);
+$insert->execute([2,2,'35.50','pending_review',null,'2026-02-12',null]);
+$insert->execute([3,2,'70.00','pending_payment',null,'2026-01-10',null]);
+$insert->execute([4,1,'100.00','cancelled',null,'2026-02-10',null]);
+$insert->execute([5,2,'8.50','paid',null,'2026-02-10','2026-02-14']);
+$insert->execute([6,2,'9.00','paid',null,'2026-02-10','2026-03-01']);
+$report = revenue_report($pdo, [['id'=>1] + $active], '2026-02', '2026-02');
+if ($report['total']['expected'] !== 2850000 || $report['total']['invoiced'] !== 5300
+    || $report['total']['collected'] !== 2860850 || $report['total']['open'] !== 3550
+    || $report['total']['prior'] !== 7000 || $report['sources']['excess']['collected'] !== 10000
+    || $report['vendors'][1]['sources']['module:trade']['collected'] !== 1200000
+    || $report['vendors'][2]['sources']['unallocated']['collected'] !== 850) {
+    throw new RuntimeException('Monthly receipts, charges and remaining balances must reconcile.');
+}
+$prior = revenue_report($pdo, [], '2026-01', '2026-02');
+if ($prior['total']['expected'] !== 2857000 || isset($prior['total']['collected'])) {
+    throw new RuntimeException('Historical monthly invoices and late receipts must stay separate.');
+}
+echo "Monthly collections passed.\n";

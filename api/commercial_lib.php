@@ -99,6 +99,12 @@ function billing_quote(array $usage, array $plan): array
     ];
 }
 
+function billing_expected_account(array $account): bool
+{
+    return $account['billing_enabled'] && !$account['administrative_hold']
+        && in_array($account['subscription_status'], ['active', 'grace'], true);
+}
+
 function billing_monthly_revenue(array $accounts): array
 {
     $empty = ['vendors' => 0, 'modules' => array_fill_keys(array_keys(BUSINESS_MODULES), 0),
@@ -111,8 +117,7 @@ function billing_monthly_revenue(array $accounts): array
             continue;
         }
         $groups = ['all'];
-        if ($account['billing_enabled'] && !$account['administrative_hold']
-            && in_array($account['subscription_status'], ['active', 'grace'], true)) {
+        if (billing_expected_account($account)) {
             $groups[] = 'expected';
         }
         foreach ($groups as $group) {
