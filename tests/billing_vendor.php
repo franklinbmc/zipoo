@@ -29,3 +29,29 @@ if (!billing_enforcement_paused($pdo, 1)) {
 }
 
 echo "Vendor billing settings passed.\n";
+
+$pdo->exec("CREATE TABLE tbl_module_prices (module_key TEXT PRIMARY KEY, monthly_price TEXT);
+    CREATE TABLE tbl_account_module_prices (account_id INTEGER, module_key TEXT, monthly_price TEXT);
+    INSERT INTO tbl_module_prices VALUES ('trade','5000.00'),('property','7500.00'),('laundry','3000.00');
+    INSERT INTO tbl_account_module_prices VALUES (1,'trade','1250.50'),(1,'property','0.00');
+    CREATE TABLE tbl_businesses (id INTEGER, business_name TEXT, owner_user_id INTEGER);
+    CREATE TABLE tbl_users (id INTEGER, business_id INTEGER);
+    CREATE TABLE tbl_account_businesses (account_id INTEGER, business_id INTEGER);
+    CREATE TABLE tbl_business_modules (business_id INTEGER, enabled TEXT);
+    INSERT INTO tbl_businesses VALUES (1,'Shop',1),(2,'Branch',1),(3,'Other',2);
+    INSERT INTO tbl_account_businesses VALUES (1,1),(1,2),(2,3);
+    INSERT INTO tbl_business_modules VALUES (1,'[\"trade\",\"property\"]'),(2,'[\"trade\",\"laundry\"]'),(3,'[\"trade\",\"property\"]')");
+$usage = billing_usage($pdo, 1);
+if ($usage['module_total'] !== '5501.00' || array_column($usage['modules'], 'price') !== ['1250.50','0.00','1250.50','3000.00']
+    || billing_usage($pdo, 2)['module_total'] !== '12500.00' || module_catalog($pdo)['trade']['monthly_price'] !== '5000.00') {
+    throw new RuntimeException('Custom module prices must apply per enabled business and only to the selected vendor.');
+}
+$pdo->exec("UPDATE tbl_module_prices SET monthly_price = '6000.00' WHERE module_key IN ('trade', 'laundry')");
+if (billing_usage($pdo, 1)['module_total'] !== '8501.00') {
+    throw new RuntimeException('Only inherited rates should follow platform price changes.');
+}
+$pdo->exec("DELETE FROM tbl_account_module_prices WHERE account_id = 1 AND module_key = 'trade'");
+if (billing_usage($pdo, 1)['module_total'] !== '18000.00') {
+    throw new RuntimeException('Removing a custom rate must restore the current platform price.');
+}
+echo "Vendor module prices passed.\n";

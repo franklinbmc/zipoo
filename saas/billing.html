@@ -23,7 +23,7 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=156">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=157">
 </head>
 <body>
   <div class="saas-admin-layout" data-saas-billing-page>
@@ -88,6 +88,24 @@
           <p class="settings-subcard-desc">Each setting covers all businesses on the account. Always on and Always off stay in effect when platform billing changes. Manual holds still apply.</p>
           <div class="admin-data-list" data-billing-accounts-list></div>
           <p hidden data-no-vendors>No matching vendor accounts.</p>
+          <dialog class="vendor-price-dialog" aria-labelledby="vendor-price-title" data-vendor-price-dialog>
+            <form>
+              <header>
+                <span class="eyebrow">Monthly module prices · TZS</span>
+                <h2 id="vendor-price-title"></h2>
+                <p data-price-owner></p>
+              </header>
+              <p>Each rate applies per business using that module. Leave a field blank to follow the platform price, or enter 0 to waive the charge.</p>
+              <div data-price-fields></div>
+              <button type="button" data-clear-prices>Use platform prices for all modules</button>
+              <p>Changes apply to future invoices. Existing invoices and billing status stay unchanged.</p>
+              <p class="inline-status error" role="alert" hidden data-price-error></p>
+              <div class="admin-row-actions">
+                <button type="button" data-close-prices>Cancel</button>
+                <button type="submit">Save prices</button>
+              </div>
+            </form>
+          </dialog>
         </section>
 
         <section class="saas-table-wrap" hidden data-tab-panel="invoices">
@@ -124,6 +142,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=32" defer></script>
+  <script src="/assets/js/saas.js?v=33" defer></script>
 </body>
 </html>

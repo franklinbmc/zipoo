@@ -54,7 +54,7 @@ function billing_usage(PDO $pdo, int $accountId): array
         LEFT JOIN tbl_business_modules m ON m.business_id = b.id
         WHERE ab.account_id = ? ORDER BY b.id');
     $stmt->execute([$accountId]);
-    $catalog = module_catalog($pdo);
+    $catalog = module_catalog($pdo, $accountId);
     $lines = [];
     $total = $businesses = 0;
     $users = 1; // One owner across the account, plus registered staff.

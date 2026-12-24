@@ -39,14 +39,16 @@ try {
         respond(405, ['message' => 'Use POST for changes.']);
     }
     if (in_array($action, ['list','save'], true)) {
-        $grace = $pdo->prepare('SELECT s.account_id, s.grace_until FROM tbl_account_subscriptions s
+        $grace = $pdo->prepare('SELECT s.account_id, s.status, s.grace_until FROM tbl_account_subscriptions s
             JOIN tbl_account_businesses ab ON ab.account_id = s.account_id
-            WHERE ab.business_id = ? AND s.status = "grace"');
+            WHERE ab.business_id = ?');
         $grace->execute([$bid]);
         $subscription = $grace->fetch(PDO::FETCH_ASSOC);
-        $graceUntil = $subscription && !billing_enforcement_paused($pdo, (int) $subscription['account_id'])
+        if (!$subscription) throw new RuntimeException('Billing account unavailable.');
+        $accountId = (int) $subscription['account_id'];
+        $graceUntil = $subscription['status'] === 'grace' && !billing_enforcement_paused($pdo, $accountId)
             ? $subscription['grace_until'] : null;
-        respond(200, compact('enabled','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo), 'name' => $business['business_name']]);
+        respond(200, compact('enabled','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo, $accountId), 'name' => $business['business_name']]);
     }
 } catch (Throwable $e) {
     error_log($e->getMessage());

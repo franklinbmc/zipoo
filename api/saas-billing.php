@@ -38,7 +38,14 @@ function load_billing_admin(PDO $pdo): array
     $platformEnabled = !billing_enforcement_paused($pdo);
     $overrides = $pdo->query('SELECT setting_key, setting_value FROM tbl_saas_settings
         WHERE setting_group = "billing_vendor"')->fetchAll(PDO::FETCH_KEY_PAIR);
+    $customPrices = [];
+    foreach ($pdo->query('SELECT account_id, module_key, monthly_price FROM tbl_account_module_prices') as $price) {
+        if (isset(BUSINESS_MODULES[$price['module_key']])) {
+            $customPrices[$price['account_id']][$price['module_key']] = $price['monthly_price'];
+        }
+    }
     foreach ($accounts as &$account) {
+        $account['module_prices'] = $customPrices[$account['id']] ?? [];
         $account['billing_mode'] = $overrides[$account['id']] ?? 'inherit';
         $account['billing_enabled'] = billing_vendor_enabled($account['billing_mode'], $platformEnabled);
         $account['administrative_hold'] = billing_admin_hold([
@@ -82,11 +89,42 @@ function load_billing_admin(PDO $pdo): array
             WHERE n.status="unknown" OR (n.status="sending" AND n.updated_at < NOW() - INTERVAL 5 MINUTE)
             ORDER BY n.id LIMIT 100')->fetchAll(PDO::FETCH_ASSOC),
         'accounts' => $accounts,
+        'modules' => module_catalog($pdo),
         'invoices' => $invoices,
         'lipa_transactions' => $transactions,
         'lipa_settings' => $settings,
         'lipa_devices' => $devices,
     ];
+}
+
+function save_vendor_module_prices(PDO $pdo, int $accountId, int $adminId, array $prices, array $previous): void
+{
+    if (array_diff_key(BUSINESS_MODULES, $prices) || array_diff_key($prices, BUSINESS_MODULES)) {
+        throw new DomainException('Refresh Billing to review all available modules.');
+    }
+    $pdo->beginTransaction();
+    $lock = $pdo->prepare('SELECT id FROM tbl_billing_accounts WHERE id = ? FOR UPDATE');
+    $lock->execute([$accountId]);
+    if (!$lock->fetchColumn()) throw new DomainException('Billing account not found.');
+    $current = account_module_prices($pdo, $accountId);
+    $remove = $pdo->prepare('DELETE FROM tbl_account_module_prices WHERE account_id = ? AND module_key = ?');
+    $save = $pdo->prepare('INSERT INTO tbl_account_module_prices (account_id, module_key, monthly_price, updated_by)
+        VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE monthly_price = VALUES(monthly_price), updated_by = VALUES(updated_by)');
+    foreach ($prices as $key => $price) {
+        if (($previous[$key] ?? null) !== ($current[$key] ?? '')) {
+            throw new DomainException('These prices changed since you opened Billing. Refresh and review them before saving.');
+        }
+        if (!is_string($price)) throw new DomainException('Enter a valid monthly price.');
+        $value = trim($price);
+        $amount = $value === '' ? null : billing_money(billing_cents($value));
+        if ($amount === ($current[$key] ?? null)) continue;
+        if ($amount === null) {
+            $remove->execute([$accountId, $key]);
+        } else {
+            $save->execute([$accountId, $key, $amount, $adminId]);
+        }
+    }
+    $pdo->commit();
 }
 
 function save_lipa_setting(PDO $pdo, string $key, string $value): void
@@ -131,10 +169,18 @@ try {
     }
 
     $action = trim((string) ($_POST['action'] ?? ''));
-    if (in_array($action, ['set_billing_enforcement', 'set_vendor_billing'], true)) {
+    if (in_array($action, ['set_billing_enforcement', 'set_vendor_billing', 'save_vendor_module_prices'], true)) {
         if (empty($_SESSION['enforcement_token']) || !hash_equals($_SESSION['enforcement_token'], (string) ($_POST['token'] ?? ''))) {
             respond(403, ['ok' => false, 'message' => 'Refresh Billing and try again.']);
         }
+    }
+    if ($action === 'save_vendor_module_prices') {
+        $accountId = filter_var($_POST['account_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$accountId || !is_array($_POST['prices'] ?? null) || !is_array($_POST['previous'] ?? null)) {
+            respond(422, ['ok' => false, 'message' => 'Select a vendor and review the module prices.']);
+        }
+        save_vendor_module_prices($pdo, $accountId, (int) $_SESSION['saas_admin_id'], $_POST['prices'], $_POST['previous']);
+        respond(200, ['ok' => true, 'message' => 'Module prices saved for future invoices.'] + load_billing_admin($pdo));
     }
     if ($action === 'set_vendor_billing') {
         $accountId = filter_var($_POST['account_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

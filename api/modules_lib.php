@@ -17,11 +17,28 @@ function ensure_module_tables(PDO $pdo): void
         module_key VARCHAR(64) PRIMARY KEY, monthly_price DECIMAL(14,2) NOT NULL DEFAULT 0,
         updated_by BIGINT UNSIGNED NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_account_module_prices (
+        account_id BIGINT UNSIGNED NOT NULL, module_key VARCHAR(64) NOT NULL,
+        monthly_price DECIMAL(14,2) NOT NULL, updated_by BIGINT UNSIGNED NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (account_id, module_key)
+    ) ENGINE=InnoDB');
 }
 
-function module_catalog(PDO $pdo): array
+function account_module_prices(PDO $pdo, int $accountId): array
+{
+    $stmt = $pdo->prepare('SELECT module_key, monthly_price FROM tbl_account_module_prices WHERE account_id = ?');
+    $stmt->execute([$accountId]);
+    return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
+function module_catalog(PDO $pdo, ?int $accountId = null): array
 {
     $prices = $pdo->query('SELECT module_key, monthly_price FROM tbl_module_prices')->fetchAll(PDO::FETCH_KEY_PAIR);
+    if ($accountId !== null) {
+        // A zero price is an explicit waiver. Only missing keys inherit the platform price.
+        $prices = account_module_prices($pdo, $accountId) + $prices;
+    }
     $catalog = BUSINESS_MODULES;
     foreach ($catalog as $key => &$module) {
         $module['monthly_price'] = $prices[$key] ?? '0.00';

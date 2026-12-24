@@ -704,6 +704,62 @@ const setupSaasBillingPage = async () => {
     return payload;
   };
 
+  const priceDialog = root.querySelector("[data-vendor-price-dialog]");
+  const openVendorPrices = (account, payload, name) => {
+    const form = priceDialog.querySelector("form");
+    const fields = form.querySelector("[data-price-fields]");
+    const error = form.querySelector("[data-price-error]");
+    const submit = form.querySelector("[type=submit]");
+    const cancel = form.querySelector("[data-close-prices]");
+    const reset = form.querySelector("[data-clear-prices]");
+    form.querySelector("h2").textContent = name;
+    form.querySelector("[data-price-owner]").textContent = [account.owner_name, account.owner_phone, `Account #${account.id}`].filter(Boolean).join(" · ");
+    error.hidden = true;
+    fields.replaceChildren(...Object.entries(payload.modules).map(([key, module]) => {
+      const label = document.createElement("label");
+      label.innerHTML = "<span><strong></strong><small></small></span><input type='text' inputmode='decimal' placeholder='Use platform price'>";
+      label.querySelector("strong").textContent = module.label;
+      label.querySelector("small").textContent = `Platform · TZS ${money(module.monthly_price)}`;
+      const input = label.querySelector("input");
+      input.name = `prices[${key}]`;
+      input.pattern = "[0-9]{1,12}([.][0-9]{1,2})?";
+      input.title = "Enter a non-negative price with up to two decimal places, or leave blank.";
+      input.value = account.module_prices[key] ?? "";
+      return label;
+    }));
+    cancel.onclick = () => priceDialog.close();
+    reset.onclick = () => fields.querySelectorAll("input").forEach(input => { input.value = ""; });
+    priceDialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const body = new FormData(form);
+      body.set("action", "save_vendor_module_prices");
+      body.set("account_id", account.id);
+      body.set("token", payload.enforcement_token);
+      for (const key of Object.keys(payload.modules)) {
+        body.set(`previous[${key}]`, account.module_prices[key] ?? "");
+      }
+      error.hidden = true;
+      for (const control of form.elements) control.disabled = true;
+      try {
+        if (await postAction(body)) {
+          priceDialog.close();
+          accountsList.querySelector(`[data-vendor-prices="${account.id}"]`)?.focus({ preventScroll: true });
+        } else {
+          error.textContent = status.textContent;
+          error.hidden = false;
+        }
+      } catch {
+        error.textContent = "Refresh Billing to check whether the prices were saved.";
+        error.hidden = false;
+      } finally {
+        for (const control of form.elements) control.disabled = false;
+      }
+    };
+    priceDialog.showModal();
+  };
+
   const render = (payload) => {
     const accounts = payload.accounts || [];
     const invoices = payload.invoices || [];
@@ -793,6 +849,7 @@ const setupSaasBillingPage = async () => {
           </select>
         </label>
         <div class="admin-row-actions">
+          <button type="button" data-vendor-prices="${account.id}" hidden>Module prices</button>
           <button type="button" data-create-invoice="${account.id}">Invoice</button>
           <button type="button" data-adjust-sms="${account.id}">Add SMS</button>
         </div>
@@ -809,6 +866,14 @@ const setupSaasBillingPage = async () => {
       if (enabled && !account.administrative_hold && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
       if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + account.next_due_date;
       const name = blocks[0].querySelector("strong").textContent;
+      if (priceDialog && payload.modules && account.module_prices && payload.enforcement_token) {
+        const prices = row.querySelector("[data-vendor-prices]");
+        const count = Object.keys(account.module_prices).length;
+        prices.hidden = false;
+        prices.setAttribute("aria-label", `Module prices for ${name}`);
+        if (count) prices.textContent = `Module prices · ${count} custom`;
+        prices.onclick = () => openVendorPrices(account, payload, name);
+      }
       const select = row.querySelector("[data-vendor-billing]");
       select.setAttribute("aria-label", `Automatic billing for ${name}`);
       select.value = account.billing_mode || "inherit";
