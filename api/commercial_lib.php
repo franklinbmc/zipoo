@@ -46,20 +46,29 @@ function billing_money(int $cents): string
     return sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
 }
 
-function billing_usage(PDO $pdo, int $accountId): array
+function billing_business_rows(PDO $pdo, ?int $accountId = null): PDOStatement
 {
-    $stmt = $pdo->prepare('SELECT b.id, b.business_name, m.enabled,
+    $stmt = $pdo->prepare('SELECT ab.account_id, b.id, b.business_name, m.enabled,
         (SELECT COUNT(*) FROM tbl_users u WHERE u.business_id = b.id AND u.id <> b.owner_user_id) AS staff
         FROM tbl_account_businesses ab JOIN tbl_businesses b ON b.id = ab.business_id
         LEFT JOIN tbl_business_modules m ON m.business_id = b.id
-        WHERE ab.account_id = ? ORDER BY b.id');
-    $stmt->execute([$accountId]);
-    $catalog = module_catalog($pdo, $accountId);
-    $access = account_module_access($pdo, $accountId);
+        ' . ($accountId === null ? '' : 'WHERE ab.account_id = ?') . ' ORDER BY ab.account_id, b.id');
+    $stmt->execute($accountId === null ? [] : [$accountId]);
+    return $stmt;
+}
+
+function billing_usage(PDO $pdo, int $accountId): array
+{
+    return billing_usage_from_rows(billing_business_rows($pdo, $accountId),
+        module_catalog($pdo, $accountId), account_module_access($pdo, $accountId));
+}
+
+function billing_usage_from_rows(iterable $rows, array $catalog, array $access): array
+{
     $lines = [];
     $total = $businesses = 0;
     $users = 1; // One owner across the account, plus registered staff.
-    foreach ($stmt as $business) {
+    foreach ($rows as $business) {
         ++$businesses;
         $users += (int) $business['staff'];
         foreach (effective_modules(decoded_modules($business['enabled']), $access) as $key) {

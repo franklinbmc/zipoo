@@ -899,6 +899,42 @@ const setupSaasBillingPage = async () => {
       row.querySelector("b").textContent = `${account.open_invoices || 0} open · ${state}`;
       if (enabled && !account.administrative_hold && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
       if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + account.next_due_date;
+      const quote = account.monthly_quote;
+      if (quote) {
+        const details = document.createElement("details");
+        details.className = "vendor-monthly-bill";
+        const summary = document.createElement("summary");
+        summary.textContent = `Monthly estimate · TZS ${money(quote.total)} · View breakdown`;
+        details.append(summary);
+        const line = (label, amount, bold = false) => {
+          const item = document.createElement("p");
+          const value = document.createElement("strong");
+          item.textContent = label;
+          value.textContent = "TZS " + money(amount);
+          if (bold) item.className = "bill-subtotal";
+          item.append(value);
+          details.append(item);
+        };
+        line(quote.plan + " plan", quote.base);
+        for (const module of quote.modules) {
+          const custom = account.module_prices?.[module.key] != null ? " (custom)" : "";
+          line(`${module.business} · ${module.label}${custom}`, module.price);
+        }
+        line(quote.modules.length ? "Enabled modules subtotal" : "No enabled modules", quote.module_total, true);
+        line(`Extra businesses (${quote.extra_businesses})`, quote.business_fee);
+        line(`Extra users (${quote.extra_users})`, quote.user_fee);
+        line("Monthly total", quote.total, true);
+        const note = document.createElement("small");
+        note.textContent = (account.administrative_hold ? "Administrative hold. " : enabled ? "" : "Automatic billing paused. ")
+          + "Based on current rates and usage. Open invoices keep their original amounts.";
+        details.append(note);
+        row.append(details);
+      } else {
+        const unavailable = document.createElement("small");
+        unavailable.className = "vendor-monthly-bill";
+        unavailable.textContent = account.quote_error || "Monthly estimate unavailable. Check the plan and linked businesses.";
+        row.append(unavailable);
+      }
       const name = blocks[0].querySelector("strong").textContent;
       if (priceDialog && payload.modules && account.module_prices && payload.enforcement_token) {
         const prices = row.querySelector("[data-vendor-prices]");

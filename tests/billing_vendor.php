@@ -77,3 +77,17 @@ if (business_module_state($pdo, 1)['enabled'] !== ['trade', 'property']
     throw new RuntimeException('Removing module overrides must restore each business selection.');
 }
 echo "Vendor module access passed.\n";
+
+$groups = [];
+foreach (billing_business_rows($pdo) as $row) {
+    $groups[$row['account_id']][] = $row;
+}
+$plan = ['plan_name'=>'Test', 'monthly_price'=>'10000.00', 'business_limit'=>1, 'user_limit'=>1,
+    'extra_business_price'=>'500.00', 'extra_user_price'=>'250.00', 'included_sms'=>0];
+foreach ($groups as $id => $rows) {
+    $usage = billing_usage_from_rows($rows, module_catalog($pdo, $id), account_module_access($pdo, $id));
+    if (billing_quote($usage, $plan) !== billing_quote(billing_usage($pdo, $id), $plan)) {
+        throw new RuntimeException('Batch estimates must match individual invoice quotes.');
+    }
+}
+echo "Monthly estimate comparison passed.\n";

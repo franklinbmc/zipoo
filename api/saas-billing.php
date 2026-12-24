@@ -24,7 +24,7 @@ function load_billing_admin(PDO $pdo): array
     $accounts = $pdo->query(
         'SELECT a.*, u.full_name AS owner_name, u.phone AS owner_phone,
                 s.status AS subscription_status, s.billing_hold, s.grace_until, s.next_due_date, p.plan_name,
-                COALESCE(w.balance, 0) AS sms_balance,
+                s.plan_id, COALESCE(w.balance, 0) AS sms_balance,
                 (SELECT COUNT(*) FROM tbl_account_businesses ab WHERE ab.account_id = a.id) AS business_count,
                 (SELECT COUNT(*) FROM tbl_account_subscription_invoices i WHERE i.account_id = a.id AND i.status IN ("pending_payment","pending_review")) AS open_invoices
          FROM tbl_billing_accounts a
@@ -50,10 +50,12 @@ function load_billing_admin(PDO $pdo): array
             $moduleAccess[$rule['account_id']][$rule['module_key']] = $rule['access_mode'];
         }
     }
-    $ownerCounts = [];
-    foreach ($pdo->query('SELECT ab.account_id, m.enabled FROM tbl_account_businesses ab
-        LEFT JOIN tbl_business_modules m ON m.business_id = ab.business_id') as $business) {
+    $plans = array_column($pdo->query('SELECT * FROM tbl_saas_plans')->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+    $catalog = module_catalog($pdo);
+    $businesses = $ownerCounts = [];
+    foreach (billing_business_rows($pdo) as $business) {
         $id = $business['account_id'];
+        $businesses[$id][] = $business;
         foreach (decoded_modules($business['enabled']) as $key) {
             $ownerCounts[$id][$key] = ($ownerCounts[$id][$key] ?? 0) + 1;
         }
@@ -62,6 +64,20 @@ function load_billing_admin(PDO $pdo): array
         $account['module_access'] = $moduleAccess[$account['id']] ?? [];
         $account['owner_module_counts'] = $ownerCounts[$account['id']] ?? [];
         $account['module_prices'] = $customPrices[$account['id']] ?? [];
+        $rates = $catalog;
+        foreach ($account['module_prices'] as $key => $price) {
+            $rates[$key]['monthly_price'] = $price;
+        }
+        $account['monthly_quote'] = null;
+        $plan = $plans[$account['plan_id']] ?? null;
+        if ($plan && isset($businesses[$account['id']])) {
+            try {
+                $usage = billing_usage_from_rows($businesses[$account['id']], $rates, $account['module_access']);
+                $account['monthly_quote'] = billing_quote($usage, $plan);
+            } catch (DomainException $e) {
+                $account['quote_error'] = $e->getMessage();
+            }
+        }
         $account['billing_mode'] = $overrides[$account['id']] ?? 'inherit';
         $account['billing_enabled'] = billing_vendor_enabled($account['billing_mode'], $platformEnabled);
         $account['administrative_hold'] = billing_admin_hold([
@@ -105,7 +121,7 @@ function load_billing_admin(PDO $pdo): array
             WHERE n.status="unknown" OR (n.status="sending" AND n.updated_at < NOW() - INTERVAL 5 MINUTE)
             ORDER BY n.id LIMIT 100')->fetchAll(PDO::FETCH_ASSOC),
         'accounts' => $accounts,
-        'modules' => module_catalog($pdo),
+        'modules' => $catalog,
         'invoices' => $invoices,
         'lipa_transactions' => $transactions,
         'lipa_settings' => $settings,
