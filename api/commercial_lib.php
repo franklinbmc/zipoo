@@ -99,6 +99,41 @@ function billing_quote(array $usage, array $plan): array
     ];
 }
 
+function billing_monthly_revenue(array $accounts): array
+{
+    $empty = ['vendors' => 0, 'modules' => array_fill_keys(array_keys(BUSINESS_MODULES), 0),
+        'base' => 0, 'business_fee' => 0, 'user_fee' => 0, 'total' => 0];
+    $summary = ['all' => $empty, 'expected' => $empty, 'unavailable' => 0];
+    foreach ($accounts as $account) {
+        $quote = $account['monthly_quote'];
+        if (!$quote) {
+            ++$summary['unavailable'];
+            continue;
+        }
+        $groups = ['all'];
+        if ($account['billing_enabled'] && !$account['administrative_hold']
+            && in_array($account['subscription_status'], ['active', 'grace'], true)) {
+            $groups[] = 'expected';
+        }
+        foreach ($groups as $group) {
+            ++$summary[$group]['vendors'];
+            foreach (['base', 'business_fee', 'user_fee', 'total'] as $key) {
+                $summary[$group][$key] += billing_cents($quote[$key]);
+            }
+            foreach ($quote['modules'] as $line) {
+                $summary[$group]['modules'][$line['key']] += billing_cents($line['price']);
+            }
+        }
+    }
+    foreach (['all', 'expected'] as $group) {
+        foreach (['base', 'business_fee', 'user_fee', 'total'] as $key) {
+            $summary[$group][$key] = billing_money($summary[$group][$key]);
+        }
+        $summary[$group]['modules'] = array_map('billing_money', $summary[$group]['modules']);
+    }
+    return $summary;
+}
+
 function billing_insert_invoice(PDO $pdo, array $sub, array $plan, array $quote, string $due): void
 {
     if (!$quote['businesses']) throw new DomainException('No businesses are linked to this account.');

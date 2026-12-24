@@ -23,7 +23,7 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=159">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=160">
 </head>
 <body>
   <div class="saas-admin-layout" data-saas-billing-page>
@@ -53,6 +53,17 @@
         <article class="saas-metric"><span>Open invoices</span><strong data-billing-metric="open_invoices">0</strong></article>
         <article class="saas-metric"><span>Pending Lipa</span><strong data-billing-metric="pending_lipa">0</strong></article>
         <article class="saas-metric"><span>SMS balance</span><strong data-billing-metric="sms_balance">0</strong></article>
+      </section>
+
+      <section class="saas-table-wrap monthly-revenue" data-monthly-revenue hidden>
+        <div class="saas-section-head"><h2>Monthly revenue · TZS</h2></div>
+        <table aria-label="Monthly revenue by module and fee in TZS">
+          <thead><tr><th scope="col">Source</th><th scope="col">All vendors</th><th scope="col">Expected</th></tr></thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+        <p class="settings-subcard-desc" data-revenue-counts></p>
+        <p class="settings-subcard-desc">All vendors includes every available monthly estimate. Expected includes active and grace-period subscriptions with billing on and no administrative hold. Both use current prices and exclude SMS purchases. Actual collections may differ.</p>
       </section>
 
       <section class="saas-table-wrap" aria-label="Billing enforcement">
@@ -144,6 +155,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=35" defer></script>
+  <script src="/assets/js/saas.js?v=36" defer></script>
 </body>
 </html>

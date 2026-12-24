@@ -861,6 +861,31 @@ const setupSaasBillingPage = async () => {
     const devices = payload.lipa_devices || [];
     const settings = payload.lipa_settings || {};
 
+    const revenue = root.querySelector("[data-monthly-revenue]");
+    if (revenue && payload.monthly_revenue) {
+      const {all, expected, unavailable} = payload.monthly_revenue;
+      const line = (label, full, forecast) => {
+        const row = document.createElement("tr");
+        const heading = document.createElement("th");
+        heading.scope = "row";
+        heading.textContent = label;
+        row.append(heading);
+        row.insertCell().textContent = money(full);
+        row.insertCell().textContent = money(forecast);
+        return row;
+      };
+      revenue.querySelector("tbody").replaceChildren(
+        ...Object.entries(payload.modules).map(([key, mod]) => line(mod.label, all.modules[key], expected.modules[key])),
+        line("Base plans", all.base, expected.base),
+        line("Extra businesses", all.business_fee, expected.business_fee),
+        line("Extra users", all.user_fee, expected.user_fee)
+      );
+      revenue.querySelector("tfoot").replaceChildren(line("Monthly total", all.total, expected.total));
+      revenue.querySelector("[data-revenue-counts]").textContent =
+        `${all.vendors} vendors with estimates · ${expected.vendors} included in expected revenue` +
+        (unavailable ? ` · ${unavailable} missing estimates` : "");
+      revenue.hidden = false;
+    }
     root.querySelector("[data-billing-metric='accounts']").textContent = accounts.length;
     root.querySelector("[data-billing-metric='open_invoices']").textContent = invoices.filter((invoice) => ["pending_payment", "pending_review"].includes(invoice.status)).length;
     root.querySelector("[data-billing-metric='pending_lipa']").textContent = transactions.filter((item) => item.status === "pending").length;

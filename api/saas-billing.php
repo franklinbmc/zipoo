@@ -121,6 +121,7 @@ function load_billing_admin(PDO $pdo): array
             WHERE n.status="unknown" OR (n.status="sending" AND n.updated_at < NOW() - INTERVAL 5 MINUTE)
             ORDER BY n.id LIMIT 100')->fetchAll(PDO::FETCH_ASSOC),
         'accounts' => $accounts,
+        'monthly_revenue' => billing_monthly_revenue($accounts),
         'modules' => $catalog,
         'invoices' => $invoices,
         'lipa_transactions' => $transactions,

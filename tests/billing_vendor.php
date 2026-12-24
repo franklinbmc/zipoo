@@ -91,3 +91,19 @@ foreach ($groups as $id => $rows) {
     }
 }
 echo "Monthly estimate comparison passed.\n";
+
+$active = ['monthly_quote'=>billing_quote(billing_usage($pdo, 1), $plan),
+    'billing_enabled'=>true, 'administrative_hold'=>false, 'subscription_status'=>'active'];
+$summary = billing_monthly_revenue([$active, ['subscription_status'=>'grace'] + $active,
+    ['billing_enabled'=>false] + $active, ['administrative_hold'=>true] + $active,
+    ['subscription_status'=>'trial'] + $active, ['subscription_status'=>'suspended'] + $active,
+    ['monthly_quote'=>null]]);
+if ($summary['all']['total'] !== '171000.00' || $summary['expected']['total'] !== '57000.00'
+    || $summary['expected']['modules']['trade'] !== '24000.00'
+    || $summary['expected']['modules']['laundry'] !== '12000.00'
+    || $summary['expected']['modules']['property'] !== '0.00'
+    || $summary['expected']['business_fee'] !== '1000.00' || $summary['unavailable'] !== 1
+    || billing_monthly_revenue([])['all']['total'] !== '0.00') {
+    throw new RuntimeException('Monthly revenue must reconcile across vendors, modules and fees.');
+}
+echo "Monthly revenue passed.\n";
