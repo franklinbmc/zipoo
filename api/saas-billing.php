@@ -44,7 +44,23 @@ function load_billing_admin(PDO $pdo): array
             $customPrices[$price['account_id']][$price['module_key']] = $price['monthly_price'];
         }
     }
+    $moduleAccess = [];
+    foreach ($pdo->query('SELECT account_id, module_key, access_mode FROM tbl_account_module_access') as $rule) {
+        if (isset(BUSINESS_MODULES[$rule['module_key']])) {
+            $moduleAccess[$rule['account_id']][$rule['module_key']] = $rule['access_mode'];
+        }
+    }
+    $ownerCounts = [];
+    foreach ($pdo->query('SELECT ab.account_id, m.enabled FROM tbl_account_businesses ab
+        LEFT JOIN tbl_business_modules m ON m.business_id = ab.business_id') as $business) {
+        $id = $business['account_id'];
+        foreach (decoded_modules($business['enabled']) as $key) {
+            $ownerCounts[$id][$key] = ($ownerCounts[$id][$key] ?? 0) + 1;
+        }
+    }
     foreach ($accounts as &$account) {
+        $account['module_access'] = $moduleAccess[$account['id']] ?? [];
+        $account['owner_module_counts'] = $ownerCounts[$account['id']] ?? [];
         $account['module_prices'] = $customPrices[$account['id']] ?? [];
         $account['billing_mode'] = $overrides[$account['id']] ?? 'inherit';
         $account['billing_enabled'] = billing_vendor_enabled($account['billing_mode'], $platformEnabled);
@@ -97,15 +113,45 @@ function load_billing_admin(PDO $pdo): array
     ];
 }
 
-function save_vendor_module_prices(PDO $pdo, int $accountId, int $adminId, array $prices, array $previous): void
+function begin_vendor_module_update(PDO $pdo, int $accountId, array $values): void
 {
-    if (array_diff_key(BUSINESS_MODULES, $prices) || array_diff_key($prices, BUSINESS_MODULES)) {
+    if (array_diff_key(BUSINESS_MODULES, $values) || array_diff_key($values, BUSINESS_MODULES)) {
         throw new DomainException('Refresh Billing to review all available modules.');
     }
     $pdo->beginTransaction();
     $lock = $pdo->prepare('SELECT id FROM tbl_billing_accounts WHERE id = ? FOR UPDATE');
     $lock->execute([$accountId]);
     if (!$lock->fetchColumn()) throw new DomainException('Billing account not found.');
+}
+
+function save_vendor_module_access(PDO $pdo, int $accountId, int $adminId, array $access, array $previous): void
+{
+    begin_vendor_module_update($pdo, $accountId, $access);
+    $current = account_module_access($pdo, $accountId);
+    $remove = $pdo->prepare('DELETE FROM tbl_account_module_access WHERE account_id = ? AND module_key = ?');
+    $save = $pdo->prepare('INSERT INTO tbl_account_module_access (account_id, module_key, access_mode, updated_by)
+        VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE access_mode = VALUES(access_mode), updated_by = VALUES(updated_by)');
+    foreach ($access as $key => $mode) {
+        $old = $current[$key] ?? 'inherit';
+        if (($previous[$key] ?? null) !== $old) {
+            throw new DomainException('Module access changed. Refresh Billing and review the latest settings.');
+        }
+        if (!in_array($mode, ['enabled', 'disabled', 'inherit'], true)) {
+            throw new DomainException('Choose a valid access setting for each module.');
+        }
+        if ($mode === $old) continue;
+        if ($mode === 'inherit') {
+            $remove->execute([$accountId, $key]);
+        } else {
+            $save->execute([$accountId, $key, $mode, $adminId]);
+        }
+    }
+    $pdo->commit();
+}
+
+function save_vendor_module_prices(PDO $pdo, int $accountId, int $adminId, array $prices, array $previous): void
+{
+    begin_vendor_module_update($pdo, $accountId, $prices);
     $current = account_module_prices($pdo, $accountId);
     $remove = $pdo->prepare('DELETE FROM tbl_account_module_prices WHERE account_id = ? AND module_key = ?');
     $save = $pdo->prepare('INSERT INTO tbl_account_module_prices (account_id, module_key, monthly_price, updated_by)
@@ -169,10 +215,18 @@ try {
     }
 
     $action = trim((string) ($_POST['action'] ?? ''));
-    if (in_array($action, ['set_billing_enforcement', 'set_vendor_billing', 'save_vendor_module_prices'], true)) {
+    if (in_array($action, ['set_billing_enforcement', 'set_vendor_billing', 'save_vendor_module_prices', 'save_vendor_module_access'], true)) {
         if (empty($_SESSION['enforcement_token']) || !hash_equals($_SESSION['enforcement_token'], (string) ($_POST['token'] ?? ''))) {
             respond(403, ['ok' => false, 'message' => 'Refresh Billing and try again.']);
         }
+    }
+    if ($action === 'save_vendor_module_access') {
+        $accountId = filter_var($_POST['account_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$accountId || !is_array($_POST['access'] ?? null) || !is_array($_POST['previous'] ?? null)) {
+            respond(422, ['ok' => false, 'message' => 'Select a vendor and review module access.']);
+        }
+        save_vendor_module_access($pdo, $accountId, (int) $_SESSION['saas_admin_id'], $_POST['access'], $_POST['previous']);
+        respond(200, ['ok' => true, 'message' => 'Module access saved for all linked businesses.'] + load_billing_admin($pdo));
     }
     if ($action === 'save_vendor_module_prices') {
         $accountId = filter_var($_POST['account_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

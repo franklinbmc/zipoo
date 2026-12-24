@@ -3606,6 +3606,16 @@ body.offline .status-dot {
   overflow-wrap: anywhere;
 }
 
+[data-billing-accounts-list] .admin-row-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 300px;
+  gap: 6px;
+}
+
+.vendor-price-dialog select {
+  min-width: 0;
+}
+
 .vendor-price-dialog {
   width: min(540px, 94vw);
   max-height: 90svh;

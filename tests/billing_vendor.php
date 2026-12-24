@@ -32,6 +32,9 @@ echo "Vendor billing settings passed.\n";
 
 $pdo->exec("CREATE TABLE tbl_module_prices (module_key TEXT PRIMARY KEY, monthly_price TEXT);
     CREATE TABLE tbl_account_module_prices (account_id INTEGER, module_key TEXT, monthly_price TEXT);
+    CREATE TABLE tbl_account_module_access (account_id INTEGER, module_key TEXT, access_mode TEXT);
+    CREATE TABLE tbl_billing_accounts (id INTEGER);
+    INSERT INTO tbl_billing_accounts VALUES (1),(2);
     INSERT INTO tbl_module_prices VALUES ('trade','5000.00'),('property','7500.00'),('laundry','3000.00');
     INSERT INTO tbl_account_module_prices VALUES (1,'trade','1250.50'),(1,'property','0.00');
     CREATE TABLE tbl_businesses (id INTEGER, business_name TEXT, owner_user_id INTEGER);
@@ -55,3 +58,22 @@ if (billing_usage($pdo, 1)['module_total'] !== '18000.00') {
     throw new RuntimeException('Removing a custom rate must restore the current platform price.');
 }
 echo "Vendor module prices passed.\n";
+
+$pdo->exec("INSERT INTO tbl_account_module_access VALUES (1,'trade','disabled'),(1,'laundry','enabled')");
+if (business_module_state($pdo, 1)['enabled'] !== ['property', 'laundry']
+    || business_module_state($pdo, 2)['enabled'] !== ['laundry']
+    || business_module_state($pdo, 3)['enabled'] !== ['trade', 'property']
+    || billing_usage($pdo, 1)['module_total'] !== '12000.00') {
+    throw new RuntimeException('Access and billing must agree across linked businesses and stay isolated by vendor.');
+}
+$pdo->exec("UPDATE tbl_account_module_access SET access_mode = 'disabled';
+    INSERT INTO tbl_account_module_access VALUES (1, 'property', 'disabled')");
+if (business_module_state($pdo, 1)['enabled'] !== [] || billing_usage($pdo, 1)['module_total'] !== '0.00') {
+    throw new RuntimeException('A vendor with all modules disabled must have no module charges.');
+}
+$pdo->exec("DELETE FROM tbl_account_module_access");
+if (business_module_state($pdo, 1)['enabled'] !== ['trade', 'property']
+    || business_module_state($pdo, 2)['enabled'] !== ['trade', 'laundry']) {
+    throw new RuntimeException('Removing module overrides must restore each business selection.');
+}
+echo "Vendor module access passed.\n";

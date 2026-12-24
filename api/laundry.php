@@ -18,7 +18,7 @@ function respond(int $status, array $payload): never
 try {
     ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'business' => $business, 'owner' => $owner,
         'enabled' => $enabled, 'canLaundry' => $canLaundry, 'token' => $token] = module_context();
-    if (!in_array('laundry', $enabled, true)) respond(403, ['message' => 'Enable Dry Cleaning & Laundry under Dashboard > Modules.']);
+    if (!in_array('laundry', $enabled, true)) respond(403, ['message' => 'Dry Cleaning & Laundry is disabled for this business.']);
     if (!$canLaundry) respond(403, ['message' => 'Ask the owner for permission to manage laundry orders.']);
     $stmt = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id=?');
     $stmt->execute([$bid]);

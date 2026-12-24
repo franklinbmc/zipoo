@@ -1,5 +1,17 @@
 # Vendor billing and business modules
 
+## Control module access
+
+In SaaS Admin > Billing > Accounts, search for a vendor and choose **Module access**. Set each module independently and select **Save access**. The screen shows how many linked businesses would have access and the monthly price per business.
+
+| Setting | Effect across the vendor account |
+| --- | --- |
+| Owner decides (default) | Each business uses its owner's saved selection or the module defaults. |
+| Enabled | All linked businesses have the module. Staff permissions still apply. |
+| Disabled | No linked business can use the module or incur new charges for it. |
+
+Admin settings apply on the next server request, including during a billing pause. Refresh an open dashboard to see the changes. Disabled modules retain their records, saved selections and custom prices. Returning to Owner decides restores each business's choices. Only enabled modules contribute to new invoices. Existing invoices, plan fees and SMS balances are unchanged. Sync pending offline work before changing access.
+
 ## Configure monthly prices
 
 Under SaaS Admin > Plans, set the TZS amount for each module and save module prices. All module prices initially default to zero. Each enabled module is charged once per linked business. Owners select modules on Dashboard > Modules. Buy and Sale and Real Estate are enabled where a business has no saved selection. Review that default before setting nonzero prices.
@@ -43,7 +55,7 @@ Operational APIs check on access, including existing sessions. The daily command
 
 Register a stable key, name, routes and default flag in `api/modules_lib.php`. The pricing form and invoice engine read this catalog. Add the work area and server-side permissions. Operational endpoints should load `api/vendor_access.php`, use `vendor_db()` and enforce the module and staff permissions for the requested business. Keep billing, login, logout, admin and payment callbacks accessible for recovery.
 
-Only owners can change module selections. Laundry staff need the `laundry.manage` role permission. Disabling a module retains its records. Sync pending offline work before changing modules. Test access with a second business, a restricted staff user, a suspended account and a confirmed renewal.
+Owners can change selections for modules set to Owner decides. Laundry staff need the `laundry.manage` role permission. Test access with a second business, a restricted staff user, a suspended account and a confirmed renewal.
 
 
 ## Dry Cleaning & Laundry

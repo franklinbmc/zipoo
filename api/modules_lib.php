@@ -23,6 +23,12 @@ function ensure_module_tables(PDO $pdo): void
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (account_id, module_key)
     ) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_account_module_access (
+        account_id BIGINT UNSIGNED NOT NULL, module_key VARCHAR(64) NOT NULL,
+        access_mode ENUM("enabled","disabled") NOT NULL, updated_by BIGINT UNSIGNED NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (account_id, module_key)
+    ) ENGINE=InnoDB');
 }
 
 function account_module_prices(PDO $pdo, int $accountId): array
@@ -46,13 +52,37 @@ function module_catalog(PDO $pdo, ?int $accountId = null): array
     return $catalog;
 }
 
-function business_modules(PDO $pdo, int $businessId): array
+function account_module_access(PDO $pdo, int $accountId): array
 {
-    ensure_module_tables($pdo);
-    $stmt = $pdo->prepare('SELECT enabled FROM tbl_business_modules WHERE business_id = ?');
+    $stmt = $pdo->prepare('SELECT module_key, access_mode FROM tbl_account_module_access WHERE account_id = ?');
+    $stmt->execute([$accountId]);
+    return array_intersect_key($stmt->fetchAll(PDO::FETCH_KEY_PAIR), BUSINESS_MODULES);
+}
+
+function effective_modules(array $selected, array $access): array
+{
+    $enabled = [];
+    foreach (BUSINESS_MODULES as $key => $_) {
+        if (isset($access[$key]) ? $access[$key] === 'enabled' : in_array($key, $selected, true)) {
+            $enabled[] = $key;
+        }
+    }
+    return $enabled;
+}
+
+function business_module_state(PDO $pdo, int $businessId, bool $lock = false): array
+{
+    $stmt = $pdo->prepare('SELECT a.id, m.enabled FROM tbl_account_businesses ab
+        JOIN tbl_billing_accounts a ON a.id = ab.account_id
+        LEFT JOIN tbl_business_modules m ON m.business_id = ab.business_id
+        WHERE ab.business_id = ?' . ($lock ? ' FOR UPDATE' : ''));
     $stmt->execute([$businessId]);
-    $saved = $stmt->fetchColumn();
-    return decoded_modules($saved);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) throw new RuntimeException('Billing account unavailable.');
+    $selected = decoded_modules($row['enabled']);
+    $access = account_module_access($pdo, (int) $row['id']);
+    $enabled = effective_modules($selected, $access);
+    return compact('selected', 'access', 'enabled');
 }
 
 function decoded_modules($saved): array
@@ -63,8 +93,10 @@ function decoded_modules($saved): array
 
 function require_business_module(PDO $pdo, int $businessId, string $key): void
 {
-    if (!in_array($key, business_modules($pdo, $businessId), true)) {
-        respond(403, ['ok' => false, 'message' => 'The owner has disabled this module for this business.']);
+    if ($businessId <= 0) respond(422, ['ok' => false, 'message' => 'No active business selected.']);
+    ensure_module_tables($pdo);
+    if (!in_array($key, business_module_state($pdo, $businessId)['enabled'], true)) {
+        respond(403, ['ok' => false, 'message' => 'This module is disabled for this business.']);
     }
 }
 
@@ -81,9 +113,10 @@ function module_context(): array
     if (!$business) respond(403, ['message' => 'Select a business.']);
     $bid = (int) $business['id'];
     $owner = (int) $business['owner_user_id'] === $uid;
-    $enabled = business_modules($pdo, $bid);
-    $canLaundry = $owner || (in_array('laundry', $enabled, true)
-        && in_array(BUSINESS_MODULES['laundry']['permission'], user_permissions_for_business($pdo, $bid, $uid), true));
+    ensure_module_tables($pdo);
+    ['enabled' => $enabled, 'access' => $access] = business_module_state($pdo, $bid);
+    $canLaundry = in_array('laundry', $enabled, true) && ($owner
+        || in_array(BUSINESS_MODULES['laundry']['permission'], user_permissions_for_business($pdo, $bid, $uid), true));
     $token = $_SESSION['modules_token'] ??= bin2hex(random_bytes(24));
-    return compact('pdo', 'uid', 'bid', 'business', 'owner', 'enabled', 'canLaundry', 'token');
+    return compact('pdo', 'uid', 'bid', 'business', 'owner', 'enabled', 'access', 'canLaundry', 'token');
 }

@@ -15,7 +15,7 @@ function respond(int $status, array $payload): never
 
 try {
     ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'business' => $business, 'owner' => $owner,
-        'enabled' => $enabled, 'canLaundry' => $canLaundry, 'token' => $token] = module_context();
+        'enabled' => $enabled, 'access' => $access, 'canLaundry' => $canLaundry, 'token' => $token] = module_context();
     $action = $_GET['action'] ?? 'list';
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!hash_equals($token, (string) ($_POST['token'] ?? '')) || (int) ($_POST['business'] ?? 0) !== $bid) {
@@ -25,13 +25,24 @@ try {
         if ($action === 'save') {
             if (!$owner) respond(403, ['message' => 'Only the owner can change modules.']);
             $keys = $_POST['enabled'] ?? [];
-            if (!is_array($keys) || !$keys || array_diff($keys, array_keys(BUSINESS_MODULES))) {
+            if (!is_array($keys) || !$keys || array_filter($keys, 'is_string') !== $keys || array_diff($keys, array_keys(BUSINESS_MODULES))) {
                 respond(422, ['message' => 'Select at least one available module.']);
             }
-            $enabled = array_values(array_unique($keys));
+            $pdo->beginTransaction();
+            ['selected' => $selected, 'access' => $access] = business_module_state($pdo, $bid, true);
+            $enabled = array_values(array_intersect(array_keys(BUSINESS_MODULES), $keys));
+            $previous = json_decode((string) ($_POST['access'] ?? '[]'), true);
+            if (!is_array($previous) || $previous != $access || $enabled !== effective_modules($enabled, $access)) {
+                $pdo->rollBack();
+                respond(409, ['message' => 'Module access is managed by the administrator. Refresh the dashboard and review the available modules.']);
+            }
+            // Preserve owner choices behind overrides, including when other modules are edited.
+            $saved = array_merge(array_diff($enabled, array_keys($access)), array_intersect($selected, array_keys($access)));
+            $canLaundry = in_array('laundry', $enabled, true);
             $pdo->prepare('INSERT INTO tbl_business_modules (business_id, enabled, updated_by) VALUES (?, ?, ?)
                 ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), updated_by = VALUES(updated_by)')
-                ->execute([$bid, json_encode($enabled), $uid]);
+                ->execute([$bid, json_encode($saved), $uid]);
+            $pdo->commit();
         } else {
             respond(400, ['message' => 'Unknown action.']);
         }
@@ -48,9 +59,10 @@ try {
         $accountId = (int) $subscription['account_id'];
         $graceUntil = $subscription['status'] === 'grace' && !billing_enforcement_paused($pdo, $accountId)
             ? $subscription['grace_until'] : null;
-        respond(200, compact('enabled','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo, $accountId), 'name' => $business['business_name']]);
+        respond(200, compact('enabled','access','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo, $accountId), 'name' => $business['business_name']]);
     }
 } catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     error_log($e->getMessage());
     respond(500, ['message' => 'Unable to load or save modules.']);
 }

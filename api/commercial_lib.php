@@ -55,13 +55,14 @@ function billing_usage(PDO $pdo, int $accountId): array
         WHERE ab.account_id = ? ORDER BY b.id');
     $stmt->execute([$accountId]);
     $catalog = module_catalog($pdo, $accountId);
+    $access = account_module_access($pdo, $accountId);
     $lines = [];
     $total = $businesses = 0;
     $users = 1; // One owner across the account, plus registered staff.
     foreach ($stmt as $business) {
         ++$businesses;
         $users += (int) $business['staff'];
-        foreach (decoded_modules($business['enabled']) as $key) {
+        foreach (effective_modules(decoded_modules($business['enabled']), $access) as $key) {
             $module = $catalog[$key];
             $total += billing_cents($module['monthly_price']);
             $lines[] = [

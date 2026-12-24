@@ -23,7 +23,7 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=157">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=158">
 </head>
 <body>
   <div class="saas-admin-layout" data-saas-billing-page>
@@ -91,14 +91,16 @@
           <dialog class="vendor-price-dialog" aria-labelledby="vendor-price-title" data-vendor-price-dialog>
             <form>
               <header>
-                <span class="eyebrow">Monthly module prices · TZS</span>
+                <span class="eyebrow" data-module-heading>Monthly module prices · TZS</span>
                 <h2 id="vendor-price-title"></h2>
                 <p data-price-owner></p>
               </header>
-              <p>Each rate applies per business using that module. Leave a field blank to follow the platform price, or enter 0 to waive the charge.</p>
+              <p data-pricing-help>Each rate applies per business using that module. Leave a field blank to follow the platform price, or enter 0 to waive the charge.</p>
+              <p hidden data-access-help>Enabled and Disabled apply to every linked business. Owner decides restores each business’s saved choice. Staff still need permission.</p>
               <div data-price-fields></div>
               <button type="button" data-clear-prices>Use platform prices for all modules</button>
-              <p>Changes apply to future invoices. Existing invoices and billing status stay unchanged.</p>
+              <p data-pricing-impact>Changes apply to future invoices. Existing invoices and billing status stay unchanged.</p>
+              <p hidden data-access-impact>Access changes immediately. Only enabled modules count toward future invoices. Records, custom prices and existing invoices are preserved.</p>
               <p class="inline-status error" role="alert" hidden data-price-error></p>
               <div class="admin-row-actions">
                 <button type="button" data-close-prices>Cancel</button>
@@ -142,6 +144,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=33" defer></script>
+  <script src="/assets/js/saas.js?v=34" defer></script>
 </body>
 </html>

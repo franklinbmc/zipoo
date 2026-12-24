@@ -11956,9 +11956,21 @@ const setupBusinessModules = async () => {
       row.style.cssText = "display:flex;align-items:center;gap:10px;padding:15px 0;border-bottom:1px solid #e3eaf1";
       const box = document.createElement("input");
       Object.assign(box, {type:"checkbox", name:"enabled[]", value:key, checked:state.enabled.includes(key)});
+      const title = element("span", mod.label);
+      if (state.access?.[key]) {
+        box.disabled = true;
+        const note = element("small", box.checked ? "Enabled by admin" : "Disabled by admin");
+        note.style.display = "block";
+        title.append(note);
+        if (box.checked) {
+          const hidden = document.createElement("input");
+          Object.assign(hidden, {type:"hidden", name:"enabled[]", value:key});
+          form.append(hidden);
+        }
+      }
       const price = element("strong", "TZS " + Number(mod.monthly_price).toLocaleString("en-US"));
       price.style.cssText = "margin-left:auto;white-space:nowrap";
-      row.append(box, mod.label, price);
+      row.append(box, title, price);
       form.append(row);
     }
     const subtotal = element("strong", "");
@@ -11968,10 +11980,15 @@ const setupBusinessModules = async () => {
     };
     form.addEventListener("change", update);
     update();
-    dialog.append(form, subtotal, element("p", "Prices apply to this business in addition to the plan. Changes affect the next invoice. Disabling a module keeps its data."), button("Save modules", async () => {
-      await request("save", new FormData(form));
-      location.reload();
-    }, true));
+    dialog.append(form, subtotal, element("p", "Prices apply to this business in addition to the plan. Changes affect the next invoice. Disabling a module keeps its data."));
+    if (form.querySelector("input[type=checkbox]:enabled")) {
+      dialog.append(button("Save modules", async () => {
+        const body = new FormData(form);
+        body.set("access", JSON.stringify(state.access || []));
+        await request("save", body);
+        location.reload();
+      }, true));
+    }
   };
   try {
     state = await request("list");
@@ -11995,6 +12012,7 @@ const setupBusinessModules = async () => {
       }
     }
     if (state.owner) bar.append(button("Modules", configure, true));
+    if (!state.enabled.length) bar.append(element("p", "No modules are enabled for this business."));
     if (!state.enabled.includes("trade")) {
       main.querySelector(".dashboard-sales-panel")?.style.setProperty("display", "none");
     }

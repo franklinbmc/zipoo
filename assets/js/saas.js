@@ -705,53 +705,86 @@ const setupSaasBillingPage = async () => {
   };
 
   const priceDialog = root.querySelector("[data-vendor-price-dialog]");
-  const openVendorPrices = (account, payload, name) => {
+  const openVendorModules = (account, payload, name, kind) => {
+    const editingAccess = kind === "access";
+    const settings = editingAccess ? account.module_access : account.module_prices;
+    const fallback = editingAccess ? "inherit" : "";
     const form = priceDialog.querySelector("form");
     const fields = form.querySelector("[data-price-fields]");
     const error = form.querySelector("[data-price-error]");
     const submit = form.querySelector("[type=submit]");
     const cancel = form.querySelector("[data-close-prices]");
     const reset = form.querySelector("[data-clear-prices]");
+    form.querySelector("[data-module-heading]").textContent = editingAccess ? "Module access" : "Monthly module prices · TZS";
+    form.querySelector("[data-access-help]").hidden = !editingAccess;
+    form.querySelector("[data-access-impact]").hidden = !editingAccess;
+    form.querySelector("[data-pricing-help]").hidden = editingAccess;
+    form.querySelector("[data-pricing-impact]").hidden = editingAccess;
+    submit.textContent = editingAccess ? "Save access" : "Save prices";
+    reset.textContent = editingAccess ? "Let the owner decide for all modules" : "Use platform prices for all modules";
     form.querySelector("h2").textContent = name;
     form.querySelector("[data-price-owner]").textContent = [account.owner_name, account.owner_phone, `Account #${account.id}`].filter(Boolean).join(" · ");
     error.hidden = true;
     fields.replaceChildren(...Object.entries(payload.modules).map(([key, module]) => {
       const label = document.createElement("label");
-      label.innerHTML = "<span><strong></strong><small></small></span><input type='text' inputmode='decimal' placeholder='Use platform price'>";
+      label.innerHTML = "<span><strong></strong><small></small></span>";
       label.querySelector("strong").textContent = module.label;
-      label.querySelector("small").textContent = `Platform · TZS ${money(module.monthly_price)}`;
-      const input = label.querySelector("input");
-      input.name = `prices[${key}]`;
-      input.pattern = "[0-9]{1,12}([.][0-9]{1,2})?";
-      input.title = "Enter a non-negative price with up to two decimal places, or leave blank.";
-      input.value = account.module_prices[key] ?? "";
+      const note = label.querySelector("small");
+      if (editingAccess) {
+        const select = document.createElement("select");
+        select.name = `access[${key}]`;
+        select.append(new Option("Owner decides", "inherit"), new Option("Enabled", "enabled"), new Option("Disabled", "disabled"));
+        select.value = settings[key] ?? fallback;
+        const rate = account.module_prices[key] ?? module.monthly_price;
+        const update = () => {
+          const total = Number(account.business_count);
+          const active = select.value === "enabled" ? total : select.value === "disabled" ? 0 : account.owner_module_counts[key] || 0;
+          note.textContent = `${active} of ${total} active · TZS ${money(rate)} each/month`;
+        };
+        select.onchange = update;
+        update();
+        label.append(select);
+      } else {
+        note.textContent = `Platform · TZS ${money(module.monthly_price)}`;
+        const input = document.createElement("input");
+        input.inputMode = "decimal";
+        input.placeholder = "Use platform price";
+        input.name = `prices[${key}]`;
+        input.pattern = "[0-9]{1,12}([.][0-9]{1,2})?";
+        input.title = "Enter a non-negative price with up to two decimal places, or leave blank.";
+        input.value = settings[key] ?? fallback;
+        label.append(input);
+      }
       return label;
     }));
     cancel.onclick = () => priceDialog.close();
-    reset.onclick = () => fields.querySelectorAll("input").forEach(input => { input.value = ""; });
+    reset.onclick = () => fields.querySelectorAll("input, select").forEach(control => {
+      control.value = fallback;
+      control.dispatchEvent(new Event("change"));
+    });
     priceDialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
     form.onsubmit = async event => {
       event.preventDefault();
       if (submit.disabled) return;
       const body = new FormData(form);
-      body.set("action", "save_vendor_module_prices");
+      body.set("action", editingAccess ? "save_vendor_module_access" : "save_vendor_module_prices");
       body.set("account_id", account.id);
       body.set("token", payload.enforcement_token);
       for (const key of Object.keys(payload.modules)) {
-        body.set(`previous[${key}]`, account.module_prices[key] ?? "");
+        body.set(`previous[${key}]`, settings[key] ?? fallback);
       }
       error.hidden = true;
       for (const control of form.elements) control.disabled = true;
       try {
         if (await postAction(body)) {
           priceDialog.close();
-          accountsList.querySelector(`[data-vendor-prices="${account.id}"]`)?.focus({ preventScroll: true });
+          accountsList.querySelector(`[data-vendor-${kind}="${account.id}"]`)?.focus({ preventScroll: true });
         } else {
           error.textContent = status.textContent;
           error.hidden = false;
         }
       } catch {
-        error.textContent = "Refresh Billing to check whether the prices were saved.";
+        error.textContent = "Refresh Billing to check whether the module settings were saved.";
         error.hidden = false;
       } finally {
         for (const control of form.elements) control.disabled = false;
@@ -849,6 +882,7 @@ const setupSaasBillingPage = async () => {
           </select>
         </label>
         <div class="admin-row-actions">
+          <button type="button" data-vendor-access="${account.id}" hidden>Module access</button>
           <button type="button" data-vendor-prices="${account.id}" hidden>Module prices</button>
           <button type="button" data-create-invoice="${account.id}">Invoice</button>
           <button type="button" data-adjust-sms="${account.id}">Add SMS</button>
@@ -872,7 +906,15 @@ const setupSaasBillingPage = async () => {
         prices.hidden = false;
         prices.setAttribute("aria-label", `Module prices for ${name}`);
         if (count) prices.textContent = `Module prices · ${count} custom`;
-        prices.onclick = () => openVendorPrices(account, payload, name);
+        prices.onclick = () => openVendorModules(account, payload, name, "prices");
+        if (account.module_access) {
+          const access = row.querySelector("[data-vendor-access]");
+          const managed = Object.keys(account.module_access).length;
+          access.hidden = false;
+          access.setAttribute("aria-label", `Module access for ${name}`);
+          if (managed) access.textContent = `Module access · ${managed} managed`;
+          access.onclick = () => openVendorModules(account, payload, name, "access");
+        }
       }
       const select = row.querySelector("[data-vendor-billing]");
       select.setAttribute("aria-label", `Automatic billing for ${name}`);
