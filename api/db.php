@@ -100,4 +100,8 @@ function drop_blocked_session(): void
 
 // Auto-start or configure session with long-lived persistence whenever db.php is included
 safe_session_start();
+require_once __DIR__ . '/auto_migrate.php';
+if (PHP_SAPI !== 'cli') {
+    auto_migrate();
+}
 drop_blocked_session();
