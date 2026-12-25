@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/permissions_lib.php';
+require_once __DIR__ . '/account_status_lib.php';
 
-session_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -47,6 +47,14 @@ try {
 
     if (!$user || !password_verify($password, $user['password_hash'])) {
         respond(401, ['ok' => false, 'message' => 'Invalid phone/email or password.']);
+    }
+
+    if (account_is_deactivated($pdo, (int) $user['id'])) {
+        respond(403, ['ok' => false, 'message' => 'This account is deactivated. Contact Zipoo support to reactivate it.']);
+    }
+
+    if (staff_is_inactive($pdo, (int) $user['id'])) {
+        respond(403, ['ok' => false, 'message' => 'Your access has been turned off. Ask the business owner to reactivate it.']);
     }
 
     $businessesStmt = $pdo->prepare(

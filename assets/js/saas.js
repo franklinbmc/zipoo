@@ -400,9 +400,11 @@ const renderAdminRows = (items, type) => {
       row.innerHTML = `
         <div><strong>${item.full_name}</strong><span>${item.phone || ""} ${item.email || ""}</span></div>
         <div><strong>${item.business_name || "No business"}</strong><span>${item.created_at || ""}</span></div>
-        <b>${item.account_status || "active"}</b>
+        <b>${item.deactivated_at ? "deactivated" : item.account_status || "active"}</b>
         <div class="admin-row-actions">
-          <button type="button" data-impersonate-user="${item.id}">Enter</button>
+          ${item.deactivated_at
+            ? `<button type="button" data-reactivate-user="${item.id}">Reactivate</button>`
+            : `<button type="button" data-impersonate-user="${item.id}">Enter</button>`}
         </div>
       `;
     }
@@ -435,6 +437,21 @@ const setupAdminListPage = async () => {
   await load();
   document.querySelector("[data-admin-search]")?.addEventListener("input", (event) => {
     load(event.target.value.trim());
+  });
+
+  usersList?.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-reactivate-user]");
+    if (!button) return;
+    button.disabled = true;
+    const form = new FormData();
+    form.set("action", "reactivate");
+    form.set("user_id", button.dataset.reactivateUser);
+    const response = await fetch(endpoint, { method: "POST", body: form }).catch(() => null);
+    if (response?.ok) {
+      await load(document.querySelector("[data-admin-search]")?.value.trim() || "");
+    } else {
+      button.disabled = false;
+    }
   });
 
   businessesList?.addEventListener("click", async (event) => {

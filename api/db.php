@@ -80,5 +80,24 @@ function safe_session_start(): void
     @session_start();
 }
 
+/** Signs out sessions (including other devices) of deactivated or inactive users. */
+function drop_blocked_session(): void
+{
+    $userId = (int) ($_SESSION['zipoo_user_id'] ?? 0);
+    if ($userId <= 0 || !empty($_SESSION['zipoo_impersonating'])) {
+        return;
+    }
+    require_once __DIR__ . '/account_status_lib.php';
+    try {
+        $pdo = db();
+        if (account_is_deactivated($pdo, $userId) || staff_is_inactive($pdo, $userId)) {
+            unset($_SESSION['zipoo_user_id'], $_SESSION['zipoo_business_id']);
+        }
+    } catch (PDOException) {
+        // The endpoint reports database failures itself.
+    }
+}
+
 // Auto-start or configure session with long-lived persistence whenever db.php is included
-safe_session_start();
+safe_session_start();
+drop_blocked_session();
