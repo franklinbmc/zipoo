@@ -57,7 +57,7 @@ AddType application/vnd.android.package-archive .apk
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
 
-  <FilesMatch "^(?:index\.html|manifest\.json|service-worker\.js)$">
+  <FilesMatch "(?:\.html|^manifest\.json|^service-worker\.js)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
