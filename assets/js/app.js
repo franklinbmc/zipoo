@@ -11978,8 +11978,57 @@ const setupBusinessModules = async () => {
     dialog.replaceChildren(close, element("small", state.name), element("h3", title));
     if (!dialog.open) dialog.showModal();
   };
+  const addSuggestion = () => {
+    const sw = getSavedLanguage() === "sw";
+    const label = element("label", "");
+    label.className = "checkbox-label";
+    label.style.cssText = "display:flex;border-top:1px solid #e3eaf1;margin-top:16px;padding:14px 0";
+    const other = document.createElement("input");
+    other.type = "checkbox";
+    label.append(other, sw ? "Nyingine" : "Other");
+    const fields = document.createElement("div");
+    fields.hidden = true;
+    const prompt = element("label", sw ? "Unahitaji moduli gani?" : "What module do you need?");
+    const input = document.createElement("input");
+    Object.assign(input, { type: "text", maxLength: 160, required: true });
+    input.style.margin = "6px 0 12px";
+    input.oninput = () => error.remove();
+    prompt.append(input);
+    const status = element("p", "");
+    status.setAttribute("role", "status");
+    status.hidden = true;
+    other.onchange = () => {
+      fields.hidden = !other.checked;
+      status.hidden = true;
+      error.remove();
+      if (other.checked) input.focus();
+    };
+    const send = button(sw ? "Tuma ombi" : "Send request", async () => {
+      const name = input.value.trim();
+      if (!name) {
+        input.focus();
+        throw new Error(sw ? "Andika jina la moduli." : "Enter the module you need.");
+      }
+      const body = new FormData();
+      body.set("module_other", name);
+      input.disabled = other.disabled = true;
+      try {
+        await request("suggest", body);
+        input.value = "";
+        other.checked = false;
+        fields.hidden = true;
+        status.textContent = sw ? "Ombi limetumwa kwa msimamizi." : "Request sent to the admin.";
+        status.hidden = false;
+      } finally {
+        input.disabled = other.disabled = false;
+      }
+    }, true);
+    fields.append(prompt, send);
+    dialog.append(label, fields, status);
+  };
   const configure = () => {
-    open("Business modules");
+    open(getSavedLanguage() === "sw" ? "Moduli za biashara" : "Business modules");
+    if (!state.owner) return addSuggestion();
     const form = document.createElement("form");
     for (const [key, mod] of Object.entries(state.catalog)) {
       const row = document.createElement("label");
@@ -12019,6 +12068,7 @@ const setupBusinessModules = async () => {
         location.reload();
       }, true));
     }
+    addSuggestion();
   };
   try {
     state = await request("list");
@@ -12041,7 +12091,11 @@ const setupBusinessModules = async () => {
         bar.append(button(mod.label, () => location.assign(getBasePath() + mod.routes[0])));
       }
     }
-    if (settings && state.owner) bar.append(button(getSavedLanguage() === "sw" ? "Dhibiti moduli" : "Manage modules", configure, true));
+    if (settings) {
+      const sw = getSavedLanguage() === "sw";
+      const title = state.owner ? (sw ? "Dhibiti moduli" : "Manage modules") : (sw ? "Omba moduli" : "Request a module");
+      bar.append(button(title, configure, true));
+    }
     if (!main) {
       if (!state.enabled.length) bar.append(element("p", "No modules are enabled for this business."));
       return;

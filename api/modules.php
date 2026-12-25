@@ -22,6 +22,15 @@ try {
             respond(403, ['message' => 'Refresh the dashboard and check the active business.']);
         }
         $action = $_POST['action'] ?? '';
+        if ($action === 'suggest') {
+            try {
+                $name = module_suggestion($_POST['module_other'] ?? null);
+            } catch (InvalidArgumentException $e) {
+                respond(422, ['message' => $e->getMessage()]);
+            }
+            save_module_suggestion($pdo, $bid, $name);
+            respond(200, ['ok' => true]);
+        }
         if ($action === 'save') {
             if (!$owner) respond(403, ['message' => 'Only the owner can change modules.']);
             $keys = $_POST['enabled'] ?? [];

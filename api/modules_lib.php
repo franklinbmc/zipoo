@@ -7,6 +7,27 @@ const BUSINESS_MODULES = [
     'laundry' => ['label' => 'Dry Cleaning & Laundry', 'routes' => ['laundry'], 'default' => false, 'permission' => 'laundry.manage'],
 ];
 
+function module_suggestion(mixed $value): string
+{
+    $name = is_string($value) ? trim($value) : '';
+    if (!preg_match('/\A.{1,160}\z/u', $name) || !preg_match('/\S/u', $name)) {
+        throw new InvalidArgumentException('Enter a module name of up to 160 characters.');
+    }
+    return $name;
+}
+
+function save_module_suggestion(PDO $pdo, int $businessId, string $name): void
+{
+    // Older installations allowed just one registration request per business.
+    $primary = $pdo->query("SHOW INDEX FROM tbl_module_requests WHERE Key_name = 'PRIMARY'")
+        ->fetchAll(PDO::FETCH_COLUMN, 4);
+    if ($primary === ['business_id']) {
+        $pdo->exec('ALTER TABLE tbl_module_requests DROP PRIMARY KEY, ADD PRIMARY KEY (business_id, suggestion)');
+    }
+    $pdo->prepare('INSERT INTO tbl_module_requests (business_id, suggestion) VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE created_at = created_at')->execute([$businessId, $name]);
+}
+
 function registration_modules(array $data): array
 {
     $choices = $data['modules'] ?? [];
@@ -17,10 +38,7 @@ function registration_modules(array $data): array
     $enabled = array_values(array_intersect(array_keys(BUSINESS_MODULES), $choices));
     $suggestion = null;
     if (in_array('other', $choices, true)) {
-        $suggestion = is_string($data['module_other'] ?? null) ? trim($data['module_other']) : '';
-        if (!preg_match('/\A.{1,160}\z/u', $suggestion) || !preg_match('/\S/u', $suggestion)) {
-            throw new InvalidArgumentException('Enter a module name of up to 160 characters.');
-        }
+        $suggestion = module_suggestion($data['module_other'] ?? null);
     }
     return [$enabled, $suggestion];
 }
@@ -28,8 +46,9 @@ function registration_modules(array $data): array
 function ensure_module_tables(PDO $pdo): void
 {
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_module_requests (
-        business_id BIGINT UNSIGNED PRIMARY KEY,
+        business_id BIGINT UNSIGNED NOT NULL,
         suggestion VARCHAR(160) NOT NULL,
+        PRIMARY KEY (business_id, suggestion),
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_business_modules (
