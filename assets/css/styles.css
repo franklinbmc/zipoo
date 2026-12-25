@@ -3578,6 +3578,26 @@ body.offline .status-dot {
   color: var(--color-muted);
 }
 
+.request-editor summary {
+  padding: 0 16px 12px;
+  font-size: .9rem;
+}
+
+.request-editor form {
+  display: grid;
+  gap: 12px;
+  padding: 4px 16px 16px;
+  max-width: 480px;
+}
+
+.request-editor label {
+  min-width: 0;
+}
+
+.request-editor [role="alert"] {
+  color: #b02340;
+}
+
 .saas-business-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

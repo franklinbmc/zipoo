@@ -579,10 +579,8 @@ const moduleAliases = new Map([
   ["accounting", "Accounting"], ["uhasibu", "Accounting"]
 ]);
 
-const groupModuleRequests = requests => {
-  const groups = new Map();
-  for (const item of requests) {
-    let words = item.suggestion.normalize("NFKC").toLowerCase()
+const requestKey = suggestion => {
+    let words = suggestion.normalize("NFKC").toLowerCase()
       .replace(/[\s\p{P}]+/gu, " ").trim()
       .replace(/^(?:please add|i need|we need|naomba|nahitaji) /, "")
       .replace(/^(?:module for|moduli ya) /, "")
@@ -590,9 +588,18 @@ const groupModuleRequests = requests => {
       .replace(/\b(bookings|appointments|reservations|invoices|payments|deliveries|vehicles|loans|rentals)\b/g,
         word => word === "deliveries" ? "delivery" : word.slice(0, -1));
     words = words.replace(/^(payroll|human resources|hr|hotel|school|hospital|pharmacy|salon|restaurant|fleet|loan|rental|booking) management$/, "$1");
-    const alias = moduleAliases.get(words);
-    const key = alias?.toLowerCase() || words || item.suggestion;
-    if (!groups.has(key)) groups.set(key, { label: alias || item.suggestion, businesses: new Map() });
+    return moduleAliases.get(words)?.toLowerCase() || words || suggestion;
+};
+
+const groupModuleRequests = (requests, rules) => {
+  const aliases = new Map(rules.flatMap(rule => rule.keys.map(key => [key, rule])));
+  const groups = new Map();
+  for (const item of requests) {
+    const original = requestKey(item.suggestion);
+    const rule = aliases.get(original);
+    const key = rule?.keys[0] ?? original;
+    const alias = rule?.label || moduleAliases.get(original);
+    if (!groups.has(key)) groups.set(key, { key, label: alias || item.suggestion, businesses: new Map() });
     const group = groups.get(key);
     if (!alias && item.suggestion.length < group.label.length) group.label = item.suggestion;
     const id = String(item.business_id);
@@ -603,14 +610,82 @@ const groupModuleRequests = requests => {
     b.businesses.size - a.businesses.size || a.label.localeCompare(b.label));
 };
 
-const renderModuleRequests = items => {
+const requestGroupEditor = (group, groups, rules, save, sw) => {
+  const editor = document.createElement("details");
+  editor.className = "request-editor";
+  const heading = document.createElement("summary");
+  heading.textContent = sw ? "Badili jina au unganisha" : "Rename or merge";
+  const form = document.createElement("form");
+  const field = (text, control) => {
+    const label = document.createElement("label");
+    label.textContent = text;
+    label.append(control);
+    form.append(label);
+  };
+  const name = document.createElement("input");
+  Object.assign(name, { required: true, maxLength: 160, value: group.label });
+  field(sw ? "Jina la kundi" : "Group name", name);
+  const select = document.createElement("select");
+  select.add(new Option(sw ? "Badili jina tu" : "Rename only", ""));
+  const others = groups.filter(other => other !== group);
+  others.forEach((other, i) => select.add(new Option(other.label, String(i))));
+  field(sw ? "Unganisha na" : "Merge with", select);
+  const preview = document.createElement("small");
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "btn btn-primary";
+  const error = document.createElement("span");
+  error.setAttribute("role", "alert");
+  form.append(preview, submit, error);
+  const update = () => {
+    const target = others[select.value];
+    const size = new Set([...group.businesses.keys(), ...(target?.businesses.keys() || [])]).size;
+    preview.textContent = sw ? `Jumla ya biashara tofauti · ${size}` : `${size} distinct ${size === 1 ? "business" : "businesses"}`;
+    submit.textContent = target ? (sw ? "Unganisha makundi" : "Merge groups") : (sw ? "Hifadhi jina" : "Save name");
+    error.textContent = "";
+  };
+  select.onchange = update;
+  name.oninput = update;
+  update();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const label = name.value.trim();
+    const target = others[select.value];
+    const keys = target ? [group.key, target.key] : [group.key];
+    const newKey = requestKey(label);
+    const existing = rules.find(rule => rule.keys.includes(newKey));
+    if (!label) {
+      error.textContent = sw ? "Andika jina la kundi." : "Enter a group name.";
+      return;
+    }
+    if ((existing && !keys.includes(existing.keys[0])) ||
+        groups.some(other => !keys.includes(other.key) && other.key === newKey)) {
+      error.textContent = sw ? "Chagua kundi lenye jina hilo ili kuunganisha." : "That name belongs to another group. Select it under Merge with.";
+      return;
+    }
+    submit.disabled = true;
+    try {
+      await save(label, [...keys, newKey]);
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  editor.append(heading, form);
+  return editor;
+};
+
+const renderModuleRequests = (items, rules, save, opened) => {
   const list = document.querySelector("[data-module-requests]");
   if (!list) return;
   document.querySelector("[data-request-hint]").hidden = !items.length;
   document.querySelector("[data-no-requests]").hidden = !!items.length;
   const sw = getSavedLanguage() === "sw";
   list.replaceChildren();
-  for (const { label, businesses } of groupModuleRequests(items)) {
+  const groups = groupModuleRequests(items, rules);
+  for (const group of groups) {
+    const { label, businesses } = group;
     const details = document.createElement("details");
     details.className = "module-request-group";
     const summary = document.createElement("summary");
@@ -619,6 +694,12 @@ const renderModuleRequests = items => {
       : `${businesses.size} ${businesses.size === 1 ? "business" : "businesses"}`;
     summary.append(label, count);
     details.append(summary);
+    details.open = opened === group.key;
+    details.addEventListener("toggle", () => {
+      if (details.open && !details.querySelector(".request-editor")) {
+        summary.after(requestGroupEditor(group, groups, rules, save, sw));
+      }
+    });
     for (const [id, requests] of businesses) {
       const entry = document.createElement("article");
       const title = document.createElement("strong");
@@ -632,6 +713,7 @@ const renderModuleRequests = items => {
       details.append(entry);
     }
     list.append(details);
+    if (details.open) summary.focus();
   }
 };
 
@@ -677,7 +759,16 @@ const setupPlansPage = async () => {
     if (!response.ok || !payload.ok) return message(payload.message || "Unable to load prices.", true);
     renderPlans(payload.plans || []);
     token = payload.token;
-    renderModuleRequests(payload.requests || []);
+    let revision = payload.revision;
+    const saveGroup = async (label, keys) => {
+      const body = new URLSearchParams({ action: "group_requests", token, label, keys: JSON.stringify(keys), revision });
+      const result = await fetch(endpoint, {method: "POST", body});
+      const data = await result.json();
+      if (!result.ok || !data.ok) throw new Error(data.message || "Unable to update the group.");
+      revision = data.revision;
+      renderModuleRequests(payload.requests, data.request_rules, saveGroup, keys[0]);
+    };
+    renderModuleRequests(payload.requests || [], payload.request_rules || [], saveGroup);
     for (const [key, mod] of Object.entries(payload.modules)) {
       const label = document.createElement("label");
       const name = document.createElement("span");
