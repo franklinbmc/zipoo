@@ -10,6 +10,17 @@ const SUPPORTED_LANGUAGES = ["en", "sw"];
 const TRANSLATION_CACHE = {};
 const REGISTER_DRAFT_COOKIE = "zipoo_register_draft";
 const AUTO_SW_TRANSLATIONS = {
+  "Account": "Akaunti",
+  "Preferences": "Mapendeleo",
+  "Team": "Timu",
+  "Profile": "Wasifu",
+  "My business": "Biashara yangu",
+  "Billing & SMS Wallet": "Malipo na Pochi ya SMS",
+  "Notifications": "Arifa",
+  "Language": "Lugha",
+  "System users": "Watumiaji wa mfumo",
+  "Roles & Permissions": "Majukumu na Ruhusa",
+  "Help center": "Kituo cha msaada",
   "Back to dashboard": "Rudi kwenye dashibodi",
   "Back to settings": "Rudi kwenye mipangilio",
   "Close": "Funga",
