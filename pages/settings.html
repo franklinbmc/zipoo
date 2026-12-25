@@ -26,7 +26,13 @@
   <title>Settings - Zipoo</title>
   <link rel="stylesheet" href="/assets/css/styles.css?v=155">
   <style>
-    .settings-page-shell { background: #f4f4f5; }
+    /* The document scrolls, not an inner box: the Android app only holds back pull-to-refresh when the page itself is scrolled. */
+    html, body { height: auto !important; min-height: 100%; background: #f4f4f5; }
+    html { overflow-y: auto !important; }
+    body { overflow: visible !important; }
+    .settings-page-shell { background: #f4f4f5; height: auto; max-height: none; overflow: visible; }
+    .settings-page-shell > .settings-page { height: auto; overflow: visible; }
+    .settings-page-shell > .topbar { position: sticky; top: 0; z-index: 10; }
     .settings-page-shell > .topbar { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; background: #f4f4f5; border: 0; box-shadow: none; }
     .settings-page-shell > .topbar h1 { text-align: center; }
     .settings-page-shell > .topbar .icon-button { background: transparent; border: 0; box-shadow: none; }
