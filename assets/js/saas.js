@@ -796,7 +796,34 @@ const bulkRequestMover = (list, groups, save, sw) => {
   };
 };
 
-const renderModuleRequests = (items, rules, moves, save, opened) => {
+const renderBulkUndo = (list, items, rules, moves, groups, undo, save, sw) => {
+  const previous = new Map(undo.requests.map(request => [requestIdentity(request), request]));
+  const restored = moves.filter(move => !previous.has(requestIdentity(move)));
+  restored.push(...undo.requests.filter(request => request.target));
+  const destination = groups.find(group => group.key === undo.destination);
+  const title = sw ? "Tendua uhamisho wa mwisho" : "Undo last bulk move";
+  const description = sw
+    ? `Maombi ${previous.size} kutoka ${destination?.label || ""} yatarudi kwenye makundi ya awali.`
+    : `Return ${previous.size} ${previous.size === 1 ? "request" : "requests"} from “${destination?.label || ""}” to their previous groups.`;
+  const editor = requestAction(title, description, sw ? "Thibitisha" : "Confirm undo", () =>
+    save("undo_bulk_move", []));
+  editor.classList.add("request-undo");
+  const preview = document.createElement("ul");
+  for (const group of groupModuleRequests(items, rules, restored)) {
+    for (const requests of group.businesses.values()) {
+      for (const item of requests) {
+        if (!previous.has(requestIdentity(item))) continue;
+        const row = document.createElement("li");
+        row.textContent = `${item.business_name} #${item.business_id} · ${item.suggestion} → ${group.label}`;
+        preview.append(row);
+      }
+    }
+  }
+  editor.querySelector("button").before(preview);
+  list.append(editor);
+};
+
+const renderModuleRequests = (items, rules, moves, save, opened, undo, undone = false) => {
   const list = document.querySelector("[data-module-requests]");
   if (!list) return;
   document.querySelector("[data-request-hint]").hidden = !items.length;
@@ -804,6 +831,15 @@ const renderModuleRequests = (items, rules, moves, save, opened) => {
   const sw = getSavedLanguage() === "sw";
   list.replaceChildren();
   const groups = groupModuleRequests(items, rules, moves);
+  if (undone) {
+    const status = document.createElement("strong");
+    status.setAttribute("role", "status");
+    status.tabIndex = -1;
+    status.textContent = sw ? "Maombi yamerudishwa. Idadi ya biashara imesasishwa." : "Requests restored. Business counts updated.";
+    list.append(status);
+    status.focus();
+  }
+  if (undo) renderBulkUndo(list, items, rules, moves, groups, undo, save, sw);
   const selectable = bulkRequestMover(list, groups, save, sw);
   const moved = new Set(moves.map(requestIdentity));
   const addMove = (line, request, group) => {
@@ -927,9 +963,9 @@ const setupPlansPage = async () => {
       if (!result.ok || !data.ok) throw new Error(data.message || "Unable to update the group.");
       revision = data.revision;
       const opened = data.destination ?? data.request_rules.find(rule => rule.keys.includes(keys[0]))?.keys[0] ?? keys[0];
-      renderModuleRequests(payload.requests, data.request_rules, data.moves, saveGroup, opened);
+      renderModuleRequests(payload.requests, data.request_rules, data.moves, saveGroup, opened, data.undo, action === "undo_bulk_move");
     };
-    renderModuleRequests(payload.requests || [], payload.request_rules || [], payload.moves || [], saveGroup);
+    renderModuleRequests(payload.requests || [], payload.request_rules || [], payload.moves || [], saveGroup, undefined, payload.undo);
     for (const [key, mod] of Object.entries(payload.modules)) {
       const label = document.createElement("label");
       const name = document.createElement("span");
