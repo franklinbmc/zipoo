@@ -36,7 +36,7 @@ try {
     $token = $_SESSION['module_pricing_token'] ??= bin2hex(random_bytes(24));
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        $requests = $pdo->query('SELECT r.suggestion, b.business_name, r.created_at
+        $requests = $pdo->query('SELECT r.business_id, r.suggestion, b.business_name, r.created_at
             FROM tbl_module_requests r JOIN tbl_businesses b ON b.id = r.business_id
             ORDER BY r.created_at DESC, r.business_id DESC')->fetchAll(PDO::FETCH_ASSOC);
         respond(200, ['ok' => true, 'plans' => load_plans($pdo), 'modules' => module_catalog($pdo),

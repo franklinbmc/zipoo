@@ -6,6 +6,9 @@
 
 const getBasePath = () => "/";
 const SAAS_SW_TRANSLATIONS = {
+  "Other module requests": "Maombi ya moduli nyingine",
+  "No module requests yet.": "Bado hakuna maombi ya moduli.",
+  "Most requested first. Select a module to see the businesses and their original requests.": "Moduli zilizoombwa zaidi zinaonyeshwa kwanza. Chagua moduli kuona biashara na maombi yao.",
   "Hide password": "Ficha nenosiri",
   "Show password": "Onyesha nenosiri",
   "Unable to login.": "Imeshindikana kuingia.",
@@ -565,6 +568,73 @@ const renderPlans = (plans) => {
   }));
 };
 
+// Keep distinct functions separate, even when they serve the same industry.
+const moduleAliases = new Map([
+  ["payroll", "Payroll"], ["salary management", "Payroll"], ["mishahara", "Payroll"],
+  ["hr", "Human resources"], ["human resources", "Human resources"],
+  ["crm", "Customer relationship management"], ["customer relationship management", "Customer relationship management"],
+  ["pos", "Point of sale"], ["point of sale", "Point of sale"],
+  ["inventory", "Inventory"], ["stock management", "Inventory"], ["inventory management", "Inventory"],
+  ["vehicle tracking", "Fleet tracking"], ["fleet tracking", "Fleet tracking"],
+  ["accounting", "Accounting"], ["uhasibu", "Accounting"]
+]);
+
+const groupModuleRequests = requests => {
+  const groups = new Map();
+  for (const item of requests) {
+    let words = item.suggestion.normalize("NFKC").toLowerCase()
+      .replace(/[\s\p{P}]+/gu, " ").trim()
+      .replace(/^(?:please add|i need|we need|naomba|nahitaji) /, "")
+      .replace(/^(?:module for|moduli ya) /, "")
+      .replace(/(?: (?:modules?|system|software))+$/, "")
+      .replace(/\b(bookings|appointments|reservations|invoices|payments|deliveries|vehicles|loans|rentals)\b/g,
+        word => word === "deliveries" ? "delivery" : word.slice(0, -1));
+    words = words.replace(/^(payroll|human resources|hr|hotel|school|hospital|pharmacy|salon|restaurant|fleet|loan|rental|booking) management$/, "$1");
+    const alias = moduleAliases.get(words);
+    const key = alias?.toLowerCase() || words || item.suggestion;
+    if (!groups.has(key)) groups.set(key, { label: alias || item.suggestion, businesses: new Map() });
+    const group = groups.get(key);
+    if (!alias && item.suggestion.length < group.label.length) group.label = item.suggestion;
+    const id = String(item.business_id);
+    if (!group.businesses.has(id)) group.businesses.set(id, []);
+    group.businesses.get(id).push(item);
+  }
+  return [...groups.values()].sort((a, b) =>
+    b.businesses.size - a.businesses.size || a.label.localeCompare(b.label));
+};
+
+const renderModuleRequests = items => {
+  const list = document.querySelector("[data-module-requests]");
+  if (!list) return;
+  document.querySelector("[data-request-hint]").hidden = !items.length;
+  document.querySelector("[data-no-requests]").hidden = !!items.length;
+  const sw = getSavedLanguage() === "sw";
+  list.replaceChildren();
+  for (const { label, businesses } of groupModuleRequests(items)) {
+    const details = document.createElement("details");
+    details.className = "module-request-group";
+    const summary = document.createElement("summary");
+    const count = document.createElement("span");
+    count.textContent = sw ? `Biashara ${businesses.size}`
+      : `${businesses.size} ${businesses.size === 1 ? "business" : "businesses"}`;
+    summary.append(label, count);
+    details.append(summary);
+    for (const [id, requests] of businesses) {
+      const entry = document.createElement("article");
+      const title = document.createElement("strong");
+      title.textContent = `${requests[0].business_name} · #${id}`;
+      entry.append(title);
+      for (const request of requests) {
+        const line = document.createElement("small");
+        line.textContent = `${request.suggestion} · ${request.created_at}`;
+        entry.append(line);
+      }
+      details.append(entry);
+    }
+    list.append(details);
+  }
+};
+
 const setupPlansPage = async () => {
   const form = document.querySelector("[data-plan-form]");
   const list = document.querySelector("[data-plans-list]");
@@ -607,17 +677,7 @@ const setupPlansPage = async () => {
     if (!response.ok || !payload.ok) return message(payload.message || "Unable to load prices.", true);
     renderPlans(payload.plans || []);
     token = payload.token;
-    const requests = document.querySelector("[data-module-requests]");
-    if (requests) {
-      requests.replaceChildren();
-      document.querySelector("[data-no-requests]").hidden = !!payload.requests?.length;
-      for (const item of payload.requests || []) {
-        const row = requests.insertRow();
-        for (const value of [item.suggestion, item.business_name, item.created_at]) {
-          row.insertCell().textContent = value;
-        }
-      }
-    }
+    renderModuleRequests(payload.requests || []);
     for (const [key, mod] of Object.entries(payload.modules)) {
       const label = document.createElement("label");
       const name = document.createElement("span");

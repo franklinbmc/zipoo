@@ -23,7 +23,7 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Plans - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=155">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=162">
 </head>
 <body>
   <div class="saas-admin-layout">
@@ -83,14 +83,12 @@
       </section>
       <section class="saas-table-wrap">
         <div class="saas-section-head"><h2>Other module requests</h2></div>
-        <table>
-          <thead><tr><th>Requested module</th><th>Business</th><th>Submitted</th></tr></thead>
-          <tbody data-module-requests></tbody>
-        </table>
+        <p data-request-hint hidden>Most requested first. Select a module to see the businesses and their original requests.</p>
+        <div class="saas-table" data-module-requests></div>
         <p data-no-requests hidden>No module requests yet.</p>
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=37" defer></script>
+  <script src="/assets/js/saas.js?v=39" defer></script>
 </body>
 </html>

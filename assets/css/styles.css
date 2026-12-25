@@ -3544,6 +3544,40 @@ body.offline .status-dot {
   gap: 8px;
 }
 
+.module-request-group {
+  border: 1px solid #dce5ed;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.module-request-group summary {
+  cursor: pointer;
+  padding: 14px;
+  font-weight: 700;
+  color: var(--color-navy);
+}
+
+.module-request-group summary span {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 4px 10px;
+  background: #e2f6f1;
+  color: #075d50;
+  border-radius: 20px;
+  font-size: .85rem;
+}
+
+.module-request-group article {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid #dce5ed;
+  padding: 12px 16px;
+}
+
+.module-request-group small {
+  color: var(--color-muted);
+}
+
 .saas-business-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
