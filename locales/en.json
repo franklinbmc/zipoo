@@ -19,6 +19,7 @@
   "register.congratsTitle": "Congratulations",
   "register.congratsMessage": "You have made it to the great application.",
   "register.otpLabel": "Enter OTP",
+  "register.resendOtp": "Resend code",
   "register.verifyOtp": "Verify OTP",
   "home.eyebrow": "Offline-ready business tools",
   "home.title": "Run your business anywhere.",

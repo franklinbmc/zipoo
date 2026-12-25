@@ -634,7 +634,7 @@ const writeRegisterDraft = (form) => {
   const draft = { modules: new FormData(form).getAll("modules[]") };
   form.querySelectorAll("input[name], select[name]").forEach((field) => {
     if (field.name === "modules[]") return;
-    if (field.type !== "password") {
+    if (!["password", "confirm_password", "otp"].includes(field.name)) {
       draft[field.name] = field.value;
     }
   });
@@ -642,7 +642,19 @@ const writeRegisterDraft = (form) => {
 };
 
 const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-const isValidPassword = (value) => /^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(value);
+const registrationPasswordError = (value) => {
+  const sw = getSavedLanguage() === "sw";
+  const missing = [];
+  if ([...value].length < 8) missing.push(sw ? "angalau herufi 8" : "at least 8 characters");
+  if (!/[A-Z]/.test(value)) missing.push(sw ? "herufi kubwa (A-Z)" : "an uppercase letter (A-Z)");
+  if (!/[0-9]/.test(value)) missing.push(sw ? "namba" : "a number");
+  if (!/[\p{P}\p{S}]/u.test(value)) missing.push(sw ? "alama maalum (! au @)" : "a symbol (such as ! or @)");
+  if (missing.length) return (sw ? "Nenosiri linahitaji: " : "Your password needs: ") + missing.join(", ") + ".";
+  if (new TextEncoder().encode(value).length > 72 || /[\0\r\n]/.test(value)) {
+    return sw ? "Tumia hadi baiti 72 bila kuvunja mstari au kutumia herufi batili." : "Use up to 72 bytes without line breaks or null characters.";
+  }
+  return "";
+};
 const availabilityChecks = new WeakMap();
 
 const setAvailabilitySpinner = (input, isChecking) => {
@@ -3662,7 +3674,7 @@ const setupPasswordTools = () => {
 
     input?.addEventListener("input", () => {
       if (valid) {
-        valid.hidden = !isValidPassword(input.value);
+        valid.hidden = Boolean(registrationPasswordError(input.value));
       }
     });
 
@@ -3748,6 +3760,10 @@ const setupLoginFlow = () => {
       const payload = await response.json();
 
       if (!response.ok || !payload.ok) {
+        if (payload.requires_otp) {
+          window.location.href = getBasePath() + "register?verify=1";
+          return;
+        }
         throw new Error(payload.message || "Unable to login.");
       }
 
@@ -4074,7 +4090,7 @@ const setupRegisterFlow = () => {
         field.checked = Array.isArray(draft.modules) && draft.modules.includes(field.value);
         return;
       }
-      if (Object.prototype.hasOwnProperty.call(draft, field.name)) {
+      if (!["password", "confirm_password", "otp"].includes(field.name) && Object.prototype.hasOwnProperty.call(draft, field.name)) {
         field.value = draft[field.name];
         field.dispatchEvent(new Event("change", { bubbles: true }));
       }
@@ -4108,7 +4124,7 @@ const setupRegisterFlow = () => {
       helper.dataset.i18n = section === "business"
         ? "register.businessHint"
         : section === "security"
-          ? "register.securityHint"
+          ? (fields[nextIndex].querySelector('[name="password"]') ? "validation.password" : "register.securityHint")
           : "register.personalHint";
     }
 
@@ -4147,25 +4163,32 @@ const setupRegisterFlow = () => {
       return true;
     }
     const input = fields[index]?.querySelector("[data-search-select-value], input, select");
-    const value = input?.value.trim() || "";
+    const value = input?.autocomplete === "new-password" ? input.value : input?.value.trim() || "";
     let errorKey = "";
 
     if (!input) {
       return true;
     }
 
-    if (input.required && !value) {
+    if (input.name === "password") {
+      const message = registrationPasswordError(value);
+      if (message) {
+        input.focus();
+        showFlowError(message);
+        return false;
+      }
+    } else if (input.required && !value) {
       errorKey = "validation.required";
-    } else if (input.dataset.validate === "phone" && (!/^0\d*$/.test(value) || value.length > 10)) {
+    } else if (input.dataset.validate === "phone" && !/^0\d{1,9}$/.test(value)) {
       errorKey = "validation.phone";
     } else if (input.dataset.validate === "email" && value && !isValidEmail(value)) {
       errorKey = "validation.email";
-    } else if (input.dataset.validate === "password" && !isValidPassword(value)) {
-      errorKey = "validation.password";
     } else if (input.dataset.validate === "confirm-password") {
       const password = form.querySelector('input[name="password"]')?.value || "";
       if (value !== password) {
-        errorKey = "validation.passwordMatch";
+        input.focus();
+        showFlowError(getSavedLanguage() === "sw" ? "Manenosiri lazima yafanane." : "Passwords must match.");
+        return false;
       }
     }
 
@@ -4176,6 +4199,11 @@ const setupRegisterFlow = () => {
     input.focus();
     if (error) {
       error.dataset.i18n = errorKey;
+      error.textContent = TRANSLATION_CACHE[getSavedLanguage()]?.[errorKey] || {
+        "validation.required": "This field is required.",
+        "validation.phone": "Enter 2 to 10 digits starting with 0.",
+        "validation.email": "Enter a valid email address.",
+      }[errorKey];
       error.hidden = false;
       setLanguage(getSavedLanguage());
     }
@@ -4220,7 +4248,7 @@ const setupRegisterFlow = () => {
         return;
       }
 
-      if (input.dataset.validate === "phone" && (!/^0\d*$/.test(value) || value.length > 10)) {
+      if (input.dataset.validate === "phone" && !/^0\d{1,9}$/.test(value)) {
         return;
       }
 
@@ -4244,7 +4272,73 @@ const setupRegisterFlow = () => {
     });
   });
 
+  const resend = form.querySelector("[data-otp-resend]");
+  let resendTimer;
+  const startResendCountdown = (seconds) => {
+    if (!resend || !seconds) return;
+    window.clearInterval(resendTimer);
+    resend.removeAttribute("data-i18n");
+    const until = Date.now() + seconds * 1000;
+    const update = () => {
+      const remaining = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      const label = getSavedLanguage() === "sw" ? "Tuma msimbo tena" : "Resend code";
+      resend.disabled = remaining > 0;
+      resend.textContent = remaining ? label + " (" + remaining + "s)" : label;
+      if (!remaining) {
+        window.clearInterval(resendTimer);
+        resend.dataset.i18n = "register.resendOtp";
+      }
+    };
+    resendTimer = window.setInterval(update, 1000);
+    update();
+  };
+
+  const showOtp = (message) => {
+    clearFlowMessage();
+    form.querySelector(".flow-progress")?.setAttribute("hidden", "");
+    [counter, sectionLabel, helper].forEach(element => element?.setAttribute("hidden", ""));
+    clearCookie(REGISTER_DRAFT_COOKIE);
+    fields.forEach((field) => {
+      field.hidden = true;
+    });
+    actions?.setAttribute("hidden", "");
+    if (status) {
+      status.hidden = false;
+      status.classList.remove("error");
+      status.textContent = message;
+    }
+    if (otpPanel) {
+      otpPanel.hidden = false;
+      otpInput?.focus();
+    }
+  };
+
+  resend?.addEventListener("click", async () => {
+    if (otpVerify.disabled) return;
+    resend.disabled = otpVerify.disabled = true;
+    clearFlowMessage();
+    status.hidden = false;
+    status.textContent = "Requesting a new code...";
+    let retryAfter = 0;
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new URLSearchParams({ action: "resend" }) });
+      const payload = await response.json();
+      status.textContent = payload.message;
+      status.classList.toggle("error", !payload.delivery?.email && !payload.delivery?.sms);
+      retryAfter = payload.retry_after;
+      if (payload.ok) otpInput.value = "";
+    } catch {
+      status.classList.add("error");
+      status.textContent = "Unable to request a code. Check your connection and try again.";
+    } finally {
+      resend.disabled = otpVerify.disabled = false;
+      startResendCountdown(retryAfter);
+      otpInput.focus();
+    }
+  });
+
   const showRegistrationSuccess = () => {
+    window.clearInterval(resendTimer);
     fields.forEach((field) => {
       field.hidden = true;
     });
@@ -4293,8 +4387,10 @@ const setupRegisterFlow = () => {
 
     const activeInput = fields[index]?.querySelector("[data-search-select-value], input, select");
     nextButton.disabled = true;
+    const checkedValue = activeInput.value;
     const availabilityError = await checkRegistrationAvailability(activeInput);
     nextButton.disabled = false;
+    if (activeInput.value !== checkedValue || !fields[index].contains(activeInput)) return;
     if (availabilityError) {
       activeInput?.focus();
       await showFlowError(availabilityError);
@@ -4311,6 +4407,8 @@ const setupRegisterFlow = () => {
     }
 
     nextButton.disabled = true;
+    backButton.disabled = true;
+    clearFlowMessage();
     if (status) {
       status.hidden = false;
       status.classList.remove("error");
@@ -4325,29 +4423,25 @@ const setupRegisterFlow = () => {
       const payload = await response.json();
 
       if (!response.ok || !payload.ok) {
+        const name = { password: "password", password_match: "confirm_password", existing: "phone", phone: "phone", email: "email", location: "region" }[payload.code];
+        const target = fields.findIndex(field => field.querySelector("input[name]")?.name === name);
+        if (target >= 0) {
+          index = target;
+          showStep(index);
+        }
         throw new Error(payload.message || "Unable to create the account.");
       }
 
-      clearCookie(REGISTER_DRAFT_COOKIE);
-      fields.forEach((field) => {
-        field.hidden = true;
-      });
-      actions?.setAttribute("hidden", "");
-      if (status) {
-        status.hidden = false;
-        status.classList.remove("error");
-        status.textContent = payload.message || "Enter the OTP sent to your phone or email.";
-      }
-      if (otpPanel) {
-        otpPanel.hidden = false;
-        otpInput?.focus();
-      }
+      showOtp(payload.message);
+      status.classList.toggle("error", !payload.delivery?.email && !payload.delivery?.sms);
+      startResendCountdown(payload.retry_after);
     } catch (submitError) {
+      backButton.disabled = false;
       nextButton.disabled = false;
       if (status) {
         status.hidden = false;
         status.classList.add("error");
-        status.textContent = submitError.message;
+        status.textContent = submitError instanceof SyntaxError || submitError instanceof TypeError ? "Unable to confirm registration. Check your connection and try again." : submitError.message;
       }
     }
 
@@ -4403,7 +4497,7 @@ const setupRegisterFlow = () => {
       if (status) {
         status.hidden = false;
         status.classList.add("error");
-        status.textContent = verifyError.message;
+        status.textContent = verifyError instanceof SyntaxError || verifyError instanceof TypeError ? "Unable to verify the code. Check your connection and try again." : verifyError.message;
       }
     }
   });
@@ -4411,23 +4505,38 @@ const setupRegisterFlow = () => {
   form.querySelectorAll("input[name], select[name]").forEach((field) => {
     field.addEventListener("input", () => {
       clearFlowMessage();
-      if (field.type !== "text" || field.name !== "otp") {
+      if (field.name === "password" && field.value) {
+        const message = registrationPasswordError(field.value);
+        if (message) showFlowError(message);
+      }
+      if (field.name !== "otp") {
         writeRegisterDraft(form);
       }
     });
     field.addEventListener("change", () => {
-      clearFlowMessage();
-      if (field.type !== "text" || field.name !== "otp") {
+      if (field.name !== "password") clearFlowMessage();
+      if (field.name !== "otp") {
         writeRegisterDraft(form);
       }
     });
-    field.addEventListener("focus", clearFlowMessage);
+
   });
 
   form.querySelectorAll("[data-search-select-trigger]").forEach((trigger) => {
     trigger.addEventListener("focus", clearFlowMessage);
   });
 
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || !event.target.matches("input[name]")) return;
+    event.preventDefault();
+    if (event.target === otpInput) otpVerify?.click();
+    else if (fields[index].contains(event.target)) nextButton?.click();
+  });
+
+  if (new URLSearchParams(window.location.search).get("verify") === "1") {
+    showOtp("Enter your verification code or request a new one.");
+    return;
+  }
   restoreDraft();
   syncOther();
   showStep(index);

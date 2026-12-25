@@ -57,6 +57,21 @@ try {
         respond(403, ['ok' => false, 'message' => 'Your access has been turned off. Ask the business owner to reactivate it.']);
     }
 
+    // Older installations may not have run the OTP migration yet.
+    try {
+        $pending = $pdo->prepare('SELECT verified_at FROM tbl_user_otps WHERE user_id = ? ORDER BY id DESC LIMIT 1');
+        $pending->execute([$user['id']]);
+        $registration = $pending->fetch();
+        if ($registration && $registration['verified_at'] === null) {
+            $_SESSION['zipoo_pending_user_id'] = (int) $user['id'];
+            respond(403, ['ok' => false, 'requires_otp' => true, 'message' => 'Verify your account to continue.']);
+        }
+    } catch (PDOException $error) {
+        if ($error->getCode() !== '42S02') {
+            throw $error;
+        }
+    }
+
     $businessesStmt = $pdo->prepare(
         'SELECT id, business_name, business_type
          FROM tbl_businesses

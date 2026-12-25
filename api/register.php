@@ -5,11 +5,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/billing_lib.php';
 
-session_start();
-require_once dirname(__DIR__) . '/vendor/autoload.php';
-
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception as MailException;
+require_once __DIR__ . '/registration_otp_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -42,104 +38,26 @@ function ensure_otp_table(PDO $pdo): void
     );
 }
 
-function load_group_settings(PDO $pdo, string $group): array
-{
-    try {
-        $stmt = $pdo->prepare('SELECT setting_key, setting_value FROM tbl_saas_settings WHERE setting_group = :setting_group');
-        $stmt->execute([':setting_group' => $group]);
-    } catch (Throwable) {
-        return [];
-    }
-
-    $settings = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $settings[$row['setting_key']] = $row['setting_value'];
-    }
-    return $settings;
-}
-
-function send_otp_email(PDO $pdo, string $email, string $name, string $otp): bool
-{
-    if ($email === '') {
-        return false;
-    }
-
-    $settings = load_group_settings($pdo, 'smtp');
-    if (empty($settings['smtp_host']) || empty($settings['smtp_port']) || empty($settings['from_email'])) {
-        return @mail(
-            $email,
-            'Your Zipoo verification code',
-            "Hi {$name},\n\nYour Zipoo verification code is {$otp}. It expires in 10 minutes.\n\nZipoo",
-            'From: no-reply@localhost'
-        );
-    }
-
-    $mail = new PHPMailer(true);
-    try {
-        $mail->isSMTP();
-        $mail->Host = $settings['smtp_host'];
-        $mail->Port = (int) $settings['smtp_port'];
-        $mail->CharSet = 'UTF-8';
-        $mail->Timeout = 20;
-        $encryption = $settings['smtp_encryption'] ?? 'tls';
-        if ($encryption === 'ssl') {
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-        } elseif ($encryption === 'tls') {
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        } else {
-            $mail->SMTPSecure = false;
-            $mail->SMTPAutoTLS = false;
-        }
-        if (!empty($settings['smtp_username'])) {
-            $mail->SMTPAuth = true;
-            $mail->Username = $settings['smtp_username'];
-            $mail->Password = $settings['smtp_password'] ?? '';
-        }
-        $mail->setFrom($settings['from_email'], 'Zipoo');
-        $mail->addAddress($email, $name);
-        $mail->Subject = 'Your Zipoo verification code';
-        $mail->Body = "Hi {$name},\n\nYour Zipoo verification code is {$otp}. It expires in 10 minutes.\n\nZipoo";
-        $mail->send();
-        return true;
-    } catch (MailException) {
-        return false;
-    }
-}
-
-function send_otp_sms(PDO $pdo, string $phone, string $otp): bool
-{
-    $settings = load_group_settings($pdo, 'sms');
-    if (empty($settings['api_url']) || empty($settings['api_key'])) {
-        return false;
-    }
-
-    $baseUrl = rtrim($settings['api_url'], '/');
-    $content = json_encode([
-        'to' => $phone,
-        'sender_id' => $settings['sender_id'] ?? 'MEGASMS',
-        'message' => "Your Zipoo verification code is {$otp}. It expires in 10 minutes.",
-    ]);
-    $context = stream_context_create([
-        'http' => [
-            'method' => 'POST',
-            'header' => implode("\r\n", [
-                'Authorization: Bearer ' . $settings['api_key'],
-                'Content-Type: application/json',
-                'Accept: application/json',
-            ]),
-            'content' => $content,
-            'timeout' => 20,
-            'ignore_errors' => true,
-        ],
-    ]);
-
-    $result = @file_get_contents($baseUrl . '/messages', false, $context);
-    $statusLine = $http_response_header[0] ?? '';
-    return $result !== false && preg_match('/HTTP\/\S+\s+2\d\d/', $statusLine) === 1;
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond(405, ['ok' => false, 'message' => 'Method not allowed.']);
+}
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    respond(503, ['ok' => false, 'message' => 'Unable to start a registration session. Please try again later.']);
+}
+
+if (input('action') === 'resend') {
+    $userId = (int) ($_SESSION['zipoo_pending_user_id'] ?? 0);
+    if (!$userId) {
+        respond(401, ['ok' => false, 'message' => 'Sign in again to continue verification.']);
+    }
+    try {
+        [$status, $result] = resend_registration_code(db(), $userId);
+        unset($result['request_id']);
+        respond($status, $result);
+    } catch (Throwable) {
+        respond(500, ['ok' => false, 'message' => 'Unable to resend the code. Please try again.']);
+    }
 }
 
 $fullName = input('full_name');
@@ -157,7 +75,7 @@ $district = input('district');
 $password = (string) ($_POST['password'] ?? '');
 $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
 
-if ($fullName === '' || $phone === '' || $businessName === '' || $businessType === '' || $region === '' || $district === '' || $password === '') {
+if ($fullName === '' || $phone === '' || $businessName === '' || $businessType === '' || $region === '' || $district === '') {
     respond(422, ['ok' => false, 'code' => 'required', 'message' => 'Please complete all required fields.']);
 }
 
@@ -169,16 +87,29 @@ if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     respond(422, ['ok' => false, 'code' => 'email', 'message' => 'Enter a valid email address.']);
 }
 
-if ($password !== $confirmPassword) {
-    respond(422, ['ok' => false, 'code' => 'password_match', 'message' => 'Passwords must match.']);
+$missing = [];
+if (mb_strlen($password, 'UTF-8') < 8) {
+    $missing[] = 'at least 8 characters';
 }
-
-if (!preg_match('/^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', $password)) {
+if (!preg_match('/[A-Z]/', $password)) {
+    $missing[] = 'an uppercase letter (A-Z)';
+}
+if (!preg_match('/[0-9]/', $password)) {
+    $missing[] = 'a number';
+}
+if (!preg_match('/[\p{P}\p{S}]/u', $password)) {
+    $missing[] = 'a symbol (such as ! or @)';
+}
+if ($missing || strlen($password) > 72 || preg_match('/[\x00\r\n]/', $password)) {
     respond(422, [
         'ok' => false,
         'code' => 'password',
-        'message' => 'Password must be at least 8 characters and include a capital letter, a number, and a symbol.',
+        'message' => $missing ? 'Your password needs: ' . implode(', ', $missing) . '.'
+            : 'Use up to 72 bytes without line breaks or null characters.',
     ]);
+}
+if ($password !== $confirmPassword) {
+    respond(422, ['ok' => false, 'code' => 'password_match', 'message' => 'Passwords must match.']);
 }
 
 try {
@@ -209,7 +140,7 @@ try {
         respond(409, [
             'ok' => false,
             'code' => 'existing',
-            'message' => 'This account already exists. We sent an email if one is saved on the account.',
+            'message' => 'This phone or email is already registered. Sign in to continue.',
         ]);
     }
 
@@ -253,7 +184,6 @@ try {
         ->execute([':owner_user_id' => $userId, ':id' => $businessId]);
     ensure_business_rbac($pdo, $businessId);
     ensure_business_account($pdo, $businessId);
-
     $pdo->prepare('INSERT INTO tbl_business_modules (business_id, enabled, updated_by) VALUES (?, ?, ?)')
         ->execute([$businessId, json_encode($enabled), $userId]);
     if ($suggestion !== null) {
@@ -274,31 +204,16 @@ try {
 
     $_SESSION['zipoo_pending_user_id'] = $userId;
 
-    $emailSent = false;
-    $smsSent = false;
-    try {
-        $emailSent = send_otp_email($pdo, $email, $fullName, $otp);
-        $smsSent = send_otp_sms($pdo, $phone, $otp);
-    } catch (Throwable) {
-        $emailSent = false;
-        $smsSent = false;
-    }
-
-    respond(201, [
-        'ok' => true,
-        'requires_otp' => true,
-        'message' => ($emailSent || $smsSent)
-            ? 'Account created successfully. Enter the OTP sent to your phone or email.'
-            : 'Account created successfully, but OTP delivery is not configured. Ask the admin to set SMS or SMTP.',
-        'delivery' => [
-            'email' => $emailSent,
-            'sms' => $smsSent,
-        ],
-    ]);
+    $result = dispatch_registration_code($pdo, $email, $fullName, $phone, $otp);
+    unset($result['request_id']);
+    // The account exists even when neither provider accepted the initial send.
+    $result['ok'] = true;
+    respond(201, $result);
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    error_log('Registration failed: ' . $error->getCode());
     respond(500, [
         'ok' => false,
         'code' => 'server',

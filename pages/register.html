@@ -146,7 +146,7 @@
         <label class="flow-field" data-flow-field data-flow-section="security" hidden>
           <span data-i18n="auth.password">Password</span>
           <div class="password-field" data-password-field>
-            <input type="password" name="password" placeholder="••••••••" autocomplete="new-password" required minlength="8" data-validate="password">
+            <input type="password" name="password" placeholder="••••••••" autocomplete="new-password" aria-describedby="registration-error" required minlength="8" data-validate="password">
             <span class="password-valid" hidden data-password-valid aria-hidden="true">
               <svg viewBox="0 0 64 64">
                 <path d="M20 33.5l8 8L45 23"></path>
@@ -167,7 +167,7 @@
         <label class="flow-field" data-flow-field data-flow-section="security" hidden>
           <span data-i18n="register.confirmPassword">Confirm Password</span>
           <div class="password-field" data-password-field>
-            <input type="password" name="confirm_password" placeholder="••••••••" autocomplete="new-password" required data-validate="confirm-password">
+            <input type="password" name="confirm_password" placeholder="••••••••" autocomplete="new-password" aria-describedby="registration-error" required data-validate="confirm-password">
             <button class="password-toggle" type="button" aria-label="Show password" data-password-toggle>
               <svg class="icon-eye" viewBox="0 0 512 512" aria-hidden="true">
                 <path d="M48 256s76-128 208-128 208 128 208 128-76 128-208 128S48 256 48 256Z" />
@@ -180,8 +180,8 @@
             </button>
           </div>
         </label>
-        <p class="inline-error" hidden data-flow-error data-i18n="validation.required">This field is required.</p>
-        <p class="inline-status" hidden data-flow-status></p>
+        <p class="inline-error" id="registration-error" role="alert" hidden data-flow-error data-i18n="validation.required">This field is required.</p>
+        <p class="inline-status" role="status" hidden data-flow-status></p>
 
         <div class="otp-panel" hidden data-otp-panel>
           <label>
@@ -189,6 +189,7 @@
             <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" data-otp-input>
           </label>
           <button class="btn btn-primary full" type="button" data-otp-verify data-i18n="register.verifyOtp">Verify OTP</button>
+          <button class="btn btn-secondary full" type="button" data-otp-resend data-i18n="register.resendOtp">Resend code</button>
         </div>
 
         <div class="register-success" hidden data-register-success>
@@ -250,6 +251,6 @@
       </a>
     </div>
   </div>
-  <script src="/assets/js/app.js?v=184" defer></script>
+  <script src="/assets/js/app.js?v=187" defer></script>
 </body>
 </html>
