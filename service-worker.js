@@ -8,7 +8,7 @@
  *  - /api/ requests are NOT handled here: assets/js/offline.js caches API data
  *    in IndexedDB and queues offline writes.
  */
-const CACHE_NAME = "zipoo-offline-v16";
+const CACHE_NAME = "zipoo-offline-v18";
 
 const PAGES = [
   "./index.html",
@@ -47,6 +47,8 @@ const ASSETS = [
   "./assets/css/laundry.css",
   "./assets/js/app.js",
   "./assets/js/account-deactivate.js",
+  "./assets/js/theme.js",
+  "./assets/css/dark.css",
   "./assets/js/offline.js",
   "./assets/js/saas.js",
   "./sf-pro-display/SFPRODISPLAYREGULAR.OTF",

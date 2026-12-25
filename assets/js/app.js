@@ -10,6 +10,7 @@ const SUPPORTED_LANGUAGES = ["en", "sw"];
 const TRANSLATION_CACHE = {};
 const REGISTER_DRAFT_COOKIE = "zipoo_register_draft";
 const AUTO_SW_TRANSLATIONS = {
+  "Dark mode": "Mandhari meusi",
   "Account": "Akaunti",
   "Preferences": "Mapendeleo",
   "Team": "Timu",

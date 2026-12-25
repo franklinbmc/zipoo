@@ -73,3 +73,27 @@
 .fullscreen-modal .fullscreen-body .form-field { width: 100% !important; max-width: 100% !important; }
 .fullscreen-modal .lang-option-row > div { flex: 1; text-align: left; }
 .fullscreen-modal .flow-progress { grid-template-columns: repeat(4, 1fr); }
+
+/* Editing a business takes over the screen. Its header is the title bar; tapping it goes back. */
+.fullscreen-modal .business-accordion-item.is-open { position: fixed; inset: 0; z-index: 5; overflow-y: auto; border: 0; background: #f5f7fa; }
+.fullscreen-modal .business-accordion-item.is-open > .business-accordion-header { position: sticky; top: 0; z-index: 2; padding: calc(env(safe-area-inset-top) + 18px) 20px 10px; border: 0; background: #f5f7fa; }
+.fullscreen-modal .business-accordion-item.is-open .business-accordion-name { color: #152033; font-size: 24px; font-weight: 800; letter-spacing: -.6px; }
+.fullscreen-modal .business-accordion-item.is-open .business-accordion-chevron { display: none; }
+.fullscreen-modal .business-accordion-item.is-open > .business-accordion-header::after { content: "\2715"; display: grid; place-items: center; flex: none; width: 42px; height: 42px; border: 1px solid #dce2ea; border-radius: 13px; background: #fff; color: #344258; font-size: 18px; }
+.fullscreen-modal .business-accordion-item.is-open > .business-accordion-panel { max-width: 480px; margin: 0 auto; padding: 8px 16px calc(env(safe-area-inset-bottom) + 24px); background: transparent; animation: none; }
+.fullscreen-modal .business-accordion-item.is-open .business-accordion-field { display: block; padding: 11px 16px 8px; border-radius: 18px; background: #fff; color: #85878c; font-size: 12px; font-weight: 600; }
+.fullscreen-modal .business-accordion-item.is-open .business-field-input,
+.fullscreen-modal .business-accordion-item.is-open .business-accordion-field .search-select-trigger { width: 100%; padding-inline: 0; border: 0; background: transparent; box-shadow: none; color: #111418; font-size: 16px; }
+
+/* Business modules (manage or request) is a full screen instead of a popup. */
+body > dialog[open] { position: fixed; inset: 0; box-sizing: border-box; width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important; margin: 0 !important; padding: calc(env(safe-area-inset-top) + 18px) max(16px, calc((100% - 448px) / 2)) calc(env(safe-area-inset-bottom) + 24px) !important; overflow-y: auto; border: 0; border-radius: 0 !important; background: #f5f7fa; box-shadow: none !important; }
+body > dialog[open] > button:first-child { width: 42px !important; height: 42px; padding: 0 !important; border-radius: 13px !important; background: #fff !important; font-size: 0 !important; }
+body > dialog[open] > button:first-child::after { content: "\2715"; font-size: 18px; }
+body > dialog[open] > small { display: block; color: #54709e; font-weight: 700; }
+body > dialog[open] > h3 { margin: 2px 0 20px; color: #152033; font-size: 24px; letter-spacing: -.6px; }
+body > dialog[open] > form { padding: 0 16px; border-radius: 18px; background: #fff; }
+body > dialog[open] > form + strong { display: block; margin: 14px 4px 0; }
+body > dialog[open] input[type="text"] { box-sizing: border-box; width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 16px; }
+body > dialog[open] .btn-primary { width: 100% !important; min-height: 54px; margin-top: 8px; border: 0 !important; border-radius: 13px !important; background: #155eef !important; color: #fff !important; font-size: 15px !important; }
+body > dialog[open] input[type="checkbox"] { flex: none !important; width: 20px !important; height: 20px !important; min-height: 0 !important; margin: 0; accent-color: #155eef; }
+body > dialog[open] > form label > span { flex: 1; }

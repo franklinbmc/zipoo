@@ -46,11 +46,17 @@
     .set-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #f4f4f5; color: #111; }
     .set-icon svg { width: 20px; height: 20px; fill: currentColor; }
     .set-value { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #85858a; }
+    .set-row .set-switch { appearance: none; -webkit-appearance: none; grid-column: 3 / 5; justify-self: end; position: relative; width: 46px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #d4d4d8; cursor: pointer; transition: background .2s; }
+    .set-row .set-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s; }
+    .set-row .set-switch:checked { background: #155eef; }
+    .set-row .set-switch:checked::after { transform: translateX(18px); }
     .set-chevron { width: 18px; height: 18px; fill: none; stroke: #a8a8ad; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     details[open] > .set-row .set-chevron { transform: rotate(90deg); }
   </style>
   <script src="/assets/js/offline.js?v=3"></script>
-  <link rel="stylesheet" href="/assets/css/forms-mobile.css?v=1">
+  <link rel="stylesheet" href="/assets/css/forms-mobile.css?v=2">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=1">
+  <script src="/assets/js/theme.js?v=1"></script>
 </head>
 <body>
   <div class="app-shell settings-page-shell">
@@ -120,6 +126,7 @@
           </button>
         </div>
         </details>
+        <label class="set-row"><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13.5A9 9 0 0 1 10.5 3a9 9 0 1 0 10.5 10.5z"/></svg></span><span class="set-label">Dark mode</span><input class="set-switch" type="checkbox" role="switch" data-theme-switch></label>
         <button class="set-row" type="button" data-open-language-modal><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></g></svg></span><span class="set-label">Language</span><strong class="set-value" data-settings-language-label>English</strong><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <details>
           <summary class="set-row"><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></span><span class="set-label" data-i18n="register.modules">Business modules</span><span></span><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
@@ -576,7 +583,7 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=186" defer></script>
+  <script src="/assets/js/app.js?v=188" defer></script>
   <script src="/assets/js/account-deactivate.js?v=1" defer></script>
 </body>
 </html>
