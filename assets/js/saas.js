@@ -708,6 +708,94 @@ const requestAction = (title, description, buttonText, run) => {
   return editor;
 };
 
+const bulkRequestMover = (list, groups, save, sw) => {
+  const selected = new Map();
+  const form = document.createElement("form");
+  form.className = "request-bulk";
+  form.hidden = true;
+  const count = document.createElement("strong");
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.textContent = sw ? "Futa uteuzi" : "Clear selection";
+  const destination = document.createElement("select");
+  destination.required = true;
+  destination.setAttribute("aria-label", sw ? "Hamisha hadi" : "Move selected to");
+  destination.add(new Option(sw ? "Hamisha hadi…" : "Move selected to…", ""));
+  destination.add(new Option(sw ? "Unda kundi jipya" : "Create a new group", "new"));
+  groups.forEach((group, index) => destination.add(new Option(group.label, String(index))));
+  const name = document.createElement("input");
+  name.placeholder = sw ? "Jina la kundi jipya" : "New group name";
+  name.setAttribute("aria-label", name.placeholder);
+  name.maxLength = 160;
+  const submit = document.createElement("button");
+  submit.className = "btn btn-primary";
+  const error = document.createElement("span");
+  error.setAttribute("role", "alert");
+  count.setAttribute("role", "status");
+  form.append(count, clear, destination, name, submit, error);
+  list.append(form);
+
+  const update = () => {
+    form.hidden = !selected.size;
+    if (!selected.size) form.reset();
+    const creating = destination.value === "new";
+    const target = groups[destination.value];
+    name.hidden = name.disabled = !creating;
+    name.required = creating;
+    error.textContent = "";
+    submit.textContent = creating ? (sw ? "Unda na uhamishe" : "Create and move") : (sw ? "Hamisha" : "Move selected");
+    submit.disabled = !creating && (!target || [...selected.values()].every(entry => entry.group === target));
+    const ids = new Set([...selected.values()].map(entry => String(entry.request.business_id)));
+    const total = new Set([...(target?.businesses.keys() || []), ...ids]).size;
+    count.textContent = sw ? `Maombi ${selected.size} · Biashara ${ids.size}` : `${selected.size} selected · ${ids.size} ${ids.size === 1 ? "business" : "businesses"}`;
+    if (target) count.textContent += sw ? ` · Jumla baada ya kuhamisha ${total}` : ` · ${total} in destination after move`;
+  };
+  destination.onchange = update;
+  name.oninput = update;
+  clear.onclick = () => {
+    selected.forEach(({box}) => { box.checked = false; });
+    selected.clear();
+    update();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const creating = destination.value === "new";
+    const target = groups[destination.value];
+    const label = name.value.trim();
+    if (creating && (!label || groups.some(group => group.label.trim().toLowerCase() === label.toLowerCase()))) {
+      error.textContent = sw ? "Andika jina jipya la kipekee." : "Enter a unique group name or select the existing group.";
+      return;
+    }
+    const selection = [...selected.values()].filter(entry => entry.group !== target)
+      .map(({request: {business_id, suggestion}}) => ({business_id, suggestion}));
+    if (!selection.length || (!creating && !target)) return;
+    list.inert = true;
+    try {
+      await save("move_requests", [creating ? "new" : target.key], {
+        create: creating ? "1" : "0", label, selection: JSON.stringify(selection)
+      });
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      list.inert = false;
+    }
+  };
+  return (request, group, line) => {
+    const label = document.createElement("label");
+    label.className = "checkbox-label request-selection";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.setAttribute("aria-label", `${request.business_name} #${request.business_id} · ${request.suggestion}`);
+    box.onchange = () => {
+      if (box.checked) selected.set(box, {box, group, request});
+      else selected.delete(box);
+      update();
+    };
+    label.append(box, line);
+    return label;
+  };
+};
+
 const renderModuleRequests = (items, rules, moves, save, opened) => {
   const list = document.querySelector("[data-module-requests]");
   if (!list) return;
@@ -716,6 +804,7 @@ const renderModuleRequests = (items, rules, moves, save, opened) => {
   const sw = getSavedLanguage() === "sw";
   list.replaceChildren();
   const groups = groupModuleRequests(items, rules, moves);
+  const selectable = bulkRequestMover(list, groups, save, sw);
   const moved = new Set(moves.map(requestIdentity));
   const addMove = (line, request, group) => {
     const manual = moved.has(requestIdentity(request));
@@ -755,7 +844,7 @@ const renderModuleRequests = (items, rules, moves, save, opened) => {
     details.addEventListener("toggle", () => {
       if (details.open && !details.dataset.ready) {
         details.dataset.ready = "1";
-        if (group.rule) {
+        if (group.rule && !group.rule.custom) {
           const history = !!group.rule.previous;
           const title = history || group.rule.keys.length > 1
             ? (sw ? "Tenganisha kundi" : "Unmerge group") : (sw ? "Rudisha jina" : "Reset name");
@@ -777,13 +866,14 @@ const renderModuleRequests = (items, rules, moves, save, opened) => {
         const line = document.createElement("small");
         line.textContent = `${request.suggestion} · ${request.created_at}`;
         if (moved.has(requestIdentity(request))) line.textContent += sw ? " · Limehamishwa" : " · Moved";
-        entry.append(line);
-        addMove(line, request, group);
+        const row = selectable(request, group, line);
+        entry.append(row);
+        addMove(row, request, group);
       }
       details.append(entry);
     }
     list.append(details);
-    if (details.open) summary.focus();
+    if (details.open) requestAnimationFrame(() => summary.focus());
   }
 };
 
@@ -836,7 +926,7 @@ const setupPlansPage = async () => {
       const data = await result.json();
       if (!result.ok || !data.ok) throw new Error(data.message || "Unable to update the group.");
       revision = data.revision;
-      const opened = data.request_rules.find(rule => rule.keys.includes(keys[0]))?.keys[0] ?? keys[0];
+      const opened = data.destination ?? data.request_rules.find(rule => rule.keys.includes(keys[0]))?.keys[0] ?? keys[0];
       renderModuleRequests(payload.requests, data.request_rules, data.moves, saveGroup, opened);
     };
     renderModuleRequests(payload.requests || [], payload.request_rules || [], payload.moves || [], saveGroup);

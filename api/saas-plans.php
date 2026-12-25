@@ -64,7 +64,7 @@ try {
     $action = trim((string) ($_POST['action'] ?? 'save'));
     $planId = (int) ($_POST['plan_id'] ?? 0);
 
-    if (in_array($action, ['group_requests', 'unmerge_requests', 'move_request'], true)) {
+    if (in_array($action, ['group_requests', 'unmerge_requests', 'move_request', 'move_requests'], true)) {
         if (!hash_equals($token, (string) ($_POST['token'] ?? ''))) {
             respond(403, ['ok' => false, 'message' => 'Refresh Plans before editing groups.']);
         }
@@ -82,7 +82,37 @@ try {
         [$revision, $rules, $moves] = request_group_rules($pdo);
         $conflict = ['ok' => false, 'message' => 'Groups changed. Refresh Plans and review the updated list.'];
         if ((string) $revision !== ($_POST['revision'] ?? null)) respond(409, $conflict);
-        if ($action === 'move_request') {
+        if ($action === 'move_requests') {
+            $selection = json_decode((string) ($_POST['selection'] ?? ''), true);
+            if (!is_array($selection) || !$selection || count($keys) !== 1) {
+                throw new DomainException('Select requests and a destination.');
+            }
+            // Validate the complete selection before writing any changes.
+            $available = [];
+            foreach ($pdo->query('SELECT business_id, suggestion FROM tbl_module_requests') as $row) {
+                $available[$row['business_id']][$row['suggestion']] = true;
+            }
+            $selected = [];
+            foreach ($selection as $item) {
+                $id = (int) ($item['business_id'] ?? 0);
+                $text = $item['suggestion'] ?? null;
+                if (!is_string($text) || !isset($available[$id][$text])) respond(409, $conflict);
+                $selected[$id][$text] = ['business_id' => $id, 'suggestion' => $text];
+            }
+            $remaining = $rules;
+            $destination = $keys[0];
+            if (!empty($_POST['create'])) {
+                $label = module_suggestion($label);
+                // A split must not pull in unselected requests matching the new name.
+                $destination = '@split:' . bin2hex(random_bytes(12));
+                $remaining[] = ['label' => $label, 'keys' => [$destination], 'custom' => true];
+            }
+            $moves = array_values(array_filter($moves, static fn($move) =>
+                !isset($selected[$move['business_id']][$move['suggestion']])));
+            foreach ($selected as $business) {
+                foreach ($business as $item) $moves[] = $item + ['target' => $destination];
+            }
+        } elseif ($action === 'move_request') {
             $id = (int) ($_POST['business_id'] ?? 0);
             $text = module_suggestion($_POST['suggestion'] ?? null);
             $check = $pdo->prepare('SELECT suggestion FROM tbl_module_requests WHERE business_id = ? AND suggestion = ?');
@@ -104,7 +134,7 @@ try {
                 }
             }
             if ($action === 'unmerge_requests') {
-                if (count($keys) !== 1 || count($matched) !== 1 || $matched[0]['keys'][0] !== $keys[0]) {
+                if (count($keys) !== 1 || count($matched) !== 1 || !empty($matched[0]['custom']) || $matched[0]['keys'][0] !== $keys[0]) {
                     throw new DomainException('Select one merged group.');
                 }
                 // Older merges have no history. Removing their rule restores automatic grouping.
@@ -113,6 +143,9 @@ try {
                 $group = ['label' => $label];
                 if (count($keys) === 3) {
                     $group['previous'] = $matched;
+                } elseif (!empty($matched[0]['custom'])) {
+                    $group['custom'] = true;
+                    $keys = [$keys[0]];
                 } elseif (isset($matched[0]['previous'])) {
                     $group['previous'] = $matched[0]['previous'];
                 }
@@ -133,7 +166,8 @@ try {
             $save->execute([$json, $admin, $revision]);
         }
         if (!$save->rowCount()) respond(409, $conflict);
-        respond(200, ['ok' => true, 'request_rules' => $remaining, 'moves' => $moves, 'revision' => $revision + 1]);
+        respond(200, ['ok' => true, 'request_rules' => $remaining, 'moves' => $moves,
+            'destination' => $destination ?? null, 'revision' => $revision + 1]);
     }
 
     if ($action === 'save_module_prices') {
