@@ -591,20 +591,27 @@ const requestKey = suggestion => {
     return moduleAliases.get(words)?.toLowerCase() || words || suggestion;
 };
 
-const groupModuleRequests = (requests, rules) => {
+const requestIdentity = item => JSON.stringify([String(item.business_id), item.suggestion]);
+
+const groupModuleRequests = (requests, rules, moves) => {
   const aliases = new Map(rules.flatMap(rule => rule.keys.map(key => [key, rule])));
+  const targets = new Map(moves.map(move => [requestIdentity(move), move.target]));
   const groups = new Map();
+  const names = new Map();
   for (const item of requests) {
     const original = requestKey(item.suggestion);
-    const rule = aliases.get(original);
-    const key = rule?.keys[0] ?? original;
-    const alias = rule?.label || moduleAliases.get(original);
-    if (!groups.has(key)) groups.set(key, { key, label: alias || item.suggestion, businesses: new Map() });
+    if (!names.has(original) || names.get(original).length > item.suggestion.length) names.set(original, item.suggestion);
+    const target = targets.get(requestIdentity(item)) ?? original;
+    const rule = aliases.get(target);
+    const key = rule?.keys[0] ?? target;
+    if (!groups.has(key)) groups.set(key, { key, rule, businesses: new Map() });
     const group = groups.get(key);
-    if (!alias && item.suggestion.length < group.label.length) group.label = item.suggestion;
     const id = String(item.business_id);
     if (!group.businesses.has(id)) group.businesses.set(id, []);
     group.businesses.get(id).push(item);
+  }
+  for (const group of groups.values()) {
+    group.label = group.rule?.label || moduleAliases.get(group.key) || names.get(group.key) || group.key;
   }
   return [...groups.values()].sort((a, b) =>
     b.businesses.size - a.businesses.size || a.label.localeCompare(b.label));
@@ -665,7 +672,7 @@ const requestGroupEditor = (group, groups, rules, save, sw) => {
     }
     submit.disabled = true;
     try {
-      await save(label, [...keys, newKey]);
+      await save("group_requests", [...keys, newKey], {label});
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -676,14 +683,64 @@ const requestGroupEditor = (group, groups, rules, save, sw) => {
   return editor;
 };
 
-const renderModuleRequests = (items, rules, save, opened) => {
+const requestAction = (title, description, buttonText, run) => {
+  const editor = document.createElement("details");
+  editor.className = "request-editor";
+  const heading = document.createElement("summary");
+  heading.textContent = title;
+  const form = document.createElement("form");
+  const note = document.createElement("small");
+  note.textContent = description;
+  const button = document.createElement("button");
+  button.className = "btn btn-primary";
+  button.textContent = buttonText;
+  const error = document.createElement("span");
+  error.setAttribute("role", "alert");
+  form.append(note, button, error);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    button.disabled = true;
+    try { await run(); }
+    catch (err) { error.textContent = err.message; }
+    finally { button.disabled = false; }
+  };
+  editor.append(heading, form);
+  return editor;
+};
+
+const renderModuleRequests = (items, rules, moves, save, opened) => {
   const list = document.querySelector("[data-module-requests]");
   if (!list) return;
   document.querySelector("[data-request-hint]").hidden = !items.length;
   document.querySelector("[data-no-requests]").hidden = !!items.length;
   const sw = getSavedLanguage() === "sw";
   list.replaceChildren();
-  const groups = groupModuleRequests(items, rules);
+  const groups = groupModuleRequests(items, rules, moves);
+  const moved = new Set(moves.map(requestIdentity));
+  const addMove = (line, request, group) => {
+    const manual = moved.has(requestIdentity(request));
+    if (!manual && groups.length === 1) return;
+    const select = document.createElement("select");
+    select.required = true;
+    const title = sw ? "Hamisha ombi" : "Move request";
+    select.setAttribute("aria-label", sw ? "Kundi lengwa" : "Destination group");
+    const editor = requestAction(title, request.suggestion, sw ? "Hamisha" : "Apply move", () => {
+      const restore = select.value === "auto";
+      const key = restore ? requestKey(request.suggestion) : groups[Number(select.value)].key;
+      return save("move_request", [key], {business_id: request.business_id,
+        suggestion: request.suggestion, restore: restore ? "1" : "0"});
+    });
+    editor.addEventListener("toggle", () => {
+      if (!editor.open || select.length) return;
+      select.add(new Option(sw ? "Chagua kundi" : "Choose a group", ""));
+      if (manual) select.add(new Option(sw ? "Rudisha kwenye kundi la awali" : "Restore automatic grouping", "auto"));
+      groups.forEach((other, i) => {
+        if (other !== group) select.add(new Option(other.label, String(i)));
+      });
+    });
+    editor.querySelector("button").before(select);
+    line.after(editor);
+  };
   for (const group of groups) {
     const { label, businesses } = group;
     const details = document.createElement("details");
@@ -696,7 +753,18 @@ const renderModuleRequests = (items, rules, save, opened) => {
     details.append(summary);
     details.open = opened === group.key;
     details.addEventListener("toggle", () => {
-      if (details.open && !details.querySelector(".request-editor")) {
+      if (details.open && !details.dataset.ready) {
+        details.dataset.ready = "1";
+        if (group.rule) {
+          const history = !!group.rule.previous;
+          const title = history || group.rule.keys.length > 1
+            ? (sw ? "Tenganisha kundi" : "Unmerge group") : (sw ? "Rudisha jina" : "Reset name");
+          const note = history
+            ? (sw ? "Tenganisha muungano wa mwisho. Maombi yaliyohamishwa yatabaki." : "Undo the last merge and restore the previous groups. Individual moves are kept.")
+            : (sw ? "Ondoa jina maalum na rudisha makundi ya kiotomatiki." : "Remove this custom name and restore all automatic groups. Individual moves are kept.");
+          summary.after(requestAction(title, note, sw ? "Thibitisha" : "Confirm reset",
+            () => save("unmerge_requests", [group.key])));
+        }
         summary.after(requestGroupEditor(group, groups, rules, save, sw));
       }
     });
@@ -708,7 +776,9 @@ const renderModuleRequests = (items, rules, save, opened) => {
       for (const request of requests) {
         const line = document.createElement("small");
         line.textContent = `${request.suggestion} · ${request.created_at}`;
+        if (moved.has(requestIdentity(request))) line.textContent += sw ? " · Limehamishwa" : " · Moved";
         entry.append(line);
+        addMove(line, request, group);
       }
       details.append(entry);
     }
@@ -760,15 +830,16 @@ const setupPlansPage = async () => {
     renderPlans(payload.plans || []);
     token = payload.token;
     let revision = payload.revision;
-    const saveGroup = async (label, keys) => {
-      const body = new URLSearchParams({ action: "group_requests", token, label, keys: JSON.stringify(keys), revision });
+    const saveGroup = async (action, keys, fields = {}) => {
+      const body = new URLSearchParams({ action, ...fields, token, keys: JSON.stringify(keys), revision });
       const result = await fetch(endpoint, {method: "POST", body});
       const data = await result.json();
       if (!result.ok || !data.ok) throw new Error(data.message || "Unable to update the group.");
       revision = data.revision;
-      renderModuleRequests(payload.requests, data.request_rules, saveGroup, keys[0]);
+      const opened = data.request_rules.find(rule => rule.keys.includes(keys[0]))?.keys[0] ?? keys[0];
+      renderModuleRequests(payload.requests, data.request_rules, data.moves, saveGroup, opened);
     };
-    renderModuleRequests(payload.requests || [], payload.request_rules || [], saveGroup);
+    renderModuleRequests(payload.requests || [], payload.request_rules || [], payload.moves || [], saveGroup);
     for (const [key, mod] of Object.entries(payload.modules)) {
       const label = document.createElement("label");
       const name = document.createElement("span");

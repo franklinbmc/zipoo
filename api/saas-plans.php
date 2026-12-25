@@ -26,7 +26,9 @@ function request_group_rules(PDO $pdo): array
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $row = $pdo->query('SELECT revision, rules FROM tbl_module_request_rules WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
-    return $row ? [(int) $row['revision'], json_decode($row['rules'], true, 512, JSON_THROW_ON_ERROR)] : [0, []];
+    $data = $row ? json_decode($row['rules'], true, 512, JSON_THROW_ON_ERROR) : [];
+    // The first version stored just the list of merged groups.
+    return [(int) ($row['revision'] ?? 0), $data['groups'] ?? $data, $data['moves'] ?? []];
 }
 
 function load_plans(PDO $pdo): array
@@ -47,12 +49,12 @@ try {
     $token = $_SESSION['module_pricing_token'] ??= bin2hex(random_bytes(24));
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        [$revision, $rules] = request_group_rules($pdo);
+        [$revision, $rules, $moves] = request_group_rules($pdo);
         $requests = $pdo->query('SELECT r.business_id, r.suggestion, b.business_name, r.created_at
             FROM tbl_module_requests r JOIN tbl_businesses b ON b.id = r.business_id
             ORDER BY r.created_at DESC, r.business_id DESC')->fetchAll(PDO::FETCH_ASSOC);
         respond(200, ['ok' => true, 'plans' => load_plans($pdo), 'modules' => module_catalog($pdo),
-            'requests' => $requests, 'request_rules' => $rules, 'revision' => $revision, 'token' => $token]);
+            'requests' => $requests, 'request_rules' => $rules, 'moves' => $moves, 'revision' => $revision, 'token' => $token]);
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -62,14 +64,14 @@ try {
     $action = trim((string) ($_POST['action'] ?? 'save'));
     $planId = (int) ($_POST['plan_id'] ?? 0);
 
-    if ($action === 'group_requests') {
+    if (in_array($action, ['group_requests', 'unmerge_requests', 'move_request'], true)) {
         if (!hash_equals($token, (string) ($_POST['token'] ?? ''))) {
             respond(403, ['ok' => false, 'message' => 'Refresh Plans before editing groups.']);
         }
         $label = is_string($_POST['label'] ?? null) ? trim($_POST['label']) : '';
         $keys = json_decode((string) ($_POST['keys'] ?? ''), true);
-        if (!preg_match('/\A[^\p{Cc}]{1,160}\z/u', $label) || !preg_match('/\S/u', $label)
-            || !is_array($keys) || !$keys || count($keys) > 3) {
+        if (!is_array($keys) || array_values($keys) !== $keys || !$keys || count($keys) > 3
+            || ($action === 'group_requests' && (!preg_match('/\A[^\p{Cc}]{1,160}\z/u', $label) || !preg_match('/\S/u', $label)))) {
             throw new DomainException('Enter a group name of up to 160 characters and select a group.');
         }
         foreach ($keys as $key) {
@@ -77,20 +79,49 @@ try {
                 throw new DomainException('Invalid group selection.');
             }
         }
-        [$revision, $rules] = request_group_rules($pdo);
+        [$revision, $rules, $moves] = request_group_rules($pdo);
         $conflict = ['ok' => false, 'message' => 'Groups changed. Refresh Plans and review the updated list.'];
         if ((string) $revision !== ($_POST['revision'] ?? null)) respond(409, $conflict);
-        // Keep all aliases when a previously merged group is renamed or merged again.
-        $remaining = [];
-        foreach ($rules as $rule) {
-            if (array_intersect($keys, $rule['keys'])) {
-                $keys = array_merge($keys, $rule['keys']);
+        if ($action === 'move_request') {
+            $id = (int) ($_POST['business_id'] ?? 0);
+            $text = module_suggestion($_POST['suggestion'] ?? null);
+            $check = $pdo->prepare('SELECT suggestion FROM tbl_module_requests WHERE business_id = ? AND suggestion = ?');
+            $check->execute([$id, $text]);
+            if ($check->fetchColumn() !== $text) respond(409, $conflict);
+            $moves = array_values(array_filter($moves, static fn($move) =>
+                $move['business_id'] !== $id || $move['suggestion'] !== $text));
+            if (empty($_POST['restore'])) {
+                $moves[] = ['business_id' => $id, 'suggestion' => $text, 'target' => $keys[0]];
+            }
+            $remaining = $rules;
+        } else {
+            $remaining = $matched = [];
+            foreach ($rules as $rule) {
+                if (array_intersect($keys, $rule['keys'])) {
+                    $matched[] = $rule;
+                } else {
+                    $remaining[] = $rule;
+                }
+            }
+            if ($action === 'unmerge_requests') {
+                if (count($keys) !== 1 || count($matched) !== 1 || $matched[0]['keys'][0] !== $keys[0]) {
+                    throw new DomainException('Select one merged group.');
+                }
+                // Older merges have no history. Removing their rule restores automatic grouping.
+                $remaining = array_merge($remaining, $matched[0]['previous'] ?? []);
             } else {
-                $remaining[] = $rule;
+                $group = ['label' => $label];
+                if (count($keys) === 3) {
+                    $group['previous'] = $matched;
+                } elseif (isset($matched[0]['previous'])) {
+                    $group['previous'] = $matched[0]['previous'];
+                }
+                foreach ($matched as $rule) $keys = array_merge($keys, $rule['keys']);
+                $group['keys'] = array_values(array_unique($keys));
+                $remaining[] = $group;
             }
         }
-        $remaining[] = ['label' => $label, 'keys' => array_values(array_unique($keys))];
-        $json = json_encode($remaining, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        $json = json_encode(['groups' => $remaining, 'moves' => $moves], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         $admin = (int) $_SESSION['saas_admin_id'];
         if ($revision === 0) {
             $save = $pdo->prepare('INSERT INTO tbl_module_request_rules (id, revision, rules, updated_by)
@@ -102,7 +133,7 @@ try {
             $save->execute([$json, $admin, $revision]);
         }
         if (!$save->rowCount()) respond(409, $conflict);
-        respond(200, ['ok' => true, 'request_rules' => $remaining, 'revision' => $revision + 1]);
+        respond(200, ['ok' => true, 'request_rules' => $remaining, 'moves' => $moves, 'revision' => $revision + 1]);
     }
 
     if ($action === 'save_module_prices') {
@@ -198,7 +229,7 @@ try {
     }
 
     respond(200, ['ok' => true, 'message' => 'Plan saved.', 'plans' => load_plans($pdo)]);
-} catch (DomainException $error) {
+} catch (DomainException|InvalidArgumentException $error) {
     if ($pdo->inTransaction()) $pdo->rollBack();
     respond(422, ['ok' => false, 'message' => $error->getMessage()]);
 } catch (Throwable $error) {
