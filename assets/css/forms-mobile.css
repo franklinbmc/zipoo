@@ -1,0 +1,75 @@
+/* Forms reached from Settings, styled after the mobile app of the sms project. */
+
+.fullscreen-modal,
+.fullscreen-modal .fullscreen-panel { background: #f5f7fa; }
+
+/* Header: title on the left, square close button on the right. */
+.fullscreen-modal .fullscreen-header { display: flex; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 18px) 20px 10px; border: 0; background: #f5f7fa; box-shadow: none; }
+.fullscreen-modal .fullscreen-header h2 { flex: 1; margin: 0; text-align: left; color: #152033; font-size: 24px; letter-spacing: -.6px; }
+.fullscreen-modal .fullscreen-header .icon-button { order: 1; flex: none; width: 42px; height: 42px; border: 1px solid #dce2ea; border-radius: 13px; background: #fff; box-shadow: none; }
+.fullscreen-modal .fullscreen-header .topbar-spacer { display: none; }
+
+.fullscreen-modal .fullscreen-body { align-content: start; width: 100%; max-width: 480px; margin: 0 auto; padding: 8px 16px calc(env(safe-area-inset-bottom) + 24px); background: transparent; }
+.fullscreen-modal form.fullscreen-body,
+.fullscreen-modal .fullscreen-body form:not(.business-create-flow),
+.fullscreen-modal [data-user-create-advanced],
+.fullscreen-modal [data-user-edit-advanced] { gap: 0; }
+
+/* Neighbouring fields join into one white card with hairline dividers. */
+.fullscreen-modal .form-field { display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 11px 16px 6px; border-bottom: 1px solid #eef0f2; background: #fff; color: #85878c; font-size: 12px; font-weight: 600; }
+.fullscreen-modal .form-field:not(.form-field + .form-field) { margin-top: 10px; border-radius: 18px 18px 0 0; }
+.fullscreen-modal .form-field:not(:has(+ .form-field)) { border-bottom: 0; border-radius: 0 0 18px 18px; }
+.fullscreen-modal .form-field:not(.form-field + .form-field):not(:has(+ .form-field)) { border-radius: 18px; }
+.fullscreen-modal .form-field:focus-within { color: #155eef; }
+.fullscreen-modal .form-field > span { display: block; color: inherit; font-size: 12px; font-weight: 600; }
+
+.fullscreen-modal .fullscreen-body .form-field input:not([type="checkbox"]):not([type="radio"]),
+.fullscreen-modal .fullscreen-body .form-field select,
+.fullscreen-modal .fullscreen-body .form-field textarea { display: block; width: 100%; min-height: 36px; margin: 0; padding: 4px 0; border: 0 !important; border-radius: 0; outline: 0; background-color: transparent !important; box-shadow: none !important; color: #111418; font-size: 16px; font-weight: 500; }
+.fullscreen-modal .fullscreen-body .form-field select { padding: 4px 24px 4px 0 !important; background-position: right center !important; }
+.fullscreen-modal .fullscreen-body .form-field input:disabled { color: #85878c; }
+
+/* Side-by-side pairs stack on phones and sit as two cards on wider screens. */
+.fullscreen-modal .fullscreen-body div[style*="grid-template-columns"] { margin-top: 10px; }
+@media (max-width: 480px) { .fullscreen-modal .fullscreen-body div[style*="grid-template-columns"] { grid-template-columns: 1fr !important; } }
+.fullscreen-modal .fullscreen-body div[style*="grid-template-columns"] > .form-field { margin: 0; border: 0; border-radius: 18px; }
+
+/* Inputs that are not inside a .form-field (test email, test SMS, list search). */
+.fullscreen-modal .fullscreen-body form > input:not([type="hidden"]) { width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; color: #152033; font-size: 16px; }
+
+.fullscreen-modal .switch-row,
+.fullscreen-modal .checkbox-label { min-height: 52px; margin-top: 10px !important; padding: 8px 16px; border-radius: 18px; background: #fff; }
+
+/* Buttons */
+.fullscreen-modal .btn { min-height: 48px; margin-top: 12px; border-radius: 14px; box-shadow: none; }
+.fullscreen-modal .btn-primary { min-height: 54px; border: 0; border-radius: 13px; background: #155eef; color: #fff; font-size: 15px; font-weight: 700; box-shadow: 0 5px 12px #155eef24; }
+.fullscreen-modal .btn-secondary,
+.fullscreen-modal .btn-outline { border: 0; background: #e9ebef; color: #111418; }
+.fullscreen-modal .btn:disabled { opacity: .55; }
+.fullscreen-modal .inline-error { margin: 8px 4px 0; }
+
+/* Cards and section headings */
+.fullscreen-modal .settings-subcard { margin-top: 20px; padding: 16px; border: 0; border-radius: 18px; background: #fff; }
+.fullscreen-modal .settings-subcard .btn-secondary { background: #f3f3f4; }
+.fullscreen-modal .settings-list { overflow: hidden; border: 0 !important; border-radius: 20px !important; background: #fff; }
+
+/* Language choices */
+.fullscreen-modal .lang-option-row { border: 0; border-radius: 18px; background: #fff; }
+
+/* One-question-per-step business form */
+.fullscreen-modal .business-create-flow .flow-field.active,
+.fullscreen-modal .business-create-flow .flow-field:not([hidden]) { padding: 11px 16px 8px; border-radius: 18px; background: #fff; color: #85878c; font-size: 12px; font-weight: 600; }
+.fullscreen-modal .business-create-flow .flow-field[hidden] { display: none; }
+.fullscreen-modal .business-create-flow .flow-field > input,
+.fullscreen-modal .business-create-flow .flow-field .search-select-trigger { border: 0; box-shadow: none; padding-inline: 0; background: transparent; color: #111418; font-size: 16px; }
+
+/* Confirmation dialog for deactivating the account */
+[data-deactivate-modal] .app-modal { border: 0; border-radius: 20px; }
+[data-deactivate-modal] .form-field { display: block; color: #85878c; font-size: 12px; font-weight: 600; }
+[data-deactivate-modal] .btn { min-height: 46px; border: 0; border-radius: 13px; background: #f3f3f4; color: #111418; }
+[data-deactivate-modal] .btn-danger { background: #d92d20; color: #fff; }
+
+/* Small fixes: full-width cards, left-aligned choices, four progress steps on one line. */
+.fullscreen-modal .fullscreen-body .form-field { width: 100% !important; max-width: 100% !important; }
+.fullscreen-modal .lang-option-row > div { flex: 1; text-align: left; }
+.fullscreen-modal .flow-progress { grid-template-columns: repeat(4, 1fr); }
