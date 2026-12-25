@@ -10,6 +10,7 @@ const SUPPORTED_LANGUAGES = ["en", "sw"];
 const TRANSLATION_CACHE = {};
 const REGISTER_DRAFT_COOKIE = "zipoo_register_draft";
 const AUTO_SW_TRANSLATIONS = {
+  "Edit profile": "Hariri wasifu",
   "Dark mode": "Mandhari meusi",
   "Account": "Akaunti",
   "Preferences": "Mapendeleo",
@@ -1482,16 +1483,8 @@ const setupSettingsPage = () => {
   const settingsCurrentBusiness = document.querySelector("[data-settings-current-business]");
   const settingsBusinessList = document.querySelector("[data-settings-business-list]");
   const businessCount = document.querySelector("[data-business-count]");
-  const accountEditButtons = document.querySelectorAll("[data-account-edit]");
-  const accountModal = document.querySelector("[data-account-edit-modal]");
-  const accountForm = document.querySelector("[data-account-edit-form]");
-  const accountClose = document.querySelector("[data-account-edit-close]");
-  const accountTitle = document.querySelector("[data-account-edit-title]");
-  const accountLabel = document.querySelector("[data-account-edit-label]");
-  const accountValue = document.querySelector("[data-account-edit-value]");
-  const accountOtpFields = document.querySelector("[data-account-otp-fields]");
-  const accountError = document.querySelector("[data-account-edit-error]");
-  const accountSubmit = document.querySelector("[data-account-edit-submit]");
+  const profileModal = document.querySelector("[data-profile-modal]");
+  const profileForm = document.querySelector("[data-profile-form]");
   const businessOpen = document.querySelector("[data-business-manager-open]");
   const businessModal = document.querySelector("[data-business-manager-modal]");
   const businessClose = document.querySelector("[data-business-manager-close]");
@@ -1993,85 +1986,90 @@ const setupSettingsPage = () => {
     renderBusinessRows();
   };
 
-  const closeAccountModal = () => {
-    if (accountModal) accountModal.hidden = true;
-  };
+  // Profile: every detail on one screen. A new phone or email is confirmed with codes, one at a time.
+  const profileFields = ["full_name", "phone", "email"];
+  const profileLabels = { phone: "phone number", email: "email address" };
+  let profilePending = [];
+  let profileVerifying = "";
 
-  const openAccountModal = (field) => {
-    const { user } = getStoredBusinessState();
-    editField = field;
-    editStep = "request";
-    if (accountTitle) accountTitle.textContent = `Edit ${labels[field] || "account"}`;
-    if (accountLabel) accountLabel.textContent = labels[field] || "Value";
-    if (accountValue) {
-      accountValue.type = field === "email" ? "email" : field === "phone" ? "tel" : "text";
-      accountValue.value = user[field] || "";
-      accountValue.readOnly = false;
-    }
-    if (accountOtpFields) accountOtpFields.hidden = true;
-    accountForm?.reset();
-    if (accountValue) accountValue.value = user[field] || "";
-    if (accountError) accountError.hidden = true;
-    if (accountSubmit) accountSubmit.textContent = field === "full_name" ? "Save" : "Send verification";
-    if (accountModal) accountModal.hidden = false;
-    accountValue?.focus();
-  };
-
-  const loadBusinessLocations = async () => {
-    await ensureBusinessLocations();
-    if (businessRegion && businessDistrict) {
-      populateLocationSelects(businessRegion, businessDistrict, businessRegion.value, businessDistrict.value);
-    }
-  };
-
-  accountEditButtons.forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      openAccountModal(button.dataset.accountEdit);
+  const showProfileStep = (field, sentMessage = "") => {
+    profileVerifying = field;
+    const otp = profileForm.querySelector("[data-profile-otp]");
+    otp.hidden = !field;
+    profileFields.forEach((name) => { profileForm.elements[name].readOnly = Boolean(field); });
+    ["old_otp", "new_otp"].forEach((name) => {
+      profileForm.elements[name].value = "";
+      profileForm.elements[name].required = Boolean(field);
     });
+    profileForm.querySelector("[data-profile-otp-note]").textContent = field ? `${sentMessage} Enter both codes to confirm your new ${profileLabels[field]}.` : "";
+    profileForm.querySelector("[data-profile-submit]").textContent = field ? "Verify and save" : "Save changes";
+  };
+
+  const postAccount = async (data) => {
+    const body = new FormData();
+    Object.entries(data).forEach(([key, value]) => body.set(key, value));
+    const response = await fetch(`${getBasePath()}api/account.php`, { method: "POST", body });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error(payload.message || "Unable to update account.");
+    if (payload.user) {
+      storeAccount(payload.user);
+      render();
+    }
+    return payload;
+  };
+
+  const saveNextProfileField = async () => {
+    const field = profilePending.shift();
+    if (!field) {
+      profileModal.hidden = true;
+      await showAppModal("Profile updated", "Your profile was updated.");
+      return;
+    }
+    const payload = await postAccount({ action: "request_change", field, value: profileForm.elements[field].value.trim() });
+    if (payload.user) {
+      await saveNextProfileField();
+      return;
+    }
+    showProfileStep(field, payload.message);
+  };
+
+  document.querySelector("[data-profile-open]")?.addEventListener("click", () => {
+    if (!profileForm) return;
+    const { user } = getStoredBusinessState();
+    profileForm.reset();
+    profileFields.forEach((name) => { profileForm.elements[name].value = user[name] || ""; });
+    profileForm.querySelector("[data-profile-error]").hidden = true;
+    profilePending = [];
+    showProfileStep("");
+    profileModal.hidden = false;
   });
 
-  accountClose?.addEventListener("click", closeAccountModal);
+  document.querySelector("[data-profile-close]")?.addEventListener("click", () => { profileModal.hidden = true; });
 
-  accountForm?.addEventListener("submit", async (event) => {
+  profileForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!editField) return;
-    if (accountError) accountError.hidden = true;
-    const body = new FormData(accountForm);
-    body.set("action", editStep === "verify" ? "verify_change" : "request_change");
-    body.set("field", editField);
-    if (editStep === "verify") {
-      body.delete("value");
-    }
-    if (accountSubmit) accountSubmit.disabled = true;
-
+    const error = profileForm.querySelector("[data-profile-error]");
+    const submit = profileForm.querySelector("[data-profile-submit]");
+    error.hidden = true;
+    submit.disabled = true;
     try {
-      const response = await fetch(`${getBasePath()}api/account.php`, { method: "POST", body });
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.message || "Unable to update account.");
+      if (profileVerifying) {
+        await postAccount({ action: "verify_change", old_otp: profileForm.elements.old_otp.value.trim(), new_otp: profileForm.elements.new_otp.value.trim() });
+        showProfileStep("");
+      } else {
+        const { user } = getStoredBusinessState();
+        profilePending = profileFields.filter((name) => profileForm.elements[name].value.trim() !== String(user[name] || "").trim());
+        if (!profilePending.length) {
+          profileModal.hidden = true;
+          return;
+        }
       }
-
-      if (payload.user) {
-        storeAccount(payload.user);
-        render();
-        closeAccountModal();
-        await showAppModal("Account updated", payload.message || "Your account was updated.");
-        return;
-      }
-
-      editStep = "verify";
-      if (accountOtpFields) accountOtpFields.hidden = false;
-      if (accountValue) accountValue.readOnly = true;
-      if (accountSubmit) accountSubmit.textContent = "Verify and save";
-      await showAppModal("Verification sent", payload.message || "Enter both verification codes to continue.");
-    } catch (error) {
-      if (accountError) {
-        accountError.textContent = error.message || "Unable to update account.";
-        accountError.hidden = false;
-      }
+      await saveNextProfileField();
+    } catch (failure) {
+      error.textContent = failure.message || "Unable to update account.";
+      error.hidden = false;
     } finally {
-      if (accountSubmit) accountSubmit.disabled = false;
+      submit.disabled = false;
     }
   });
 

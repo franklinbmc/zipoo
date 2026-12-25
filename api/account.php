@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/vendor_access.php';
+require_once __DIR__ . '/registration_otp_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -137,6 +138,13 @@ try {
             }
         }
 
+        $oldEmail = trim((string) ($user['email'] ?? ''));
+        // Without an email the codes go by SMS, which costs money: one request a minute per change.
+        $last = $_SESSION['zipoo_account_change'] ?? null;
+        if ($oldEmail === '' && is_array($last) && $last['field'] === $field && time() - ($last['sent_at'] ?? 0) < 60) {
+            respond(429, ['ok' => false, 'message' => 'Please wait a minute before requesting new codes.']);
+        }
+
         $oldOtp = make_otp();
         $newOtp = make_otp();
         $_SESSION['zipoo_account_change'] = [
@@ -145,9 +153,23 @@ try {
             'old_otp_hash' => password_hash($oldOtp, PASSWORD_DEFAULT),
             'new_otp_hash' => password_hash($newOtp, PASSWORD_DEFAULT),
             'expires_at' => time() + 600,
+            'sent_at' => time(),
+            'attempts' => 0,
         ];
 
-        $oldEmail = (string) ($user['email'] ?? '');
+        if ($oldEmail === '') {
+            $reference = null;
+            $oldSent = send_otp_sms($pdo, (string) $user['phone'], $oldOtp, $reference);
+            $newSent = $oldSent && ($field === 'phone'
+                ? send_otp_sms($pdo, $value, $newOtp, $reference)
+                : send_otp_email($pdo, $value, (string) $user['full_name'], $newOtp));
+            if (!$newSent) {
+                respond(502, ['ok' => false, 'message' => 'We could not send the verification codes. Try again in a minute or contact support.']);
+            }
+            $target = $field === 'phone' ? 'new phone number' : 'new email address';
+            respond(200, ['ok' => true, 'message' => "The old code was sent by SMS to your current phone, and the new code to your {$target}."]);
+        }
+
         $newEmail = $field === 'email' ? $value : $oldEmail;
         notify_email($oldEmail, 'Confirm your Zipoo account change', "Your old verification code is {$oldOtp}. It expires in 10 minutes.");
         notify_email($newEmail, 'Confirm your Zipoo account change', "Your new verification code is {$newOtp}. It expires in 10 minutes.");
@@ -163,7 +185,11 @@ try {
         }
         $oldOtp = input('old_otp');
         $newOtp = input('new_otp');
+        if (($change['attempts'] ?? 0) >= 5) {
+            respond(429, ['ok' => false, 'message' => 'Too many wrong codes. Close this screen and request new ones.']);
+        }
         if (!password_verify($oldOtp, (string) $change['old_otp_hash']) || !password_verify($newOtp, (string) $change['new_otp_hash'])) {
+            $_SESSION['zipoo_account_change']['attempts'] = ($change['attempts'] ?? 0) + 1;
             respond(422, ['ok' => false, 'message' => 'Verification code is incorrect.']);
         }
 
