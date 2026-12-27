@@ -4627,27 +4627,58 @@ const setupCustomersPage = () => {
 
     if (customersEmpty) customersEmpty.hidden = true;
 
-    customersList?.replaceChildren(...customers.map((customer) => {
+    // A phonebook: names in order under their first letter, each with its number and a call button.
+    const sorted = [...customers].sort((x, y) => String(x.full_name).trim().localeCompare(String(y.full_name).trim(), undefined, { sensitivity: "base" }));
+    const entries = [];
+    let letter = "";
+    sorted.forEach((customer) => {
+      const fullName = String(customer.full_name || "").trim();
+      const initial = fullName.charAt(0).toLocaleUpperCase();
+      const heading = /\p{L}/u.test(initial) ? initial : "#";
+      if (heading !== letter) {
+        letter = heading;
+        const title = document.createElement("h3");
+        title.className = "phonebook-letter";
+        title.textContent = letter;
+        entries.push(title);
+      }
+
+      const entry = document.createElement("div");
+      entry.className = "phonebook-entry";
+
       const row = document.createElement("button");
       row.type = "button";
-      row.className = "settings-list-row customer-row";
+      row.className = "customer-row";
       row.dataset.customerId = String(customer.id);
-
+      const avatar = document.createElement("span");
+      avatar.className = "phonebook-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = initial || "#";
+      const text = document.createElement("span");
+      text.className = "phonebook-text";
       const name = document.createElement("span");
       name.className = "customer-row-name";
-      name.textContent = customer.full_name;
-
-      const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      chevron.setAttribute("viewBox", "0 0 512 512");
-      chevron.setAttribute("aria-hidden", "true");
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", "M184 112l144 144-144 144");
-      chevron.append(path);
-
-      row.append(name, chevron);
+      name.textContent = fullName;
+      const phone = document.createElement("span");
+      phone.className = "phonebook-phone";
+      phone.textContent = customer.phone || "No phone number";
+      text.append(name, phone);
+      row.append(avatar, text);
       row.addEventListener("click", () => openCustomerDetail(customer));
-      return row;
-    }));
+      entry.append(row);
+
+      const number = String(customer.phone || "").replace(/[^\d+]/g, "");
+      if (number) {
+        const call = document.createElement("a");
+        call.className = "phonebook-call";
+        call.href = `tel:${number}`;
+        call.setAttribute("aria-label", `Call ${fullName}`);
+        call.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>';
+        entry.append(call);
+      }
+      entries.push(entry);
+    });
+    customersList?.replaceChildren(...entries);
   };
 
   const loadCustomers = async (searchQuery = "") => {

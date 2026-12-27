@@ -5355,6 +5355,73 @@ button.settings-list-row:focus-visible {
   stroke-width: 54px;
 }
 
+.phonebook-letter {
+  margin: 0;
+  padding: 10px 14px 4px;
+  color: var(--color-blue);
+  font-size: 0.82rem;
+  font-weight: 800;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.phonebook-entry {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--color-line);
+  background: #fff;
+}
+
+.phonebook-entry .customer-row {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 12px;
+  border-bottom: 0;
+}
+
+.phonebook-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-line);
+  color: var(--color-blue);
+  font-weight: 800;
+}
+
+.phonebook-text {
+  display: grid;
+  min-width: 0;
+}
+
+.phonebook-phone {
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.phonebook-call {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--color-blue);
+}
+
+.phonebook-call svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .customer-detail-hero {
   padding: 8px 0 16px;
   text-align: center;

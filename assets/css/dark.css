@@ -120,6 +120,7 @@ html[data-theme=dark] .business-field-input{background:hsl(220,24%,13%)}
 html[data-theme=dark] .customers-search-input{background:hsl(220,24%,13%)}
 html[data-theme=dark] .customer-row{background:hsl(220,24%,13%)}
 html[data-theme=dark] .customer-row:hover,html[data-theme=dark] .customer-row:focus-visible{background:hsl(220,28%,8%)}
+html[data-theme=dark] .phonebook-entry{background:hsl(220,24%,13%)}
 html[data-theme=dark] .customer-avatar.has-photo{background:hsl(220,28%,8%)}
 html[data-theme=dark] .customer-sales-card{background:linear-gradient(135deg, hsl(220,28%,8%) 0%, hsl(220,24%,13%) 100%)}
 html[data-theme=dark] .settings-subcard{background:hsl(220,28%,8%)}
@@ -263,6 +264,7 @@ html[data-theme=dark] .set-icon{background:hsl(220,28%,8%);color:hsl(215,25%,92%
 html[data-theme=dark] .set-value{color:hsl(215,16%,68%)}
 html[data-theme=dark] .set-row .set-switch{background:hsl(220,22%,19%)}
 html[data-theme=dark] .set-row .set-switch::after{background:hsl(220,24%,13%)}
+html[data-theme=dark] .logo-pick{border:2px dashed hsl(220,18%,30%);background:hsl(220,24%,13%);color:hsl(215,16%,68%)}
 html[data-theme=dark],html[data-theme=dark] body{background:hsl(220,28%,8%);color:hsl(215,25%,92%)}
 html[data-theme=dark] p{color:hsl(215,16%,68%)}
 html[data-theme=dark] [style*="background:#f8fafc"],html[data-theme=dark] [style*="background: #f8fafc"],html[data-theme=dark] [style*="background: rgb(248, 250, 252)"],html[data-theme=dark] [style*="background:#fff"],html[data-theme=dark] [style*="background: #fff"],html[data-theme=dark] [style*="background: rgb(255, 255, 255)"],html[data-theme=dark] [style*="background:#f1f5f9"],html[data-theme=dark] [style*="background: #f1f5f9"],html[data-theme=dark] [style*="background: rgb(241, 245, 249)"]{background:#111b2d !important}
