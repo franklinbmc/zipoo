@@ -232,3 +232,5 @@ dialog.full:has(#setup-form){background:var(--base)}
 #setup-form .combo input{width:auto;min-width:0;min-height:44px;padding:8px 0;border:0;border-radius:0;background:transparent;outline:0;font-weight:600}
 #setup-form .combo input[name=days]{width:44px;text-align:center}
 #setup-form .combo input[name=time]{flex:1;text-align:right}
+#setup-form [hidden]{display:none}
+#setup-form .tabs{flex-wrap:wrap;overflow:visible;padding:0}

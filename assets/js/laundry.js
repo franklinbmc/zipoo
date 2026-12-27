@@ -145,31 +145,46 @@
     for(const id of Object.keys(set.services)) if(!names.has(id)) names.set(id,id);
     show("Quick setup",`<form id="setup-form" class="stack">
       <p class="muted">New orders start with these, so staff type less. Anything can still be changed on an order.</p>
-      <h2 class="set-title">Order numbers</h2><section class="set-card stack">
+      <nav class="rate-filter tabs" aria-label="Quick setup sections"><button type="button" data-tab="numbers">Numbers</button><button type="button" data-tab="discount">Discount</button><button type="button" data-tab="pickup">Pickup</button><button type="button" data-tab="services">Services</button><button type="button" data-tab="payment">Payment</button></nav>
+      <section class="set-card stack" data-panel="numbers">
         <div class="grid"><label>Prefix<input name="prefix" maxlength="10" autocomplete="off" value="${html(set.prefix)}" placeholder="None"></label>
           <label>Next number<input name="next" type="number" min="1" max="999999999" inputmode="numeric" required value="${state.next_number}"></label></div>
         <small id="number-preview"></small>
       </section>
-      <h2 class="set-title">Discount</h2><section class="set-card stack">
+      <section class="set-card stack" data-panel="discount">
         <label>Highest discount allowed (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
         <small>Staff can give this much or less when they tap Add discount. Leave empty for no limit.</small>
       </section>
-      <h2 class="set-title">Pickup</h2><section class="set-card stack">
+      <section class="set-card stack" data-panel="pickup">
         <div class="with-help"><label for="ready-days">Ready for pickup</label>
           <div class="combo"><span>After</span><input id="ready-days" name="days" type="number" min="0" max="90" inputmode="numeric" required value="${set.days}"><span>days at</span><input name="time" type="time" aria-label="Pickup time" required value="${html(set.time)}"></div></div>
         <small>0 days means the same day.</small>
       </section>
-      <h2 class="set-title">Days for each service</h2><section class="set-card stack">
+      <section class="set-card stack" data-panel="services">
         ${[...names].sort((x,y)=>x[1].localeCompare(y[1])).map(([id,name])=>`<label class="day-row"><span>${html(name)}</span><input type="number" min="0" max="90" inputmode="numeric" data-service-days="${html(id)}" value="${set.services[id] ?? ""}" placeholder="${set.days}"></label>`).join("")
           || '<p class="muted">Add prices to the price list to set days for each service.</p>'}
         <small>Leave empty to use the days above. Services with different days on one order become separate orders.</small>
       </section>
-      <h2 class="set-title">Payment and messages</h2><section class="set-card stack">
+      <section class="set-card stack" data-panel="payment">
         <label>Receive money into<select name="account">${accountOptions()}</select></label>
         <label class="sms-switch"><input type="checkbox" name="sms" ${set.sms?"checked":""}> Text the customer by default</label>
       </section>
       <div class="actions sticky"><button class="primary">Save setup</button></div></form>`, true);
     const form=$("#setup-form");
+    const openTab=id=>{
+      form.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==id);
+      form.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.tab===id)));
+    };
+    form.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
+    openTab("numbers");
+    // A field that fails the check may be on another tab: open the first one.
+    let shownError=false;
+    form.addEventListener("invalid",e=>{
+      if(shownError) return;
+      shownError=true;
+      openTab(e.target.closest("[data-panel]").dataset.panel);
+      setTimeout(()=>{ shownError=false; });
+    },true);
     const preview=()=>{ $("#number-preview").textContent=`Next order: ${form.elements.prefix.value.trim()}${String(form.elements.next.value||1).padStart(5,"0")}. Numbers are counted for this business only.`; };
     // Services left empty follow the days above, so show them as they are typed.
     form.oninput=()=>{
