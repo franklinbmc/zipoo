@@ -1,6 +1,6 @@
 @font-face{font-family:SF;src:url("/sf-pro-display/SFPRODISPLAYREGULAR.OTF")}
 @font-face{font-family:SF;src:url("/sf-pro-display/SFPRODISPLAYBOLD.OTF");font-weight:600 900}
-:root{--ink:#102e56;--muted:#5c7089;--blue:#1169db;--line:#dce5ef;--paper:white;--base:#f3f7fb;--alert:#b33428;--soft:#eaf3ff;--good:#087961;--green:#ddf7ee}
+:root{--ink:#102e56;--muted:#5c7089;--blue:#1169db;--line:#dce5ef;--paper:white;--base:#f3f7fb;--alert:#b33428;--soft:#eaf3ff;--good:#087961;--green:#ddf7ee;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--base);font:15px/1.4 SF,system-ui,sans-serif}
 main{max-width:1170px;padding:calc(26px + env(safe-area-inset-top)) 24px 90px;margin:auto}
@@ -99,10 +99,9 @@ label{font-size:13px;display:grid;gap:5px;align-content:start;min-width:0}
   .box{padding:12px}
   .grid,.three{gap:9px}
 }
-@media(prefers-color-scheme:dark){
-  :root{--ink:#e0ecff;--muted:#a9bdd6;--paper:#14253d;--base:#0a192c;--line:#2c435e;--alert:#ff9087;--blue:#78b5ff;--soft:#233d62;--good:#49dcc0;--green:#103c39;color-scheme:dark}
-  .primary{background:#146bd9}
-}
+/* Dark follows the app setting (Settings, Dark mode), not the phone. */
+:root[data-theme=dark]{--ink:#e0ecff;--muted:#a9bdd6;--paper:#14253d;--base:#0a192c;--line:#2c435e;--alert:#ff9087;--blue:#78b5ff;--soft:#233d62;--good:#49dcc0;--green:#103c39;color-scheme:dark}
+:root[data-theme=dark] .primary{background:#146bd9}
 @media print{
   @page{margin:6mm}
   body{overflow:visible!important;background:white;color:black;font:12px/1.4 Arial,sans-serif}
