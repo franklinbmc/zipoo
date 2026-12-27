@@ -56,6 +56,14 @@
   $("#prompt-close").onclick = () => { if (!busy) popup.close(); };
   popup.oncancel = e => { if (busy) e.preventDefault(); };
   $("#prompt-warning").onclick = () => $("#prompt-warning").hidden = true;
+  // A short note inside the open sheet, so it shows above it.
+  function toast(message){
+    $(".toast",sheet)?.remove();
+    const note=document.createElement("p");
+    note.className="toast"; note.setAttribute("role","status"); note.textContent=message;
+    sheet.append(note);
+    setTimeout(()=>note.remove(),2500);
+  }
   async function save(data) {
     if (busy) return;
     busy = true;
@@ -69,7 +77,12 @@
       }
       await load();
       if (popup.open) popup.close();
-      if (data.action === "setup") sheet.close();
+      if (data.action === "setup") {
+        // Stay on the tab; show the counter as it now stands so it is not sent back by mistake.
+        const next=$("#setup-form")?.elements.next;
+        if (next) next.value=state.next_number;
+        toast("Setup saved");
+      }
       else if (data.action === "add_customer") await directory();
       else if (result.ids) await created(result.ids);
       else if (result.id) await detail(result.id);
