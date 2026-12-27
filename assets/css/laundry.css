@@ -134,3 +134,5 @@ main>header{position:relative}
 #menu button{border:0;justify-content:start;width:100%}
 dialog.full{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;margin:0;border-radius:0}
 dialog.full #content{max-width:720px;margin:auto}
+dialog .fab{position:fixed;z-index:3;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));border-radius:28px;padding:14px 22px;box-shadow:0 6px 24px #075dc659}
+dialog.full #content:has(.fab){padding-bottom:100px}

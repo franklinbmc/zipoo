@@ -3,6 +3,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const sheet = $("#sheet"), content = $("#content");
   const stages = ["Received", "Cleaning", "Ready", "Collected", "Cancelled"];
+  let back = null; // where closing the sheet returns to
   let state, filter = "open", offset = 0, loading = 0, busy = false, timer;
   const html = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
@@ -32,15 +33,19 @@
   }
   function show(title, markup, full = false) {
     sheet.classList.toggle("full", full);
+    back = null;
     $("#title").textContent = title;
     $("#warning").hidden = true;
     content.innerHTML = markup;
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
   }
-  $("#close").onclick = () => sheet.close();
+  $("#close").onclick = () => back ? back() : sheet.close();
   $("#warning").onclick = () => $("#warning").hidden = true;
-  sheet.oncancel = e => { if (busy) e.preventDefault(); };
+  sheet.oncancel = e => {
+    if (busy || back) e.preventDefault();
+    if (!busy && back) back();
+  };
   async function save(data) {
     if (busy) return;
     busy = true;
@@ -127,7 +132,7 @@
   const price = item => `<label>Unit price<input type="number" name="price" inputmode="decimal" min="0.01" step="0.01" required value="${html(item.price)}"></label>`;
   function prices(){
     show("Service price list",`<div class="stack">
-      ${state.owner ? '<button class="primary" id="add-rate">＋ Add new</button>' : ""}
+      ${state.owner ? '<button class="primary fab" id="add-rate">＋ Add new</button>' : ""}
       ${state.rates.map(r=>`<div class="row"><div class="pair"><span>${html(r.garment)}<small>${html(r.service)}</small></span>
         <strong>${money(r.price)} / ${r.unit}</strong></div>
         ${state.owner?`<button class="link" data-edit="${r.id}">Edit price</button>
@@ -146,6 +151,7 @@
       <small>Prices in ${html(state.currency)}. Previous orders keep their prices.</small>
       <div class="actions"><button type="button">Back</button><button class="primary">Save price</button></div>
     </form>`, true);
+    back = prices;
     const form=$("form",content);
     $('button[type="button"]',form).onclick=()=>prices();
     form.onsubmit=e=>{e.preventDefault(); save({action:"rate",...values(form)});};
