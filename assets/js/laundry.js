@@ -988,6 +988,21 @@
         <span><strong>${money(o.total,o.currency)}</strong><small>${+o.paid ? money(o.paid,o.currency)+" paid" : "Not paid"}</small></span></button>`).join("")}</div></div>`, true);
     content.querySelectorAll("[data-made]").forEach(b=>b.onclick=()=>detail(b.dataset.made).catch(error));
   }
+  function collectForm(o){
+    const requestKey=key();
+    const box=openPopup(`Collect ${ticket(o)}`,`<form class="stack price-form">
+      <p class="muted">${html(o.garments)}</p>
+      <label>Who received the garments?<input name="collector" required maxlength="120" autocomplete="off" value="${html(o.customer)}"></label>
+      <div class="actions"><button type="button">Back</button><button class="primary">Confirm collection</button></div></form>`);
+    const form=$("form",box);
+    $('.actions button[type="button"]',form).onclick=()=>popup.close();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const collector=form.elements.collector.value.trim();
+      if(!collector){ form.elements.collector.value=""; form.reportValidity(); return; }
+      save({action:"advance",collector,id:o.id,revision:o.revision,key:requestKey});
+    };
+  }
   function cancelForm(o){
     const requestKey=key(), paid=cents(o.paid);
     // Money taken from the wallet goes back there; only the rest is handed back as cash.
@@ -1048,11 +1063,7 @@
     };
     if($("#payment"))$("#payment").onclick=()=>payment(o,remaining).catch(error);
     const change=(action,more)=>save({action,...more,id:o.id,revision:o.revision,key:key()});
-    if($("#advance"))$("#advance").onclick=()=>{
-      const collector=stage===2 ? prompt("Confirm collection. Who received the garments?",o.customer) : null;
-      if(stage===2 && !collector?.trim())return;
-      change("advance",{collector});
-    };
+    if($("#advance"))$("#advance").onclick=()=>stage===2 ? collectForm(o) : change("advance",{});
     if($("#cancel"))$("#cancel").onclick=()=>cancelForm(o);
     if($("#copy"))$("#copy").onclick=async e=>{
       const text=`Hello ${o.customer}, your order ${ticket(o)} is ready for pickup at ${state.name}. Balance: ${o.currency} ${remaining.toLocaleString("en-US")}.`;
