@@ -59,4 +59,7 @@ foreach (['<b>', 'ABCDEFGHIJK', 'a%b'] as $bad) {
     }
     throw new RuntimeException("Invalid order prefix accepted: $bad");
 }
+if (laundry_discount_limit(1500_00, 7.5, 'TZS') !== 113_00 || laundry_discount_limit(1500_00, 7.5, 'USD') !== 112_50) {
+    throw new RuntimeException('Incorrect discount limit.');
+}
 echo "Laundry pricing and validation passed.\n";

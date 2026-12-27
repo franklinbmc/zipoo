@@ -166,6 +166,13 @@ function laundry_setup(array $data = []): array
     ];
 }
 
+/** The most a discount may be, in cents. Shillings and francs are not paid in fractions. */
+function laundry_discount_limit(int $subtotal, float $percent, string $currency): int
+{
+    $step = in_array($currency, ['TZS','UGX','RWF','BIF'], true) ? 100 : 1;
+    return (int) round($subtotal * $percent / 100 / $step) * $step;
+}
+
 function laundry_items(array $data): array
 {
     $items = $data['items'] ?? [];
@@ -257,6 +264,17 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
     }
     if (in_array($action, ['create','edit'], true)) {
         [$lines, $discount, $total] = laundry_items($data);
+        // Quick setup may cap the discount. An older, larger one may stay while the order does not shrink.
+        $find = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
+        $find->execute([$bid]);
+        $percent = (float) (json_decode((string) $find->fetchColumn(), true)['discount'] ?? 0);
+        $given = billing_cents($discount);
+        $subtotal = billing_cents($total) + $given;
+        $kept = $action === 'edit' && $given <= billing_cents($order['discount'])
+            && $subtotal >= billing_cents($order['total']) + billing_cents($order['discount']);
+        if ($percent > 0 && !$kept && $given > laundry_discount_limit($subtotal, $percent, $action === 'edit' ? $order['currency'] : $currency)) {
+            throw new DomainException("The highest discount allowed is $percent% of the order.");
+        }
         $customer = laundry_text($data['customer'] ?? '', 120, true);
         $phone = laundry_text($data['phone'] ?? '', 50);
         if ($phone !== '' && !preg_match('/^\+?[0-9 ()-]{6,30}$/D', $phone)) throw new DomainException('Check the phone number.');

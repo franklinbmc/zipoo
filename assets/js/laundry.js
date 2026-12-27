@@ -150,8 +150,8 @@
         <small id="number-preview"></small>
       </section>
       <h2 class="set-title">Discount</h2><section class="set-card stack">
-        <label>Usual discount (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
-        <small>Given only when you tap Add discount on an order.</small>
+        <label>Highest discount allowed (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
+        <small>Staff can give this much or less when they tap Add discount. Leave empty for no limit.</small>
       </section>
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
         <div class="grid"><label>Ready after (days)<input name="days" type="number" min="0" max="90" inputmode="numeric" required value="${set.days}"></label>
@@ -518,7 +518,8 @@
   }
   function editor(order=null, start={}){
     const requestKey=key(), o=order||start;
-    const set=state.setup, percent=order ? 0 : Number(set.discount)||0;
+    // The Quick setup percentage is the highest discount allowed; none means no limit.
+    const set=state.setup, limit=Number(set.discount)||0, percent=order ? 0 : limit;
     const pickupDate=days=>new Date(Date.parse(state.today+"T00:00:00Z")+days*864e5).toISOString().slice(0,10);
     const dueDate=o.due_date||pickupDate(set.days), dueTime=o.pickup_time?.slice(0,5)||set.time;
     show(order ? `Edit ${ticket(o)}`:"New laundry order",`<form id="editor" class="stack">
@@ -550,8 +551,8 @@
         <input id="rack" name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></div>
       </section>
       <h2 class="set-title pay-part">Payment</h2><section class="set-card stack pay-part">
-      ${+o.discount ? "" : `<button type="button" class="link add-extra" id="add-discount">＋ Add ${percent ? percent+"% " : ""}discount</button>`}
-      <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)}${percent ? `, ${percent}%` : ""})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
+      ${+o.discount ? "" : `<button type="button" class="link add-extra" id="add-discount">＋ Add discount${limit ? ` (up to ${limit}%)` : ""}</button>`}
+      <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"><small id="discount-limit"></small></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
       <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
       <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
@@ -611,7 +612,15 @@
       }
       // Shillings and francs are not paid in fractions.
       const step=/^(TZS|UGX|RWF|BIF)$/.test(o.currency||state.currency) ? 100 : 1;
-      if(autoDiscount) form.elements.discount.value=shown(Math.round(subtotal*percent/100/step)*step/100);
+      const highest=Math.round(subtotal*limit/100/step)*step;
+      if(autoDiscount) form.elements.discount.value=shown(highest/100);
+      // An older, larger discount may stay while the order does not shrink.
+      const given=cents(plain(form.elements.discount.value));
+      const kept=order && given<=cents(o.discount) && subtotal>=cents(o.total)+cents(o.discount);
+      const tooMuch=limit>0 && !kept && given>highest;
+      form.elements.discount.setCustomValidity(tooMuch ? `The highest discount allowed is ${limit}%.` : "");
+      $("#discount-limit").innerHTML=limit ? `Up to ${money(highest/100,o.currency)} (${limit}%)` : "";
+      $("#discount-limit").className=tooMuch ? "danger" : "";
       if(autoDue && lines.children.length){
         const days=Math.max(...[...lines.children].map(row=>Number(set.services[serviceId(itemValues(row))] ?? set.days)));
         form.elements.dueText.value=`${dmy(pickupDate(days))} ${set.time}`;
