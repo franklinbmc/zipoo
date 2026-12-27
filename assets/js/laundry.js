@@ -357,10 +357,13 @@
     const form=$("form",content);
     form.onchange=()=>{ if(form.reportValidity()) report(values(form)).catch(error); };
   }
+  // Only needed once money is actually received.
+  const accountOptions = () => state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("");
+  const referenceField = `<label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
   function paymentFields(balance){
     return `<div class="grid"><label>${balance ? "Amount received" : "Deposit received"}<input type="text" name="amount" value="${shown(balance)}" required inputmode="decimal" autocomplete="off"></label>
-      <label>Receive into<select name="account">${state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("")}</select></label></div>
-      <label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
+      <label>Receive into<select name="account">${accountOptions()}</select></label></div>
+      ${referenceField}`;
   }
   // Dates are typed and shown as dd/mm/yyyy, whatever the device's own format is.
   const dmy = iso => iso ? iso.split("-").reverse().join("/") : "";
@@ -370,6 +373,12 @@
     const iso = `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
     const date = new Date(iso + "T00:00:00Z");
     return !Number.isNaN(+date) && date.toISOString().startsWith(iso) ? iso : "";
+  };
+  // "dd/mm/yyyy hh:mm" to its date and time, or null when either part is not real.
+  const pickupAt = text => {
+    const m = /^(\S+) +(\d{1,2}):(\d{2})$/.exec(text.trim());
+    if (!m || !isoDate(m[1]) || +m[2] > 23 || +m[3] > 59) return null;
+    return {due:isoDate(m[1]), time:`${m[2].padStart(2,"0")}:${m[3]}`};
   };
   function openPopup(title, markup){
     $("#prompt-title").textContent=title;
@@ -469,11 +478,10 @@
       <div class="stack" id="lines"></div>
       <button type="button" id="add">＋ Add garments</button></section>
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
-      <div class="grid"><label>Pickup date<span class="date-field">
-        <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy" maxlength="10" required value="${dmy(o.due_date||state.tomorrow)}">
-        <input type="date" id="due-picker" aria-label="Choose pickup date" value="${o.due_date||state.tomorrow}">
+      <label>Pickup date and time<span class="date-field">
+        <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(o.due_date||state.tomorrow)} ${o.pickup_time?.slice(0,5)||"17:00"}">
+        <input type="datetime-local" id="due-picker" aria-label="Choose pickup date and time" value="${o.due_date||state.tomorrow}T${o.pickup_time?.slice(0,5)||"17:00"}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg></span></label>
-      <label>Pickup time<input name="time" type="time" required value="${o.pickup_time?.slice(0,5)||"17:00"}"></label></div>
       <div class="with-help"><div class="help-line"><label for="rack">Rack or bag number</label>
         <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="rack-help">?</button></div>
         <p class="muted help-text" id="rack-help" hidden>The label on the bag, shelf or rail where you keep these clothes, so you can find them at pickup. Optional.</p>
@@ -483,8 +491,10 @@
       <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
       </section>
       <h2 class="set-title">Payment</h2><section class="set-card stack">
-      <label>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
-      ${order?pair("Already paid",money(o.paid,o.currency)):paymentFields(0)}
+      ${+o.discount ? "" : '<button type="button" class="link add-extra" id="add-discount">＋ Add discount</button>'}
+      <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
+      ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
+      <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
       <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
       <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`, true);
     const form=$("#editor"), lines=$("#lines");
@@ -501,16 +511,23 @@
       help.hidden=!help.hidden;
       button.setAttribute("aria-expanded",String(!help.hidden));
     });
+    if($("#add-discount")) $("#add-discount").onclick=e=>{
+      $("#discount-field").hidden=false;
+      e.currentTarget.remove();
+      form.elements.discount.select();
+    };
     const dueText=form.elements.dueText, duePicker=$("#due-picker");
-    dueText.oninput=()=>{
-      // Add the slashes while digits are typed.
-      if(/^\d{3,8}$/.test(dueText.value)) dueText.value=dueText.value.replace(/^(\d{2})(\d{1,2})(\d*)$/,(_,d,m,y)=>[d,m,y].filter(Boolean).join("/"));
-      else dueText.value=dueText.value.replace(/^(\d{2}\/\d{2})(\d+)$/,"$1/$2");
-      duePicker.value=isoDate(dueText.value);
+    dueText.oninput=e=>{
+      // Add the separators while digits are typed.
+      if(e?.inputType?.startsWith("insert")) dueText.value=dueText.value
+        .replace(/^(\d{2})(\d)$/,"$1/$2").replace(/^(\d{2}\/\d{2})(\d)$/,"$1/$2")
+        .replace(/^(\d{2}\/\d{2}\/\d{4})(\d)$/,"$1 $2").replace(/^(\d{2}\/\d{2}\/\d{4} \d{2})(\d)$/,"$1:$2");
+      const at=pickupAt(dueText.value);
+      duePicker.value=at ? `${at.due}T${at.time}` : "";
       dueText.setCustomValidity("");
     };
     duePicker.onclick=()=>{ try{ duePicker.showPicker(); }catch{} };
-    duePicker.onchange=()=>{ if(duePicker.value){ dueText.value=dmy(duePicker.value); dueText.setCustomValidity(""); } };
+    duePicker.onchange=()=>{ if(duePicker.value){ const [date,time]=duePicker.value.split("T"); dueText.value=`${dmy(date)} ${time.slice(0,5)}`; dueText.setCustomValidity(""); } };
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     const calculate=()=>{
       let subtotal=0;
@@ -526,6 +543,7 @@
       }
       const total=subtotal-cents(plain(form.elements.discount.value));
       const due=total-cents(o.paid||plain(form.elements.amount?.value));
+      if($("#pay-into")) $("#pay-into").hidden=!cents(plain(form.elements.amount.value));
       $("#subtotal").innerHTML=pair("Subtotal",money(subtotal/100,o.currency));
       $("#total").innerHTML=pair("Total",money(total/100,o.currency));
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
@@ -563,11 +581,11 @@
     form.onsubmit=e=>{
       e.preventDefault();
       const data=values(form);
-      data.due=isoDate(data.dueText);
+      Object.assign(data, pickupAt(data.dueText));
       delete data.dueText;
       if(!data.customer) return error(new Error("Choose a customer."));
       if(!lines.children.length) return error(new Error("Add at least one garment."));
-      if(!data.due){ dueText.setCustomValidity("Enter the date as dd/mm/yyyy."); dueText.reportValidity(); return; }
+      if(!data.due){ dueText.setCustomValidity("Enter the date and time as dd/mm/yyyy hh:mm."); dueText.reportValidity(); return; }
       data.sms_enabled = form.elements.sms_enabled.checked;
       save({...data,action:order?"edit":"create",id:o.id,revision:o.revision,key:requestKey,items:[...lines.children].map(itemValues)});
     };

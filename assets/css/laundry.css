@@ -190,3 +190,5 @@ dialog.full:has(#editor){background:var(--base)}
 #editor{gap:10px}
 .set-title{margin:10px 8px 0;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .set-card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:16px;min-width:0}
+#editor [hidden]{display:none}
+.add-extra{justify-self:start;align-self:flex-start;font-weight:600}
