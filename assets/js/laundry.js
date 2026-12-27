@@ -124,37 +124,76 @@
   $("#customers").onclick=()=>directory().catch(error);
   $("#report").onclick=()=>report().catch(error);
   const units = unit => `<label>Unit<select name="unit"><option value="pc">Piece</option><option value="kg" ${unit==="kg"?"selected":""}>kg</option></select></label>`;
-  const services = `<datalist id="services">${["Dry clean","Wash & fold","Wash & iron","Iron only","Stain removal","Steam press","Bedding"].map(s=>`<option value="${html(s)}"></option>`).join("")}</datalist>`;
+  const SERVICES = ["Dry clean","Wash & fold","Wash & iron","Wash only","Iron only","Steam press","Hand wash","Stain removal","Starching",
+    "Bedding","Duvet & blanket cleaning","Curtain cleaning","Carpet & rug cleaning","Shoe cleaning","Leather & suede care",
+    "Wedding dress care","Dyeing","Alterations & repairs","Express service"];
+  const services = `<datalist id="services">${SERVICES.map(s=>`<option value="${html(s)}"></option>`).join("")}</datalist>`;
   function basicFields(item){
     return `<div class="grid"><label>Garment / load<input name="garment" placeholder="e.g. Suit" maxlength="80" required value="${html(item.garment)}"></label>
       <label>Service<input list="services" name="service" placeholder="Dry clean" maxlength="80" required value="${html(item.service)}"></label></div>`;
   }
   const price = item => `<label>Unit price<input type="number" name="price" inputmode="decimal" min="0.01" step="0.01" required value="${html(item.price)}"></label>`;
   function prices(){
-    show("Service price list",`<div class="stack">
-      ${state.owner ? '<button class="primary fab" id="add-rate">＋ Add new</button>' : ""}
-      ${state.rates.map(r=>`<div class="row"><div class="pair"><span>${html(r.garment)}<small>${html(r.service)}</small></span>
-        <strong>${money(r.price)} / ${r.unit}</strong></div>
-        ${state.owner?`<button class="link" data-edit="${r.id}">Edit price</button>
-        <button class="link" data-archive="${r.id}">Remove</button>`:""}</div>`).join("") || '<p class="muted">No prices yet.</p>'}</div>`, true);
+    // Settings-style groups, one card per service. Matching ignores letter case.
+    const groups = new Map();
+    for (const r of state.rates) {
+      const name = r.service.trim(), id = name.toLowerCase();
+      if (!groups.has(id)) groups.set(id, {name, rates: []});
+      groups.get(id).rates.push(r);
+    }
+    const row = r => {
+      const inner = `<span>${html(r.garment)}</span><strong>${money(r.price)} / ${html(r.unit)}</strong>`;
+      return state.owner
+        ? `<button class="rate-row" data-edit="${r.id}">${inner}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`
+        : `<div class="rate-row">${inner}</div>`;
+    };
+    const cards = [...groups.values()].sort((x,y) => x.name.localeCompare(y.name))
+      .map(g => `<section><h3 class="rate-group">${html(g.name)}</h3><div class="rate-card">${g.rates.map(row).join("")}</div></section>`).join("");
+    show("Service price list", `<div class="stack">${cards || '<p class="muted">No prices yet.</p>'}
+      ${state.owner ? '<button class="primary fab" id="add-rate" aria-label="Add new price" title="Add new price"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' : ""}</div>`, true);
     if (!state.owner) return;
     $("#add-rate").onclick=()=>rateForm();
-    content.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>rateForm(state.rates.find(r=>r.id==b.dataset.edit)));
-    content.querySelectorAll("[data-archive]").forEach(b=>b.onclick=()=>{
-      if (confirm("Remove this rate from future orders?")) save({action:"archive",id:b.dataset.archive});
-    });
+    content.querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>rateForm(state.rates.find(r=>r.id==el.dataset.edit)));
+  }
+  // Ready-made services, then any this business added itself, then a way to type a new one.
+  function serviceSelect(current){
+    const names=[...SERVICES];
+    for(const name of [...state.rates.map(r=>r.service), current||""]) {
+      if(name && !names.some(n=>n.toLowerCase()===name.toLowerCase())) names.push(name);
+    }
+    return `<label>Service<select name="service" required><option value="" disabled ${current?"":"selected"}>Choose a service</option>
+      ${names.map(n=>`<option value="${html(n)}" ${current && n.toLowerCase()===current.toLowerCase()?"selected":""}>${html(n)}</option>`).join("")}
+      <option value="__other">Other…</option></select></label>
+      <label id="other-service" hidden>New service name<input name="other" maxlength="80"></label>`;
   }
   function rateForm(rate){
-    show(rate ? "Edit price" : "New price",`<form class="stack">
-      ${services}${basicFields(rate||{})}
+    show(rate ? "Edit price" : "New price",`<form class="stack price-form">
+      ${serviceSelect(rate?.service)}
+      <label>Garment / load<input name="garment" placeholder="e.g. Suit" maxlength="80" required value="${html(rate?.garment)}"></label>
       <div class="grid">${units(rate?.unit||"pc")}${price(rate||{})}</div>
       <small>Prices in ${html(state.currency)}. Previous orders keep their prices.</small>
       <div class="actions"><button type="button">Back</button><button class="primary">Save price</button></div>
+      ${rate ? '<button type="button" class="danger" id="remove-rate">Remove price</button>' : ""}
     </form>`, true);
     back = prices;
     const form=$("form",content);
-    $('button[type="button"]',form).onclick=()=>prices();
-    form.onsubmit=e=>{e.preventDefault(); save({action:"rate",...values(form)});};
+    $('.actions button[type="button"]',form).onclick=()=>prices();
+    if (rate) $("#remove-rate").onclick=()=>{
+      if (confirm("Remove this rate from future orders?")) save({action:"archive",id:rate.id});
+    };
+    const other=$("#other-service");
+    form.elements.service.onchange=()=>{
+      const custom=form.elements.service.value==="__other";
+      other.hidden=!custom;
+      form.elements.other.required=custom;
+      if(custom) form.elements.other.focus();
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const {other:typed,...data}=values(form);
+      if(data.service==="__other") data.service=typed;
+      save({action:"rate",...data});
+    };
   }
   async function directory(){
     show("Laundry customers",`<div class="stack"><input type="search" aria-label="Search customers" placeholder="Name or phone"><div class="stack" id="people"><p class="muted">Loading…</p></div></div>`);
