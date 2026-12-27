@@ -120,11 +120,11 @@
     $("#orders").innerHTML=state.orders.map(o=>{
       const due = cents(o.total)-cents(o.paid);
       return `<button class="columns ticket" data-id="${o.id}">
-        <span><strong>${html(o.customer)}</strong> <small>${ticket(o)} ${html(o.phone)}</small></span>
+        <span><span class="ref">${html(ticket(o))}</span> <strong>${html(o.customer)}</strong> <small>${html(o.phone)}</small></span>
         <span>${html(o.garments)}${o.rack ? ` <small>Rack ${html(o.rack)}</small>`:""}</span>
         <span class="${+o.overdue?"danger":""}" title="${+o.overdue?"Overdue":"Pickup"}"><span class="long">${pickup(o)}</span><span class="short">${day(o.due_date).replace(/ \d{4}$/,"")}</span></span>
         ${badge(o.stage)}
-        <span>${+o.stage===4?"—":`<strong>${due ? money(due/100,o.currency) : +o.total ? "Paid" : "Unpriced"}</strong> <small>of ${money(o.total,o.currency)}</small>`}</span>
+        <span>${+o.stage===4?"—":`<strong>${due ? money(due/100,o.currency).replace(/^(\S+ )/,'<span class="long">$1</span>') : +o.total ? "Paid" : "Unpriced"}</strong> <small>of ${money(o.total,o.currency)}</small>`}</span>
       </button>`;
     }).join("") || `<p class="empty">${$("#search").value || filter!=="open" ? "No matching orders." : "No open orders. Choose New order to receive garments."}</p>`;
     $("#pages").hidden = !offset && !state.more;
