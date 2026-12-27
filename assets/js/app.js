@@ -4686,6 +4686,8 @@ const setupCustomersPage = () => {
     if (detailAddress) detailAddress.textContent = customer.address || "-";
     if (detailNotes) detailNotes.textContent = customer.notes || "-";
     if (detailCreatedAt) detailCreatedAt.textContent = formatDate(customer.created_at);
+    const summary = document.querySelector("[data-customer-summary]");
+    if (summary) window.zipooCustomerProfile?.(summary, { id: customer.id });
 
     if (detailModal) detailModal.hidden = false;
   };
@@ -8400,6 +8402,8 @@ const setupSalesPage = () => {
   const historyCountEl = document.querySelector("[data-history-count]");
   const historyTotalEl = document.querySelector("[data-history-total]");
   let historyRangeVal = "today";
+  // A business without Buy and Sale has no sales screen to go back to.
+  let historyOnly = false;
   const rangeToDates = (r) => {
     const today = new Date();
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -8415,18 +8419,39 @@ const setupSalesPage = () => {
       const params = new URLSearchParams({ history: "pos" });
       if (from) params.set("from", from);
       if (to) params.set("to", to);
-      const res = await fetch(`${getBasePath()}api/sales.php?${params.toString()}`);
-      const d = await res.json();
-      if (!res.ok || !d.ok) return;
-      const list = d.sales || [];
-      if (historyCountEl) historyCountEl.textContent = saleCountLabel(d.stats.count);
-      if (historyTotalEl) historyTotalEl.textContent = formatCurrency(d.stats.total);
+      // Counter sales, plus laundry orders and rent payments. Either source may be off for this business.
+      const read = async (url) => {
+        const res = await fetch(`${getBasePath()}${url}`);
+        const data = await res.json();
+        return { status: res.status, ...data };
+      };
+      params.delete("history");
+      const [d, other] = await Promise.all([
+        read(`api/sales.php?history=pos&${params}`),
+        read(`api/dashboard.php?history=1&${params}`),
+      ]);
+      historyOnly = d.status === 403;
+      if (!d.ok && !other.ok) return;
+      const extra = other.ok ? other.items : [];
+      const when_ = (row) => String(row.created_at);
+      const list = [...(d.ok ? d.sales || [] : []), ...extra].sort((x, y) => when_(y).localeCompare(when_(x)));
+      if (historyCountEl) historyCountEl.textContent = saleCountLabel(Number(d.ok ? d.stats.count : 0) + extra.length);
+      if (historyTotalEl) historyTotalEl.textContent = formatCurrency(Number(d.ok ? d.stats.total : 0) + extra.reduce((sum, row) => sum + Number(row.total_amount), 0));
       if (!list.length) { historyList?.replaceChildren(); if (historyEmpty) historyEmpty.hidden = false; return; }
       if (historyEmpty) historyEmpty.hidden = true;
       if (historyList) {
         historyList.innerHTML = list.map((s) => {
           const dt = new Date(String(s.created_at).replace(" ", "T"));
           const when = isNaN(dt.getTime()) ? s.created_at : dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          if (s.url) {
+            return `<a class="settings-list-row sales-history-row has-row-chevron" href="${getBasePath()}${s.url}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;text-align:left;text-decoration:none;">
+            <div style="min-width:0;">
+              <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.title)}</div>
+              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}</div>
+            </div>
+            <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.total_amount)}</strong>
+          </a>`;
+          }
           const cancelled = s.status === "cancelled";
           return `<button type="button" class="settings-list-row sales-history-row has-row-chevron" data-history-open="${s.id}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;text-align:left;">
             <div style="min-width:0;">
@@ -8440,7 +8465,10 @@ const setupSalesPage = () => {
     } catch { /* offline */ }
   };
   document.querySelectorAll("[data-open-sales-history-workspace]").forEach((b) => b.addEventListener("click", () => { openWorkspace(salesHistoryWorkspace); loadSalesHistory(); }));
-  document.querySelector("[data-sales-history-close]")?.addEventListener("click", () => closeWorkspace(salesHistoryWorkspace));
+  document.querySelector("[data-sales-history-close]")?.addEventListener("click", () => {
+    if (historyOnly) location.assign(`${getBasePath()}dashboard`);
+    else closeWorkspace(salesHistoryWorkspace);
+  });
   document.querySelectorAll("[data-history-range] .filter-pill").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("[data-history-range] .filter-pill").forEach((b) => b.classList.remove("active"));
@@ -12214,13 +12242,13 @@ const setupBusinessModules = async () => {
     // Sales and debts are for every kind of business: without Buy and Sale the cards open the module that earns.
     if (main && !state.enabled.includes("trade")) {
       const home = state.enabled.includes("laundry") && state.canLaundry ? "laundry#orders" : "realestate";
-      main.querySelectorAll("[data-dashboard-money-card]").forEach(card => card.setAttribute("href", getBasePath() + home));
+      main.querySelectorAll("[data-dashboard-money-card]:not([data-dashboard-history])").forEach(card => card.setAttribute("href", getBasePath() + home));
     }
     for (const [key, mod] of Object.entries(state.catalog)) {
       // Laundry also needs the staff permission.
       const available = state.enabled.includes(key) && (key !== "laundry" || state.canLaundry);
       document.querySelectorAll("a[href]").forEach(link => {
-        if (!mod.routes.includes(link.pathname.split("/").pop())) return;
+        if (!mod.routes.includes(link.pathname.split("/").pop()) || link.hasAttribute("data-dashboard-history")) return;
         if (!available) link.style.setProperty("display", "none", "important");
         else if (key === "laundry") link.style.removeProperty("display");
       });

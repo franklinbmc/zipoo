@@ -21,6 +21,11 @@ try {
     $allowed = $owner ? null : user_permissions_for_business($pdo, $bid, $uid);
     $can = fn(string $permission): bool => $allowed === null || in_array($permission, $allowed, true);
     $items = $alerts = [];
+    // Sales History asks for every laundry order and rent payment of a period, not just the latest.
+    $history = isset($_GET['history']);
+    $date = fn(string $key, string $fallback): string => preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_GET[$key] ?? '')) ? $_GET[$key] : $fallback;
+    $range = [$bid, $history ? $date('from', '1000-01-01') : '1000-01-01', $history ? $date('to', '9999-12-31') : '9999-12-31'];
+    $limit = $history ? 500 : 20;
     $today = ['total' => 0.0, 'count' => 0];
     $due = ['total' => 0.0, 'count' => 0];
     $alert = function (string $type, int $count, string $url, float $amount = 0) use (&$alerts): void {
@@ -40,7 +45,7 @@ try {
         }
     };
 
-    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $one, $alert, &$items, &$today, &$due) {
+    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $one, $alert, &$items, &$today, &$due) {
         $row = $one('SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS count FROM tbl_laundry_orders
             WHERE business_id=? AND stage<>4 AND created_at>=CURDATE()');
         $today['total'] += (float) $row['total'];
@@ -57,15 +62,15 @@ try {
         $alert('laundry_today', (int) $row['today'], 'laundry#orders');
         $alert('laundry_ready', (int) $row['ready'], 'laundry#orders');
         $stmt = $pdo->prepare('SELECT ref, customer, total, stage, created_at FROM tbl_laundry_orders
-            WHERE business_id=? AND stage<>4 ORDER BY id DESC LIMIT 20');
-        $stmt->execute([$bid]);
+            WHERE business_id=? AND stage<>4 AND DATE(created_at) BETWEEN ? AND ? ORDER BY id DESC LIMIT ' . $limit);
+        $stmt->execute($range);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $order) {
             $items[] = ['title' => trim($order['ref'] . ' · ' . $order['customer'], ' ·'), 'source' => 'laundry',
                 'total_amount' => (float) $order['total'], 'created_at' => $order['created_at'], 'url' => 'laundry#orders'];
         }
     });
 
-    if (in_array('property', $enabled, true)) $section(function () use ($pdo, $bid, $one, $alert, &$items, &$today) {
+    if (in_array('property', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today) {
         $row = $one('SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS count FROM tbl_rent_payments
             WHERE business_id=? AND paid_date=CURDATE()');
         $today['total'] += (float) $row['total'];
@@ -87,13 +92,13 @@ try {
         $alert('rent_late', $late, 'realestate');
         $alert('rent_soon', $soon, 'realestate');
         $alert('lease_ending', $ending, 'realestate');
-        $stmt = $pdo->prepare('SELECT r.amount, r.created_at, c.full_name, u.name AS unit FROM tbl_rent_payments r
+        $stmt = $pdo->prepare('SELECT r.amount, r.created_at, r.paid_date, c.full_name, u.name AS unit FROM tbl_rent_payments r
             LEFT JOIN tbl_customers c ON c.id=r.customer_id LEFT JOIN tbl_property_units u ON u.id=r.unit_id
-            WHERE r.business_id=? ORDER BY r.id DESC LIMIT 20');
-        $stmt->execute([$bid]);
+            WHERE r.business_id=? AND r.paid_date BETWEEN ? AND ? ORDER BY r.id DESC LIMIT ' . $limit);
+        $stmt->execute($range);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $payment) {
             $items[] = ['title' => trim($payment['unit'] . ' · ' . $payment['full_name'], ' ·'), 'source' => 'rent',
-                'total_amount' => (float) $payment['amount'], 'created_at' => $payment['created_at'], 'url' => 'realestate'];
+                'total_amount' => (float) $payment['amount'], 'created_at' => $history ? $payment['paid_date'] . substr($payment['created_at'], 10) : $payment['created_at'], 'url' => 'realestate'];
         }
     });
 
@@ -118,7 +123,7 @@ try {
     });
 
     usort($items, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
-    respond(200, ['today' => $today, 'due' => $due, 'items' => array_slice($items, 0, 20), 'alerts' => $alerts]);
+    respond(200, ['today' => $today, 'due' => $due, 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
 } catch (Throwable $e) {
     error_log('Dashboard: ' . $e->getMessage());
     respond(500, ['message' => 'Could not load business updates.']);

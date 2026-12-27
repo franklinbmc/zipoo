@@ -425,39 +425,17 @@
   function person(c,currency){
     show(c.customer,`<div class="stack">
       <p class="muted">${html(c.phone||"No phone number")}</p>
-      <div id="person-stats"><p class="muted">Loading…</p></div>
       <button class="primary" id="person-order">New order</button>
       ${+c.orders ? '<button id="person-orders">View orders</button>' : ""}
       ${c.phone ? `<a class="action-link" href="tel:${html(c.phone)}">Call</a>` : ""}
-      ${walletOn() || +c.wallet ? `<h3>Wallet</h3>
-      ${!walletOn() ? '<p class="muted">The wallet is turned off. This money is still held for the customer.</p>' : c.phone ? '<button type="button" id="add-money">＋ Add money</button>' : ""}
-      <div id="wallet-history"><p class="muted">${c.phone ? "Loading…" : "A wallet needs a phone number."}</p></div>` : ""}
+      ${walletOn() ? c.phone ? '<button type="button" id="add-money">＋ Add money to wallet</button>' : '<p class="muted">A wallet needs a phone number.</p>'
+        : +c.wallet ? '<p class="muted">The wallet is turned off. This money is still held for the customer.</p>' : ""}
+      <div id="person-stats"></div>
     </div>`, true);
-    const history=$("#wallet-history");
     if($("#add-money")) $("#add-money").onclick=()=>moneyForm(c,currency);
-    if(c.phone && history) api({wallet:c.phone}).then(result=>{
-      history.innerHTML=result.history.length ? result.history.map(m=>`<div class="row">
-        ${pair(html(m.description),`${+m.amount>0?"+":""}${money(m.amount,result.currency)}`)}<small>${html(m.created_at)}</small></div>`).join("")
-        : '<p class="muted">Nothing yet. Money paid above an order total is kept here.</p>';
-    }).catch(error);
     $("#person-order").onclick=()=>editor(null,{customer:c.customer,phone:c.phone});
-    const stats=$("#person-stats");
-    api({stats:c.phone||"",name:c.customer}).then(t=>{
-      const tile=(label,value,extra="")=>`<div class="${extra}"><span>${label}</span><strong>${value}</strong></div>`;
-      const amount=n=>money(n,t.currency);
-      const showWallet=c.phone && (walletOn() || t.wallet || t.walletAdded);
-      stats.innerHTML=`<div class="kpis">
-          ${tile("Total business",amount(t.value),showWallet ? "" : "wide")}${showWallet ? tile("In wallet",amount(t.wallet),"wallet") : ""}
-          ${tile("Paid",amount(t.paid))}${tile("Owing",amount(t.owing),t.owing ? "owes" : "")}
-          ${tile("Orders",Number(t.orders))}${tile("Open orders",Number(t.open))}
-          ${tile("Average order",amount(t.average))}${tile("Cancelled",Number(t.cancelled))}
-        </div>
-        <div class="box stack">
-          ${showWallet ? pair("Added to wallet",amount(t.walletAdded))+pair("Used from wallet",amount(t.walletUsed)) : ""}
-          ${pair("First visit",t.first ? day(t.first) : "Not yet")}${pair("Last visit",t.last ? day(t.last) : "Not yet")}
-        </div>
-        ${t.services.length ? `<div class="box stack"><h3>Most used services</h3>${t.services.map(x=>pair(html(x.name),amount(x.amount))).join("")}</div>` : ""}`;
-    }).catch(error);
+    // The same profile as on the Customers screen: laundry, sales and rent together.
+    window.zipooCustomerProfile($("#person-stats"),{phone:c.phone||"",name:c.customer});
     back = () => directory().catch(error);
     if($("#person-orders")) $("#person-orders").onclick=()=>customerOrders(c,currency).catch(error);
   }
