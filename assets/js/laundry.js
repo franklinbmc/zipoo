@@ -475,10 +475,9 @@
     fill().catch(error);
   }
   // Price search and tap-to-add, used in the pop-up and on the order screen. Returns a redraw.
-  function priceShelf(box, count, add, manual){
+  function priceShelf(box, count, add){
     box.innerHTML=`<input type="search" class="price-search" aria-label="Search prices" placeholder="Search garment or service">
-      <div class="stack price-list"></div>
-      <button type="button" class="price-manual">Type a garment not listed</button>`;
+      <div class="stack price-list"></div>`;
     const input=$(".price-search",box), list=$(".price-list",box);
     const fill=()=>{
       const q=input.value.trim().toLowerCase(), groups=new Map();
@@ -491,20 +490,19 @@
       list.innerHTML=[...groups.values()].sort((x,y)=>x.name.localeCompare(y.name)).map(g=>`<section><h3 class="rate-group">${html(g.name)}</h3><div class="rate-card">${
         g.rates.map(r=>`<button type="button" class="rate-row" data-rate="${r.id}"><span>${html(r.garment)}</span><strong>${money(r.price)} / ${html(r.unit)}</strong>${
           count(r.id)?`<b class="count">${count(r.id)}</b>`:'<b class="count add">＋</b>'}</button>`).join("")}</div></section>`).join("")
-        || `<p class="muted">${state.rates.length?"No matching prices.":"Your price list is empty. Type the garment instead."}</p>`;
+        || `<p class="muted">${state.rates.length?"No matching prices.":"Your price list is empty. Add prices under ⋮ → Price list first."}</p>`;
       list.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>{ add(state.rates.find(r=>r.id==b.dataset.rate)); fill(); });
     };
     input.oninput=e=>{ e.stopPropagation(); fill(); };
     input.onkeydown=e=>{ if(e.key==="Enter") e.preventDefault(); };
-    $(".price-manual",box).onclick=manual;
     fill();
     return fill;
   }
   // Stays open so several garments can be tapped in one go.
-  function pickPrices(count, add, manual){
+  function pickPrices(count, add){
     const box=openPopup("Add garments",`<div class="stack"><div class="stack" id="pick-shelf"></div>
       <div class="actions sticky"><button type="button" class="primary" id="pick-done">Done</button></div></div>`);
-    priceShelf($("#pick-shelf",box), count, add, ()=>{ popup.close(); manual(); });
+    priceShelf($("#pick-shelf",box), count, add);
     $("#pick-done",box).onclick=()=>popup.close();
   }
   function editor(order=null, start={}){
@@ -636,8 +634,7 @@
         const row=fromRate(rate.id);
         if(row){ const qty=$("[name=qty]",row); qty.value=Number(qty.value)+1; calculate(); }
         else addLine({garment:rate.garment,service:rate.service,unit:rate.unit,price:rate.price,qty:1},rate.id);
-      },
-      ()=>{ const row=addLine(); $("[name=garment]",row).focus(); }];
+      }];
     $("#add").onclick=()=>pickPrices(...picker);
     (o.items||[]).forEach(item=>addLine(item, state.rates.find(r=>r.garment===item.garment && r.service===item.service && r.unit===item.unit && +r.price===+item.price)?.id));
     drawShelf=priceShelf($("#shelf"), ...picker);
