@@ -97,7 +97,7 @@ try {
     if (isset($_GET['customers'])) {
         $q = '%' . trim((string) $_GET['customers']) . '%';
         $stmt = $pdo->prepare('SELECT full_name, phone FROM tbl_customers WHERE business_id=? AND (full_name LIKE ? OR phone LIKE ?)
-            ORDER BY full_name LIMIT 10');
+            ORDER BY full_name LIMIT 50');
         $stmt->execute([$bid,$q,$q]);
         respond(200, ['customers' => $stmt->fetchAll()]);
     }

@@ -362,30 +362,147 @@
       <label>Receive into<select name="account">${state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("")}</select></label></div>
       <label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
   }
+  // Dates are typed and shown as dd/mm/yyyy, whatever the device's own format is.
+  const dmy = iso => iso ? iso.split("-").reverse().join("/") : "";
+  const isoDate = text => {
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim());
+    if (!m) return "";
+    const iso = `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
+    const date = new Date(iso + "T00:00:00Z");
+    return !Number.isNaN(+date) && date.toISOString().startsWith(iso) ? iso : "";
+  };
+  function openPopup(title, markup){
+    $("#prompt-title").textContent=title;
+    $("#prompt-warning").hidden=true;
+    const box=$("#prompt-content");
+    box.innerHTML=markup;
+    if(!popup.open) popup.showModal();
+    popup.scrollTop=0;
+    return box;
+  }
+  function pickCustomer(done){
+    const box=openPopup("Choose customer",`<div class="stack">
+      <input type="search" id="pick-search" aria-label="Search customers" placeholder="Search name or phone">
+      <div id="pick-list"><p class="muted">Loading…</p></div>
+      <button type="button" class="primary" id="pick-new">＋ New customer</button></div>`);
+    const input=$("#pick-search",box), list=$("#pick-list",box);
+    const choose=c=>{ done(c); popup.close(); };
+    let timer, seq=0;
+    const fill=async()=>{
+      const run=++seq, q=input.value.trim();
+      const {customers}=await api({customers:q});
+      if(run!==seq || !list.isConnected) return;
+      const rows=customers.map((c,i)=>`<button type="button" class="person" data-pick="${i}"><span><strong>${html(c.full_name)}</strong><small>${html(c.phone||"No phone")}</small></span></button>`);
+      // A walk-in can be served without saving a phone number.
+      if(q && !customers.some(c=>c.full_name.toLowerCase()===q.toLowerCase()))
+        rows.push(`<button type="button" class="person" data-walkin><span><strong>Use “${html(q)}”</strong><small>Walk-in, no phone number</small></span></button>`);
+      list.innerHTML=rows.length ? `<div class="rate-card">${rows.join("")}</div>` : '<p class="muted">No customers yet. Add one below.</p>';
+      list.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{
+        const c=customers[b.dataset.pick];
+        choose({customer:c.full_name,phone:c.phone||""});
+      });
+      const walkin=$("[data-walkin]",list);
+      if(walkin) walkin.onclick=()=>choose({customer:q.slice(0,120),phone:""});
+    };
+    input.oninput=()=>{ clearTimeout(timer); timer=setTimeout(()=>fill().catch(error),250); };
+    $("#pick-new",box).onclick=()=>{
+      const typed=input.value.trim();
+      const form=$("form",openPopup("New customer",`<form class="stack price-form">
+        <label>Name<input name="customer" required maxlength="120" autocomplete="off" value="${html(typed)}" placeholder="Customer name"></label>
+        <label>Phone<input name="phone" type="tel" required maxlength="30" autocomplete="off" placeholder="+255…"></label>
+        <div class="actions"><button type="button">Back</button><button class="primary">Save customer</button></div></form>`));
+      $('.actions button[type="button"]',form).onclick=()=>pickCustomer(done);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(busy) return;
+        busy=true;
+        try{
+          const data=values(form);
+          const result=await api({},{action:"add_customer",...data});
+          choose({customer:result.customer,phone:data.phone.trim()});
+        }catch(err){ error(err); }
+        finally{ busy=false; }
+      };
+    };
+    fill().catch(error);
+  }
+  // Stays open so several garments can be tapped in one go.
+  function pickPrices(count, add, manual){
+    const box=openPopup("Add garments",`<div class="stack">
+      <input type="search" id="pick-search" aria-label="Search prices" placeholder="Search garment or service">
+      <div class="stack" id="pick-list"></div>
+      <button type="button" id="pick-manual">Type a garment not listed</button>
+      <div class="actions sticky"><button type="button" class="primary" id="pick-done">Done</button></div></div>`);
+    const input=$("#pick-search",box), list=$("#pick-list",box);
+    const fill=()=>{
+      const q=input.value.trim().toLowerCase(), groups=new Map();
+      for(const r of state.rates){
+        if(q && !`${r.garment} ${r.service}`.toLowerCase().includes(q)) continue;
+        const id=serviceId(r);
+        if(!groups.has(id)) groups.set(id,{name:r.service.trim(),rates:[]});
+        groups.get(id).rates.push(r);
+      }
+      list.innerHTML=[...groups.values()].sort((x,y)=>x.name.localeCompare(y.name)).map(g=>`<section><h3 class="rate-group">${html(g.name)}</h3><div class="rate-card">${
+        g.rates.map(r=>`<button type="button" class="rate-row" data-rate="${r.id}"><span>${html(r.garment)}</span><strong>${money(r.price)} / ${html(r.unit)}</strong>${
+          count(r.id)?`<b class="count">${count(r.id)}</b>`:'<b class="count add">＋</b>'}</button>`).join("")}</div></section>`).join("")
+        || `<p class="muted">${state.rates.length?"No matching prices.":"Your price list is empty. Type the garment instead."}</p>`;
+      list.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>{ add(state.rates.find(r=>r.id==b.dataset.rate)); fill(); });
+    };
+    input.oninput=fill;
+    $("#pick-manual",box).onclick=()=>{ popup.close(); manual(); };
+    $("#pick-done",box).onclick=()=>popup.close();
+    fill();
+  }
   function editor(order=null, start={}){
     const requestKey=key(), o=order||start;
     show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
       <h3>Customer</h3>
-      <div class="grid"><label>Name<input name="customer" autocomplete="off" value="${html(o.customer)}" required maxlength="120" placeholder="Find or add"></label>
-      <label>Phone<input name="phone" type="tel" value="${html(o.phone)}" maxlength="30" placeholder="+255…"></label></div>
-      <div id="matches" hidden></div>
-      <label class="sms-switch box"><input type="checkbox" name="sms_enabled" ${Number(o.sms_enabled ?? 1)?"checked":""}>
-        <span>Text the customer about this order
-        <small>Received, ready for collection and collected. Each message uses 1 vendor SMS credit. Only enable this for customers who want updates.</small></span>
-      </label>
-      <div class="grid"><label>Pickup date<input name="due" type="date" required value="${o.due_date||state.tomorrow}"></label>
-      <label>Pickup time<input name="time" type="time" required value="${o.pickup_time?.slice(0,5)||"17:00"}"></label></div>
-      <label>Rack or bag number<input name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></label>
+      <input type="hidden" name="customer" value="${html(o.customer)}"><input type="hidden" name="phone" value="${html(o.phone)}">
+      <div id="who"></div>
+      <div class="sms-line">
+        <label><input type="checkbox" name="sms_enabled" ${Number(o.sms_enabled ?? 1)?"checked":""}> Text the customer about this order</label>
+        <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="sms-help">?</button>
+      </div>
+      <p class="muted" id="sms-help" hidden>The customer gets a message when the order is received, ready for collection and collected. Each message uses 1 SMS credit.</p>
       <h3>Garments & services</h3>${services}
       <div class="stack" id="lines"></div>
-      <button type="button" id="add">＋ Add another line</button>
+      <button type="button" id="add">＋ Add garments</button>
+      <div class="grid"><label>Pickup date<span class="date-field">
+        <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy" maxlength="10" required value="${dmy(o.due_date||state.tomorrow)}">
+        <input type="date" id="due-picker" aria-label="Choose pickup date" value="${o.due_date||state.tomorrow}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg></span></label>
+      <label>Pickup time<input name="time" type="time" required value="${o.pickup_time?.slice(0,5)||"17:00"}"></label></div>
+      <label>Rack or bag number<input name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></label>
       <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
       <div class="grid"><label>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       <label>Subtotal<strong id="subtotal"></strong></label></div>
       ${order?pair("Already paid",money(o.paid,o.currency)):paymentFields(0)}
       <div class="box stack"><h3 id="total"></h3><div id="due"></div></div>
-      <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`);
+      <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`, true);
     const form=$("#editor"), lines=$("#lines");
+    const who=()=>{
+      const name=form.elements.customer.value, phone=form.elements.phone.value;
+      $("#who").innerHTML=name
+        ? `<div class="chosen"><span><strong>${html(name)}</strong><small>${html(phone||"No phone number")}</small></span><button type="button" class="link" id="choose">Change</button></div>`
+        : '<button type="button" id="choose" class="choose">＋ Choose customer</button>';
+      $("#choose").onclick=()=>pickCustomer(c=>{ form.elements.customer.value=c.customer; form.elements.phone.value=c.phone; who(); });
+    };
+    who();
+    $(".help",form).onclick=e=>{
+      const help=$("#sms-help");
+      help.hidden=!help.hidden;
+      e.currentTarget.setAttribute("aria-expanded",String(!help.hidden));
+    };
+    const dueText=form.elements.dueText, duePicker=$("#due-picker");
+    dueText.oninput=()=>{
+      // Add the slashes while digits are typed.
+      if(/^\d{3,8}$/.test(dueText.value)) dueText.value=dueText.value.replace(/^(\d{2})(\d{1,2})(\d*)$/,(_,d,m,y)=>[d,m,y].filter(Boolean).join("/"));
+      else dueText.value=dueText.value.replace(/^(\d{2}\/\d{2})(\d+)$/,"$1/$2");
+      duePicker.value=isoDate(dueText.value);
+      dueText.setCustomValidity("");
+    };
+    duePicker.onclick=()=>{ try{ duePicker.showPicker(); }catch{} };
+    duePicker.onchange=()=>{ if(duePicker.value){ dueText.value=dmy(duePicker.value); dueText.setCustomValidity(""); } };
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     const calculate=()=>{
       let subtotal=0;
@@ -394,6 +511,8 @@
         const amount=Math.round(cents(line.qty)*cents(line.price)/100);
         subtotal+=amount;
         $(".lineTotal",row).innerHTML=money(amount/100,o.currency);
+        $(".lineName",row).textContent=line.garment || "New garment";
+        $(".lineInfo",row).innerHTML=[html(line.service), +line.price ? `${money(line.price,o.currency)} / ${html(line.unit)}` : ""].filter(Boolean).join(" · ");
         $("[name=qty]",row).step=line.unit==="pc"?"1":"0.01";
         $("[name=qty]",row).min=line.unit==="pc"?"1":"0.01";
       }
@@ -404,52 +523,43 @@
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
       $("#due").className=due<0?"danger":"";
     };
-    const addLine=(item={})=>{
+    const addLine=(item={}, rate="")=>{
       const row=document.createElement("section");
-      row.className="box stack";
-      row.innerHTML=`<div class="pair"><strong class="lineTotal"></strong><button type="button" class="link">Remove</button></div>
-        ${state.rates.length?`<label>Apply saved rate<select class="preset"><option value="">Custom price</option>${state.rates.map(r=>`<option value="${r.id}">${html(r.garment)} · ${html(r.service)} · ${money(r.price)} / ${r.unit}</option>`).join("")}</select></label>`:""}
-        ${basicFields(item)}<div class="three"><label>Quantity<input name="qty" type="number" max="1000" inputmode="decimal" required value="${html(+item.qty||1)}"></label>
-        ${units(item.unit)}${price(item)}</div>
-        <label>Colour, brand or marks<input name="details" maxlength="160" value="${html(item.details)}" placeholder="Blue, embroidered collar…"></label>`;
+      row.className="box stack line";
+      if(rate) row.dataset.rate=rate;
+      row.innerHTML=`<div class="pair"><span><strong class="lineName"></strong><small class="lineInfo"></small></span><strong class="lineTotal"></strong></div>
+        <div class="pair"><label class="qty">Quantity<input name="qty" type="number" max="1000" inputmode="decimal" required value="${html(+item.qty||1)}"></label>
+          <button type="button" class="link remove">Remove</button></div>
+        <details${item.garment?"":" open"}><summary>Edit details</summary><div class="stack">
+          ${basicFields(item)}<div class="grid">${units(item.unit)}${price(item)}</div>
+          <label>Colour, brand or marks<input name="details" maxlength="160" value="${html(item.details)}" placeholder="Blue, embroidered collar…"></label></div></details>`;
       lines.append(row);
-      $("button",row).onclick=()=>{if(lines.children.length>1){row.remove();calculate();}else error(new Error("Keep at least one line."));};
-      const select=$(".preset",row);
-      if(select) select.onchange=()=>{
-        const r=state.rates.find(r=>r.id==select.value);
-        if(!r)return;
-        for(const k of ["garment","service","price","unit"]) $(`[name=${k}]`,row).value=k==="price"?grouped(Number(r[k])):r[k];
-        calculate();
-      };
+      $(".remove",row).onclick=()=>{ row.remove(); calculate(); };
       calculate();
+      return row;
     };
-    (o.items?.length?o.items:[{}]).forEach(addLine);
-    $("#add").onclick=()=>{addLine();$("input",lines.lastElementChild).focus();};
+    const fromRate=id=>lines.querySelector(`[data-rate="${id}"]`);
+    $("#add").onclick=()=>pickPrices(
+      id=>Number(fromRate(id)?.querySelector("[name=qty]").value||0),
+      rate=>{
+        const row=fromRate(rate.id);
+        if(row){ const qty=$("[name=qty]",row); qty.value=Number(qty.value)+1; calculate(); }
+        else addLine({garment:rate.garment,service:rate.service,unit:rate.unit,price:rate.price,qty:1},rate.id);
+      },
+      ()=>{ const row=addLine(); $("[name=garment]",row).focus(); });
+    (o.items||[]).forEach(item=>addLine(item, state.rates.find(r=>r.garment===item.garment && r.service===item.service && r.unit===item.unit && +r.price===+item.price)?.id));
+    calculate();
     form.oninput=calculate;
-    let searchTimer,sequence=0;
-    for(const field of [form.elements.customer,form.elements.phone]){
-      field.oninput=()=>{
-        const seq=++sequence, q=field.value.trim(), matches=$("#matches");
-        matches.hidden=true;clearTimeout(searchTimer);
-        if(q.length<2)return;
-        searchTimer=setTimeout(async()=>{
-          try{
-            const {customers}=await api({customers:q});
-            if(seq!==sequence || !form.isConnected)return;
-            matches.replaceChildren(...customers.map(c=>{
-              const b=document.createElement("button");
-              b.type="button";b.textContent=`${c.full_name} ${c.phone||""}`;
-              b.onclick=()=>{form.elements.customer.value=c.full_name;form.elements.phone.value=c.phone||"";matches.hidden=true;};
-              return b;
-            }));
-            matches.hidden=!customers.length;
-          }catch(err){error(err);}
-        },250);
-      };
-    }
+    // A missing value inside a closed line has to be shown before the browser can point at it.
+    form.addEventListener("invalid",e=>{ const d=e.target.closest("details"); if(d) d.open=true; },true);
     form.onsubmit=e=>{
       e.preventDefault();
       const data=values(form);
+      data.due=isoDate(data.dueText);
+      delete data.dueText;
+      if(!data.customer) return error(new Error("Choose a customer."));
+      if(!lines.children.length) return error(new Error("Add at least one garment."));
+      if(!data.due){ dueText.setCustomValidity("Enter the date as dd/mm/yyyy."); dueText.reportValidity(); return; }
       data.sms_enabled = form.elements.sms_enabled.checked;
       save({...data,action:order?"edit":"create",id:o.id,revision:o.revision,key:requestKey,items:[...lines.children].map(itemValues)});
     };

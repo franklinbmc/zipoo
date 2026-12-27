@@ -163,3 +163,23 @@ nav.rate-filter button[aria-pressed=true]{background:var(--soft);border-color:va
 .rate-card .person{display:flex;align-items:center;min-height:62px;padding:12px 16px;border:0;border-radius:0;background:transparent}
 .rate-card .person+.person{border-top:1px solid var(--line)}
 #person-search{min-height:48px;border-radius:12px}
+#editor h3{margin-top:4px}
+.choose{width:100%;min-height:54px;border-style:dashed;color:var(--blue)}
+.chosen{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--base)}
+.chosen>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.chosen strong{display:block}
+.sms-line{display:flex;align-items:center;gap:10px}
+.sms-line label{display:flex;align-items:center;gap:10px;font-size:15px;cursor:pointer}
+.sms-line input{width:19px;height:19px;min-height:0;margin:0;accent-color:var(--blue);flex:none}
+.sms-line .help{width:28px;height:28px;min-height:0;padding:0;border-radius:50%;flex:none;color:var(--blue)}
+#sms-help{font-size:13px;margin:-6px 0 0}
+.date-field{display:block;position:relative}
+.date-field>input:first-child{padding-right:52px}
+.date-field #due-picker{position:absolute;top:0;right:0;width:46px;height:100%;opacity:0;cursor:pointer;padding:0}
+.date-field svg{position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted)}
+.line .qty{max-width:140px}
+.line summary{cursor:pointer;color:var(--blue);font-size:14px;font-weight:600}
+.line details>.stack{margin-top:12px}
+.count{flex:none;min-width:28px;height:28px;display:grid;place-items:center;border-radius:14px;background:var(--blue);color:white;font-size:13px}
+.count.add{background:var(--soft);color:var(--blue)}
+#pick-search{min-height:48px;border-radius:12px}
