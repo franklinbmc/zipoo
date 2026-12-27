@@ -109,6 +109,12 @@
   };
   $("#rates").onclick=()=>prices();
   $("#new").onclick=()=>editor();
+  const menu=$("#menu"), more=$("#more");
+  const openMenu=open=>{ menu.hidden=!open; more.setAttribute("aria-expanded",String(open)); };
+  more.onclick=()=>openMenu(menu.hidden);
+  // Choosing an item, tapping elsewhere or pressing Escape closes the menu.
+  document.addEventListener("click",e=>{ if(!more.contains(e.target)) openMenu(false); });
+  document.addEventListener("keydown",e=>{ if(e.key==="Escape") openMenu(false); });
   $("#customers").onclick=()=>directory().catch(error);
   $("#report").onclick=()=>report().catch(error);
   const units = unit => `<label>Unit<select name="unit"><option value="pc">Piece</option><option value="kg" ${unit==="kg"?"selected":""}>kg</option></select></label>`;

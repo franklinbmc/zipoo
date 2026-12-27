@@ -7,10 +7,10 @@
   <title>Dry Cleaning &amp; Laundry · Zipoo</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/assets/css/laundry.css?v=5">
+  <link rel="stylesheet" href="/assets/css/laundry.css?v=6">
   <script src="/assets/js/offline.js?v=6"></script>
-  <script defer src="/assets/js/laundry.js?v=3"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=3">
+  <script defer src="/assets/js/laundry.js?v=4"></script>
+  <link rel="stylesheet" href="/assets/css/dark.css?v=4">
   <script src="/assets/js/theme.js?v=1"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -20,6 +20,12 @@
       <a class="back" href="/dashboard" aria-label="Back to dashboard"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></a>
       <div class="identity"><h1>Laundry</h1><span id="business">Zipoo</span></div>
       <button id="new" class="back" aria-label="New order" disabled><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="more" class="back" aria-label="More options" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M12 5h.01M12 12h.01M12 19h.01"/></svg></button>
+      <div id="menu" hidden>
+        <button id="rates" disabled>Price list</button>
+        <button id="customers" disabled>Customers</button>
+        <button id="report" disabled>Reports</button>
+      </div>
     </header>
     <p id="wallet" class="muted" hidden></p>
     <p id="error" role="alert" hidden></p>
@@ -30,11 +36,6 @@
       <div><span>Payments today</span><strong id="received">–</strong></div>
       <button data-filter="unpaid"><span>Outstanding</span><strong id="balance">–</strong></button>
     </section>
-    <nav class="module-links" aria-label="Laundry sections">
-      <button id="rates" disabled><strong>Price list</strong><small>Garments and rates</small></button>
-      <button id="customers" disabled><strong>Customers</strong><small>Visits and balances</small></button>
-      <button id="report" disabled><strong>Reports</strong><small>Sales and payments</small></button>
-    </nav>
     <section class="board">
       <div class="toolbar">
         <h2>Orders</h2>
