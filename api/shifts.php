@@ -122,7 +122,8 @@ try {
             }
             $totals = shift_sales_totals($pdo, $businessId, (int) $shift['id']);
             $out = shift_payload($shift, $totals);
-            $out['expected_cash'] = round((float) $shift['opening_balance'] + $totals['cash_sales'], 2);
+            $out['wallet_cash'] = shift_wallet_cash($pdo, $businessId, $shift, $totals['cash_sales']);
+            $out['expected_cash'] = round((float) $shift['opening_balance'] + $totals['cash_sales'] + $out['wallet_cash'], 2);
             respond(200, ['ok' => true, 'shift' => $out, 'accounts' => $funds['accounts'], 'summary' => $funds['summary']]);
         }
 
@@ -236,7 +237,8 @@ try {
         $closing = round((float) ($_POST['closing_balance'] ?? 0), 2);
         $notes = trim((string) ($_POST['notes'] ?? ''));
         $totals = shift_sales_totals($pdo, $businessId, (int) $shift['id']);
-        $expectedCash = round((float) $shift['opening_balance'] + $totals['cash_sales'], 2);
+        $walletCash = shift_wallet_cash($pdo, $businessId, $shift, $totals['cash_sales']);
+        $expectedCash = round((float) $shift['opening_balance'] + $totals['cash_sales'] + $walletCash, 2);
         $variance = round($closing - $expectedCash, 2);
 
         $pdo->prepare(
@@ -254,6 +256,7 @@ try {
             'shift_id' => (int) $shift['id'],
             'opening_balance' => (float) $shift['opening_balance'],
             'cash_sales' => $totals['cash_sales'],
+            'wallet_cash' => $walletCash,
             'expected_cash' => $expectedCash,
             'closing_balance' => $closing,
             'variance' => $variance,

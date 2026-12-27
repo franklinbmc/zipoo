@@ -536,7 +536,7 @@
         sh.sales_total = round2(num(sh.sales_total) + s.total_amount);
         sh.sales_count = num(sh.sales_count) + 1;
         if (accountType(s.payment_method) === "cash") sh.cash_sales = round2(num(sh.cash_sales) + s.settled);
-        sh.expected_cash = round2(num(sh.opening_balance) + num(sh.cash_sales));
+        sh.expected_cash = round2(num(sh.opening_balance) + num(sh.cash_sales) + num(sh.wallet_cash));
       };
       if (action === "current") {
         bumpShift(d.shift);
@@ -1023,11 +1023,11 @@
     if (!view || !view.shift || view.shift.status !== "open") return fail(422, "No open shift to close.");
     const sh = view.shift;
     const closing = round2(num(f.closing_balance));
-    const expected = round2(num(sh.opening_balance) + num(sh.cash_sales));
+    const expected = round2(num(sh.opening_balance) + num(sh.cash_sales) + num(sh.wallet_cash));
     const variance = round2(closing - expected);
     const closedShift = { ...sh, status: "closed", closed_at: sqlNow(), closing_balance: closing, expected_cash: expected, variance, notes: (f.notes || "").trim() };
     const summary = {
-      shift_id: sh.id, opening_balance: num(sh.opening_balance), cash_sales: num(sh.cash_sales), expected_cash: expected,
+      shift_id: sh.id, opening_balance: num(sh.opening_balance), cash_sales: num(sh.cash_sales), wallet_cash: num(sh.wallet_cash), expected_cash: expected,
       closing_balance: closing, variance, sales_total: num(sh.sales_total), sales_count: num(sh.sales_count),
     };
     return {

@@ -39,6 +39,28 @@ function load_shift_business_group_settings(PDO $pdo, int $businessId, string $g
 }
 
 /**
+ * Cash customers put into their wallets while this cashier's shift was open. It is in the drawer,
+ * but it is not a sale. A closed shift keeps what was counted then, inside its expected cash.
+ */
+function shift_wallet_cash(PDO $pdo, int $businessId, array $shift, float $cashSales): float
+{
+    if ($shift['expected_cash'] !== null) {
+        return max(0.0, round((float) $shift['expected_cash'] - (float) $shift['opening_balance'] - $cashSales, 2));
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT COALESCE(SUM(w.amount), 0) FROM tbl_laundry_wallet w
+            JOIN tbl_account_transactions t ON t.id = w.txn_id AND t.business_id = w.business_id
+            JOIN tbl_accounts a ON a.id = t.account_id AND a.type = "cash"
+            WHERE w.business_id = ? AND w.user_id = ? AND w.created_at >= ?');
+        $stmt->execute([$businessId, (int) $shift['user_id'], $shift['opened_at']]);
+        return (float) $stmt->fetchColumn();
+    } catch (PDOException $e) {
+        if ($e->getCode() === '42S02') return 0.0; // Nobody has used a wallet yet.
+        throw $e;
+    }
+}
+
+/**
  * Retrieves comprehensive report data for a specific shift including
  * cash reconciliation, payment method totals, and all sold items.
  */
@@ -115,9 +137,10 @@ function get_shift_report_data(PDO $pdo, int $businessId, int $shiftId): ?array
 
     $openingBalance = (float) $shift['opening_balance'];
     $cashSales = (float) ($salesSummary['cash_sales'] ?? 0);
+    $walletCash = shift_wallet_cash($pdo, $businessId, $shift, $cashSales);
     $expectedCash = $shift['expected_cash'] !== null 
         ? (float) $shift['expected_cash'] 
-        : round($openingBalance + $cashSales, 2);
+        : round($openingBalance + $cashSales + $walletCash, 2);
     
     $closingBalance = $shift['closing_balance'] !== null ? (float) $shift['closing_balance'] : null;
     $variance = $shift['variance'] !== null 
@@ -132,6 +155,7 @@ function get_shift_report_data(PDO $pdo, int $businessId, int $shiftId): ?array
             'closed_at' => $shift['closed_at'] !== null ? (string) $shift['closed_at'] : null,
             'opening_balance' => $openingBalance,
             'closing_balance' => $closingBalance,
+            'wallet_cash' => $walletCash,
             'expected_cash' => $expectedCash,
             'variance' => $variance,
             'notes' => (string) ($shift['notes'] ?? ''),
@@ -177,6 +201,7 @@ function generate_shift_pdf_html(array $data): string
     $openingBal = number_format($shift['opening_balance'], 2);
     $cashSales = number_format($summary['cash_sales'], 2);
     $expectedCash = number_format($shift['expected_cash'], 2);
+    $walletCash = number_format($shift['wallet_cash'], 2);
     $closingBal = $shift['closing_balance'] !== null ? number_format($shift['closing_balance'], 2) : '—';
 
     $varVal = $shift['variance'] ?? 0.0;
@@ -351,6 +376,10 @@ function generate_shift_pdf_html(array $data): string
             <td style='color: #475569;'>Cash Sales (Collected in Drawer):</td>
             <td class='text-right'><strong>+ TZS {$cashSales}</strong></td>
           </tr>
+          <tr>
+            <td style='color: #475569;'>Cash Added to Customer Wallets:</td>
+            <td class='text-right'><strong>+ TZS {$walletCash}</strong></td>
+          </tr>
           <tr style='border-top: 1px solid #cbd5e1;'>
             <td style='padding-top: 5px; font-weight: bold; color: #0d2b5b;'>Expected Cash in Drawer:</td>
             <td class='text-right' style='padding-top: 5px; font-weight: bold; color: #0d2b5b;'>TZS {$expectedCash}</td>
@@ -503,17 +532,19 @@ function export_shift_excel(array $data): void
     $sheet->setCellValue('E5', $shift['opening_balance']);
     $sheet->setCellValue('D6', 'Cash Sales');
     $sheet->setCellValue('E6', $summary['cash_sales']);
-    $sheet->setCellValue('D7', 'Expected Cash');
-    $sheet->setCellValue('E7', $shift['expected_cash']);
-    $sheet->setCellValue('D8', 'Counted Closing Cash');
-    $sheet->setCellValue('E8', $shift['closing_balance'] !== null ? $shift['closing_balance'] : '—');
-    $sheet->setCellValue('D9', 'Variance');
-    $sheet->setCellValue('E9', $shift['variance'] !== null ? $shift['variance'] : '—');
+    $sheet->setCellValue('D7', 'Wallet Cash');
+    $sheet->setCellValue('E7', $shift['wallet_cash']);
+    $sheet->setCellValue('D8', 'Expected Cash');
+    $sheet->setCellValue('E8', $shift['expected_cash']);
+    $sheet->setCellValue('D9', 'Counted Closing Cash');
+    $sheet->setCellValue('E9', $shift['closing_balance'] !== null ? $shift['closing_balance'] : '—');
+    $sheet->setCellValue('D10', 'Variance');
+    $sheet->setCellValue('E10', $shift['variance'] !== null ? $shift['variance'] : '—');
 
-    $sheet->getStyle('D5:D9')->getFont()->setBold(true);
-    $sheet->getStyle('E5:E7')->getNumberFormat()->setFormatCode('#,##0.00');
+    $sheet->getStyle('D5:D10')->getFont()->setBold(true);
+    $sheet->getStyle('E5:E8')->getNumberFormat()->setFormatCode('#,##0.00');
     if ($shift['closing_balance'] !== null) {
-        $sheet->getStyle('E8:E9')->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->getStyle('E9:E10')->getNumberFormat()->setFormatCode('#,##0.00');
     }
 
     // Section 2: Payment Method Breakdown
@@ -651,6 +682,7 @@ function send_shift_email_report(PDO $pdo, array $data, string $recipientEmail):
         $opening = number_format($shift['opening_balance'], 2);
         $cashSales = number_format($summary['cash_sales'], 2);
         $expected = number_format($shift['expected_cash'], 2);
+        $walletCash = number_format($shift['wallet_cash'], 2);
         $counted = $shift['closing_balance'] !== null ? number_format($shift['closing_balance'], 2) : '—';
         $var = $shift['variance'] !== null ? number_format($shift['variance'], 2) : '—';
         $salesTot = number_format($summary['total_sales'], 2);
@@ -670,6 +702,7 @@ function send_shift_email_report(PDO $pdo, array $data, string $recipientEmail):
               <tr><td><strong>Shift Closed:</strong></td><td style='text-align: right;'>{$shift['closed_at']}</td></tr>
               <tr><td style='padding-top: 8px;'><strong>Total Sales:</strong></td><td style='text-align: right; padding-top: 8px; font-weight: bold; color: #0d2b5b;'>TZS {$salesTot}</td></tr>
               <tr><td><strong>Cash Sales:</strong></td><td style='text-align: right;'>TZS {$cashSales}</td></tr>
+              <tr><td><strong>Wallet Cash:</strong></td><td style='text-align: right;'>TZS {$walletCash}</td></tr>
               <tr><td><strong>Expected Cash:</strong></td><td style='text-align: right;'>TZS {$expected}</td></tr>
               <tr><td><strong>Counted Closing Cash:</strong></td><td style='text-align: right;'>TZS {$counted}</td></tr>
               <tr><td><strong>Variance:</strong></td><td style='text-align: right; font-weight: bold;'>TZS {$var}</td></tr>

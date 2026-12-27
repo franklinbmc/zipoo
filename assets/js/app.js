@@ -8096,6 +8096,8 @@ const setupSalesPage = () => {
     if (closeShiftAccounts) closeShiftAccounts.innerHTML = shiftAccounts.map((a) => `<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:3px;"><span style="color:var(--color-muted);">${escH(a.name)}</span><strong>${formatCurrency(a.balance)}</strong></div>`).join("") || `<div style="font-size:0.82rem;color:var(--color-muted);">No accounts.</div>`;
     if (csOpening) csOpening.textContent = formatCurrency(currentShift.opening_balance || 0);
     if (csCashSales) csCashSales.textContent = formatCurrency(currentShift.cash_sales || 0);
+    const csWallet = document.querySelector("[data-cs-wallet-cash]");
+    if (csWallet) csWallet.textContent = formatCurrency(currentShift.wallet_cash || 0);
     if (csExpected) csExpected.textContent = formatCurrency(currentShift.expected_cash || 0);
     if (closeShiftAmount) closeShiftAmount.value = "";
     if (csVariance) csVariance.textContent = formatCurrency(0 - (currentShift.expected_cash || 0));
@@ -8144,6 +8146,8 @@ const setupSalesPage = () => {
     }
     if (sumTotalSales) sumTotalSales.textContent = formatCurrency(s.sales_total || 0);
     if (sumCashSales) sumCashSales.textContent = formatCurrency(s.cash_sales || 0);
+    const sumWallet = document.querySelector("[data-sum-wallet-cash]");
+    if (sumWallet) sumWallet.textContent = formatCurrency(s.wallet_cash || 0);
     if (sumExpected) sumExpected.textContent = formatCurrency(s.expected_cash || 0);
     if (sumCounted) sumCounted.textContent = formatCurrency(s.closing_balance || 0);
     if (sumVariance) {
