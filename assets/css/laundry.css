@@ -260,4 +260,5 @@ main .board{margin-top:14px}
 .ticket .short{display:none}
 @media(min-width:681px){.ticket small{display:inline;margin-left:6px}}
 @media(max-width:680px){.ticket{padding-block:4px}.ticket .short{display:inline}}
-.ticket .ref{color:var(--muted);font-size:12px;margin-right:2px}
+.ticket .who strong,.ticket .who .ref{display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.ticket .ref{color:var(--muted);font-size:12px}

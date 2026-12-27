@@ -120,7 +120,7 @@
     $("#orders").innerHTML=state.orders.map(o=>{
       const due = cents(o.total)-cents(o.paid);
       return `<button class="columns ticket" data-id="${o.id}">
-        <span><span class="ref">${html(ticket(o))}</span> <strong>${html(o.customer)}</strong> <small>${html(o.phone)}</small></span>
+        <span class="who"><strong>${html(o.customer)}</strong><span class="ref">${html(ticket(o))} <small>${html(o.phone)}</small></span></span>
         <span>${html(o.garments)}${o.rack ? ` <small>Rack ${html(o.rack)}</small>`:""}</span>
         <span class="${+o.overdue?"danger":""}" title="${+o.overdue?"Overdue":"Pickup"}"><span class="long">${pickup(o)}</span><span class="short">${day(o.due_date).replace(/ \d{4}$/,"")}</span></span>
         ${badge(o.stage)}
