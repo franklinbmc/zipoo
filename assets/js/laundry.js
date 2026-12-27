@@ -929,7 +929,26 @@
       <h3>${pair("Balance",fmt(due/100))}</h3></div>`}
     </div>`;
   }
-  function print(o,tags){
+  // A4 printing: the PDF in a modal. Phones that cannot show a PDF in a page see the same sheet, ready to print.
+  async function a4(o,tags){
+    const address=format=>`/api/laundry.php?business=${state.bid}&document=${o.id}&tags=${tags?1:""}&format=${format}`;
+    const fetched=async format=>{
+      const response=await fetch(address(format),{cache:"no-store"});
+      if(!response.ok) throw new Error("Could not prepare the printout.");
+      return response.blob();
+    };
+    const box=openPopup(`${tags?"Tags":"Receipt"} ${ticket(o)}`,`<div class="stack a4">
+      <iframe title="A4 printout"></iframe>
+      <div class="actions"><a class="action-link" download="${html(ticket(o))}${tags?"-tags":""}.pdf">Download PDF</a><button type="button" class="primary" disabled>Print</button></div></div>`);
+    const frame=$("iframe",box), link=$("a",box), button=$("button",box);
+    const pdf=URL.createObjectURL(await fetched("pdf"));
+    link.href=pdf;
+    frame.onload=()=>{ button.disabled=false; };
+    frame.src=navigator.pdfViewerEnabled ? pdf : URL.createObjectURL(await fetched("html"));
+    button.onclick=()=>{ frame.contentWindow.focus(); frame.contentWindow.print(); };
+  }
+  async function print(o,tags){
+    if(state.printer==="a4") return a4(o,tags).catch(error);
     const root=$("#print");
     root.innerHTML=tags ? (o.items.length?o.items:[{garment:o.garments,qty:1,unit:"pc"}]).map((line,index)=>{
       const count=line.unit==="pc"?Number(line.qty):1;
@@ -940,7 +959,10 @@
     }).join("") : `<h2>${html(state.name)}</h2><h3>Laundry · ${ticket(o)}</h3>
       <p>Received ${html(o.created_at)}</p>${receipt(o)}
       ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(e.created_at)} · ${html(e.account||"Wallet")} · ${money(e.amount,o.currency)}</p>`).join("")}
+      ${o.qr?`<div class="track"><img src="${html(o.qr)}" alt="QR code"><br><small>Scan to check your order status<br>${html(o.track)}</small></div>`:""}
       <div class="tag">Bring this ticket when collecting your order.</div>`;
+    // The QR picture must be ready before the print window takes the page.
+    await $("img",root)?.decode().catch(()=>{});
     sheet.close();
     window.print();
     sheet.showModal();
@@ -1071,6 +1093,7 @@
       ${stage===2 && remaining>0?`<p class="muted">Settle the balance before handing over this order.</p>`:""}
       <div class="actions">
         <button id="receipt">Print receipt</button>
+        ${o.whatsapp?`<a class="action-link" href="${html(o.whatsapp)}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a>`:""}
         ${open?`<button id="tags">Print tags</button>`:""}
         ${stage===2?`<button id="copy">Copy pickup message</button>`:""}
       </div>

@@ -35,7 +35,8 @@ function laundry_sms_message(array $o): string
     $ticket = ($o['ref'] ?? '') ?: 'L-' . str_pad((string) $o['id'], 5, '0', STR_PAD_LEFT);
     $pickup = (new DateTimeImmutable($o['due_date']))->format('d M Y') . ($o['pickup_time'] ? ' ' . substr($o['pickup_time'], 0, 5) : '');
     $details = match ((int) $o['stage']) {
-        0 => "Laundry $ticket received. Pickup: $pickup. Balance: $balance.",
+        0 => "Laundry $ticket received. Pickup: $pickup. Balance: $balance."
+            . (empty($o['public_token']) ? '' : ' Track: ' . laundry_track_url($o['public_token'])),
         2 => "Laundry $ticket is ready for collection. Balance: $balance. Please bring your ticket.",
         3 => "Laundry $ticket has been collected. Thank you for choosing us!",
     };
@@ -172,6 +173,7 @@ function laundry_sms_dispatch(PDO $pdo, int $bid, int $id, ?int $retryAttempt = 
             $job['account_id'] = $order['account_id'];
             $phone = laundry_sms_phone((string) $order['phone']);
             $config = $phone ? laundry_sms_config($pdo,$bid) : [];
+            if ((int) $order['stage'] === 0) $order['public_token'] = laundry_track_token($pdo, $bid, (int) $order['id']);
             $message = laundry_sms_message($order);
             ++$job['attempts'];
             if (!$phone) $status = 'no_phone';

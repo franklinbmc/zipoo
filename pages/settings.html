@@ -108,6 +108,7 @@
         </details>
         <label class="set-row"><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13.5A9 9 0 0 1 10.5 3a9 9 0 1 0 10.5 10.5z"/></svg></span><span class="set-label">Dark mode</span><input class="set-switch" type="checkbox" role="switch" data-theme-switch></label>
         <button class="set-row" type="button" data-open-language-modal><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></g></svg></span><span class="set-label">Language</span><strong class="set-value" data-settings-language-label>English</strong><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="set-row" type="button" data-print-row hidden><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v5H7zM4 9h16a2 2 0 0 1 2 2v6h-4v-3H6v3H2v-6a2 2 0 0 1 2-2zm4 7h8v5H8z"/></svg></span><span class="set-label">Printing</span><strong class="set-value" data-print-value>Thermal</strong><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <details hidden>
           <summary class="set-row"><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></span><span class="set-label" data-i18n="register.modules">Business modules</span><span></span><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
           <div data-module-settings style="padding:4px 16px"></div>
@@ -488,6 +489,32 @@
     </section>
   </div>
 
+  <!-- Printing Modal -->
+  <div class="fullscreen-modal" hidden data-print-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="print-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-print-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="print-title">Printing</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <form class="fullscreen-body">
+        <p style="color:var(--color-muted);margin:0 0 10px;">Choose how receipts and tags print, for everyone in this business.</p>
+        <label class="checkbox-label" style="display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;">
+          <input type="radio" name="printer" value="thermal" style="width:20px;height:20px;min-height:0;flex:0 0 auto;">
+          <span><strong>Thermal printer</strong><br><small>Narrow receipt roll</small></span>
+        </label>
+        <label class="checkbox-label" style="display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;margin-bottom:14px;">
+          <input type="radio" name="printer" value="a4" style="width:20px;height:20px;min-height:0;flex:0 0 auto;">
+          <span><strong>Normal printer (A4)</strong><br><small>Opens a PDF you can print or download</small></span>
+        </label>
+        <p class="inline-error" hidden data-print-error></p>
+        <button class="btn btn-primary full" type="submit">Save</button>
+      </form>
+    </section>
+  </div>
+
   <!-- General Preferences Modal -->
   <div class="fullscreen-modal" hidden data-general-settings-modal>
     <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="general-settings-title">
@@ -573,6 +600,7 @@
   </div>
 
   <script src="/assets/js/app.js?v=194" defer></script>
+  <script src="/assets/js/print-settings.js?v=1" defer></script>
   <script src="/assets/js/account-deactivate.js?v=1" defer></script>
 </body>
 </html>

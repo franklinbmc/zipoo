@@ -33,6 +33,9 @@ AddType application/vnd.android.package-archive .apk
   RewriteRule ^laundry/?$ pages/laundry.html [L]
   RewriteRule ^real-?estate/?$ pages/realestate.html [L]
 
+  # Public order status (receipt QR code and SMS link).
+  RewriteRule ^t/([a-z0-9]{10})/?$ track.php?t=$1 [L]
+
   # SaaS admin routes.
   RewriteRule ^saas/?$ saas/index.html [L]
   RewriteRule ^saas/login/?$ saas/login.html [L]

@@ -4,6 +4,7 @@ require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/modules_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/laundry_lib.php';
+require_once __DIR__ . '/print_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -123,6 +124,18 @@ try {
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'GET') respond(405, ['message' => 'Use GET or POST.']);
     if (isset($_GET['business']) && (int) $_GET['business'] !== $bid) respond(409, ['message' => 'Business changed. Reload this page.']);
+    if (isset($_GET['document'])) {
+        require_once __DIR__ . '/laundry_print_lib.php';
+        $html = laundry_print_html(laundry_order($pdo, $bid, (int) $_GET['document']), $business, !empty($_GET['tags']));
+        if (($_GET['format'] ?? '') === 'pdf') {
+            $pdf = laundry_print_pdf($html);
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: inline; filename="laundry-' . (int) $_GET['document'] . '.pdf"');
+        }
+        else header('Content-Type: text/html; charset=utf-8');
+        echo $pdf ?? $html;
+        exit;
+    }
     if (isset($_GET['id'])) respond(200, ['order' => laundry_order($pdo, $bid, (int) $_GET['id'])]);
     if (isset($_GET['customers'])) {
         $q = '%' . trim((string) $_GET['customers']) . '%';
@@ -257,7 +270,7 @@ try {
     $setup = (json_decode((string) $stmt->fetchColumn(), true) ?: []) + laundry_setup();
     $next_number = laundry_next_number($pdo, $bid);
     $setup['services'] = (object) $setup['services'];
-    respond(200, compact('setup','next_number','accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
+    respond(200, ['printer'=>business_printer($pdo,$bid)] + compact('setup','next_number','accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
         ['sms_balance'=>laundry_sms_wallet($pdo,$bid), 'name'=>$business['business_name'], 'today'=>$now->format('Y-m-d'), 'tomorrow'=>$now->modify('+1 day')->format('Y-m-d')]);
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

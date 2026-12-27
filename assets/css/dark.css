@@ -220,6 +220,7 @@ html[data-theme=dark] .dashboard-kpi-icon.warning{background:hsl(41,42%,18%);col
 html[data-theme=dark] .metrics>div span{color:hsl(216,85%,90%)}
 html[data-theme=dark] [role=alert]{background:hsl(11,42%,18%);color:hsl(8,68%,68%)}
 html[data-theme=dark] .kpis .owes strong{color:hsl(4,74%,68%)}
+html[data-theme=dark] .a4 iframe{background:hsl(220,24%,13%)}
 html[data-theme=dark] .fullscreen-modal,html[data-theme=dark] .fullscreen-modal .fullscreen-panel{background:hsl(220,28%,8%)}
 html[data-theme=dark] .fullscreen-modal .fullscreen-header{background:hsl(220,28%,8%)}
 html[data-theme=dark] .fullscreen-modal .fullscreen-header h2{color:hsl(215,25%,92%)}

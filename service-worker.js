@@ -8,7 +8,7 @@
  *  - /api/ requests are NOT handled here: assets/js/offline.js caches API data
  *    in IndexedDB and queues offline writes.
  */
-const CACHE_NAME = "zipoo-offline-v70";
+const CACHE_NAME = "zipoo-offline-v71";
 
 const PAGES = [
   "./index.html",
@@ -51,6 +51,7 @@ const ASSETS = [
   "./assets/js/pull-refresh.js",
   "./assets/css/dark.css",
   "./assets/js/offline.js",
+  "./assets/js/print-settings.js",
   "./assets/js/saas.js",
   "./sf-pro-display/SFPRODISPLAYREGULAR.OTF",
   "./sf-pro-display/SFPRODISPLAYMEDIUM.OTF",
@@ -160,6 +161,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Public order status pages always come from the network.
+  if (/\/t\/[a-z0-9]+\/?$/.test(url.pathname)) return;
 
   // API data is handled by assets/js/offline.js. Only give offline downloads a friendly page.
   if (url.pathname.includes("/api/")) {

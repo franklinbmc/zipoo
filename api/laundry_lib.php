@@ -5,6 +5,7 @@ require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/billing_lib.php';
 require_once __DIR__ . '/customers_lib.php';
 require_once __DIR__ . '/laundry_sms_lib.php';
+require_once __DIR__ . '/laundry_track_lib.php';
 
 const LAUNDRY_STAGES = ['Received', 'Cleaning', 'Ready', 'Collected', 'Cancelled'];
 
@@ -37,6 +38,10 @@ function laundry_schema(PDO $pdo): void
     if (!in_array('ref', $columns, true)) {
         $pdo->exec('ALTER TABLE tbl_laundry_orders ADD COLUMN ref VARCHAR(30) NULL, ADD INDEX ref_lookup (business_id, ref)');
         $pdo->exec('UPDATE tbl_laundry_orders SET ref=CONCAT("L-", LPAD(id, GREATEST(5, CHAR_LENGTH(id)), "0")), updated_at=updated_at WHERE ref IS NULL');
+    }
+    // The secret in the public status link. Filled in when a receipt or SMS first needs it.
+    if (!in_array('public_token', $columns, true)) {
+        $pdo->exec('ALTER TABLE tbl_laundry_orders ADD COLUMN public_token VARCHAR(16) NULL, ADD UNIQUE KEY public_token (public_token)');
     }
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_numbers (
         business_id BIGINT UNSIGNED PRIMARY KEY, next_number BIGINT UNSIGNED NOT NULL
@@ -352,6 +357,10 @@ function laundry_order(PDO $pdo, int $bid, int $id, bool $lock = false): array
             FROM tbl_laundry_sms WHERE business_id=? AND order_id=? ORDER BY id DESC');
         $stmt->execute([$bid, $id]);
         $order['sms'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $order['public_token'] = laundry_track_token($pdo, $bid, $id);
+        $order['track'] = laundry_track_url($order['public_token']);
+        $order['qr'] = qr_data_uri($order['track']);
+        $order['whatsapp'] = laundry_whatsapp_url($pdo, $bid, $order);
     }
     return $order;
 }

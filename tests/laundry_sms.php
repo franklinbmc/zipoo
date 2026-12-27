@@ -26,6 +26,11 @@ foreach ([0,2,3] as $stage) {
     ]);
     verify_sms(strlen($message) <= 160 && str_contains($message, (string) PHP_INT_MAX), 'SMS too long or ticket omitted.');
 }
+$received = laundry_sms_message([
+    'business_name'=>str_repeat('Laundry & Co ',20), 'currency'=>'TZS', 'id'=>PHP_INT_MAX, 'due_date'=>'2028-03-01',
+    'pickup_time'=>'17:30:00', 'stage'=>0, 'total'=>'9999999999.99', 'paid'=>'100', 'public_token'=>'abcdefghjk',
+]);
+verify_sms(strlen($received) <= 160 && str_ends_with($received, 'https://app.zipoo.co.tz/t/abcdefghjk'), 'Status link missing or SMS too long.');
 $success = ['success'=>true, 'data'=>['request_id'=>'abc','messages'=>[['status'=>'queued']]]];
 verify_sms(laundry_sms_result(202,$success) === ['accepted','abc'], 'Queued response.');
 verify_sms(laundry_sms_result(200,['success'=>false])[0] === 'rejected', 'Explicit rejection.');
