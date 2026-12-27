@@ -81,6 +81,13 @@ try {
                 $find->execute([$bid, $setup['account']]);
                 if (!$find->fetchColumn()) throw new DomainException('Select an active receiving account.');
             }
+            $next = $data['next'] ?? '';
+            if ($next !== '') {
+                if (!is_scalar($next) || !preg_match('/^\d{1,9}$/D', (string) $next) || !(int) $next) {
+                    throw new DomainException('The next order number must be 1 or more.');
+                }
+                laundry_set_next_number($pdo, $bid, (int) $next);
+            }
             $setup['services'] = (object) $setup['services'];
             $pdo->prepare('INSERT INTO tbl_laundry_setup (business_id,data) VALUES (?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)')
                 ->execute([$bid, json_encode($setup, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
@@ -196,12 +203,18 @@ try {
     $params = [$bid];
     $q = trim((string) ($_GET['q'] ?? ''));
     if ($q !== '') {
-        $where .= ' AND (customer LIKE ? OR phone LIKE ? OR id=? OR rack LIKE ? OR garments LIKE ?)';
+        $where .= ' AND (customer LIKE ? OR phone LIKE ? OR ref LIKE ? OR rack LIKE ? OR garments LIKE ?';
         $like = "%$q%";
-        array_push($params, $like, $like, (int) preg_replace('/^#?L-?/i', '', ltrim($q,'#')), $like, $like);
+        array_push($params, $like, $like, $like, $like, $like);
+        // "12" or "#12" also finds order 00012.
+        if (preg_match('/^#?0*(\d{1,9})$/D', $q, $m)) {
+            $where .= ' OR ref REGEXP ?';
+            $params[] = "(^|[^0-9])0*{$m[1]}$";
+        }
+        $where .= ')';
     }
     $offset = max(0, (int) ($_GET['offset'] ?? 0));
-    $stmt = $pdo->prepare("SELECT id,customer,phone,garments,rack,stage,due_date,pickup_time,total,paid,currency,($late) AS overdue
+    $stmt = $pdo->prepare("SELECT id,ref,customer,phone,garments,rack,stage,due_date,pickup_time,total,paid,currency,($late) AS overdue
         FROM tbl_laundry_orders WHERE business_id=? AND $where
         ORDER BY stage>=3, IF(stage<3,due_date,NULL), IF(stage<3,pickup_time,NULL), updated_at DESC,id DESC LIMIT 31 OFFSET $offset");
     $stmt->execute($params);
@@ -210,9 +223,10 @@ try {
     if ($more) array_pop($orders);
     $stmt = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
     $stmt->execute([$bid]);
-    $setup = json_decode((string) $stmt->fetchColumn(), true) ?: laundry_setup();
+    $setup = (json_decode((string) $stmt->fetchColumn(), true) ?: []) + laundry_setup();
+    $next_number = laundry_next_number($pdo, $bid);
     $setup['services'] = (object) $setup['services'];
-    respond(200, compact('setup','accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
+    respond(200, compact('setup','next_number','accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
         ['sms_balance'=>laundry_sms_wallet($pdo,$bid), 'name'=>$business['business_name'], 'today'=>$now->format('Y-m-d'), 'tomorrow'=>$now->modify('+1 day')->format('Y-m-d')]);
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

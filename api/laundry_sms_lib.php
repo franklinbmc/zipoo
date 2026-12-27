@@ -32,7 +32,7 @@ function laundry_sms_message(array $o): string
     $currency = preg_replace('/[^A-Z]/', '', strtoupper($o['currency'])) ?: 'TZS';
     $money = static fn(int $cents) => $currency . ' ' . number_format($cents / 100, $cents % 100 ? 2 : 0, '.', ',');
     $balance = $money(billing_cents($o['total']) - billing_cents($o['paid']));
-    $ticket = 'L-' . str_pad((string) $o['id'], 5, '0', STR_PAD_LEFT);
+    $ticket = ($o['ref'] ?? '') ?: 'L-' . str_pad((string) $o['id'], 5, '0', STR_PAD_LEFT);
     $pickup = (new DateTimeImmutable($o['due_date']))->format('d M Y') . ($o['pickup_time'] ? ' ' . substr($o['pickup_time'], 0, 5) : '');
     $details = match ((int) $o['stage']) {
         0 => "Laundry $ticket received. Pickup: $pickup. Balance: $balance.",

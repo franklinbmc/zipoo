@@ -49,4 +49,14 @@ foreach ([['discount'=>'100'], ['days'=>'91'], ['days'=>'1.5'], ['time'=>'24:00'
     }
     throw new RuntimeException('Invalid quick setup accepted: ' . json_encode($case));
 }
+if (laundry_setup()['prefix'] !== 'L-' || laundry_setup(['prefix'=>'CW/'])['prefix'] !== 'CW/') throw new RuntimeException('Incorrect order prefix.');
+if (laundry_format_ref('CW/', 7) !== 'CW/00007') throw new RuntimeException('Incorrect order number.');
+foreach (['<b>', 'ABCDEFGHIJK', 'a%b'] as $bad) {
+    try {
+        laundry_setup(['prefix'=>$bad]);
+    } catch (DomainException) {
+        continue;
+    }
+    throw new RuntimeException("Invalid order prefix accepted: $bad");
+}
 echo "Laundry pricing and validation passed.\n";

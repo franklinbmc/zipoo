@@ -8,7 +8,7 @@
   const html = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
   const cents = n => Math.round(Number(n || 0)*100);
-  const ticket = id => "L-" + String(id).padStart(5,"0");
+  const ticket = o => o.ref || "L-" + String(o.id).padStart(5,"0");
   const day = date => new Date(date + "T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
   const pickup = o => `${day(o.due_date)} ${html(o.pickup_time?.slice(0,5) || "")}`;
   const badge = stage => `<span class="badge s${Number(stage)}">${stages[stage]}</span>`;
@@ -101,7 +101,7 @@
     $("#orders").innerHTML=state.orders.map(o=>{
       const due = cents(o.total)-cents(o.paid);
       return `<button class="columns ticket" data-id="${o.id}">
-        <span><strong>${html(o.customer)}</strong><small>${ticket(o.id)} ${html(o.phone)}</small></span>
+        <span><strong>${html(o.customer)}</strong><small>${ticket(o)} ${html(o.phone)}</small></span>
         <span>${html(o.garments)}${o.rack ? `<small>Rack ${html(o.rack)}</small>`:""}</span>
         <span class="${+o.overdue?"danger":""}">${pickup(o)}${+o.overdue?"<small class='danger'>Overdue</small>":""}</span>
         ${badge(o.stage)}
@@ -144,6 +144,11 @@
     for(const id of Object.keys(set.services)) if(!names.has(id)) names.set(id,id);
     show("Quick setup",`<form id="setup-form" class="stack">
       <p class="muted">New orders start with these, so staff type less. Anything can still be changed on an order.</p>
+      <h2 class="set-title">Order numbers</h2><section class="set-card stack">
+        <div class="grid"><label>Prefix<input name="prefix" maxlength="10" autocomplete="off" value="${html(set.prefix)}" placeholder="None"></label>
+          <label>Next number<input name="next" type="number" min="1" max="999999999" inputmode="numeric" required value="${state.next_number}"></label></div>
+        <small id="number-preview"></small>
+      </section>
       <h2 class="set-title">Discount</h2><section class="set-card stack">
         <label>Discount on every new order (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
       </section>
@@ -163,6 +168,9 @@
       </section>
       <div class="actions sticky"><button class="primary">Save setup</button></div></form>`, true);
     const form=$("#setup-form");
+    const preview=()=>{ $("#number-preview").textContent=`Next order: ${form.elements.prefix.value.trim()}${String(form.elements.next.value||1).padStart(5,"0")}. Numbers are counted for this business only.`; };
+    form.oninput=preview;
+    preview();
     form.onsubmit=e=>{
       e.preventDefault();
       const data=values(form);
@@ -170,6 +178,8 @@
       // Named apart from the order's money field so it is not formatted as money.
       data.discount=data.percent||"0";
       delete data.percent;
+      // Only send a number that was changed, so orders taken meanwhile are not counted again.
+      if(+data.next===+state.next_number) data.next="";
       data.services=Object.fromEntries([...form.querySelectorAll("[data-service-days]")].map(i=>[i.dataset.serviceDays,i.value]));
       save({action:"setup",...data});
     };
@@ -510,7 +520,7 @@
     const set=state.setup, percent=order ? 0 : Number(set.discount)||0;
     const pickupDate=days=>new Date(Date.parse(state.today+"T00:00:00Z")+days*864e5).toISOString().slice(0,10);
     const dueDate=o.due_date||pickupDate(set.days), dueTime=o.pickup_time?.slice(0,5)||set.time;
-    show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
+    show(order ? `Edit ${ticket(o)}`:"New laundry order",`<form id="editor" class="stack">
       <div class="editor-col">
       <h2 class="set-title">Customer</h2><section class="set-card stack">
       <input type="hidden" name="customer" value="${html(o.customer)}"><input type="hidden" name="phone" value="${html(o.phone)}">
@@ -678,10 +688,10 @@
     root.innerHTML=tags ? (o.items.length?o.items:[{garment:o.garments,qty:1,unit:"pc"}]).map((line,index)=>{
       const count=line.unit==="pc"?Number(line.qty):1;
       return Array.from({length:count},(_,n)=>`<div class="tag">
-        <small>${html(state.name)}</small><strong>${ticket(o.id)} · ${index+1}.${n+1}</strong>
+        <small>${html(state.name)}</small><strong>${ticket(o)} · ${index+1}.${n+1}</strong>
         <p>${html(line.garment)} ${line.unit==="kg"?`${+line.qty} kg`:""} · ${html(line.service)}</p>
         <p>${html(line.details)}</p><p>${pickup(o)} · ${html(o.rack)}</p></div>`).join("");
-    }).join("") : `<h2>${html(state.name)}</h2><h3>Laundry · ${ticket(o.id)}</h3>
+    }).join("") : `<h2>${html(state.name)}</h2><h3>Laundry · ${ticket(o)}</h3>
       <p>Received ${html(o.created_at)}</p>${receipt(o)}
       ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(e.created_at)} · ${html(e.account)} · ${money(e.amount,o.currency)}</p>`).join("")}
       <div class="tag">Bring this ticket when collecting your order.</div>`;
@@ -691,7 +701,7 @@
   }
   function payment(o,remaining){
     const requestKey=key();
-    show(`Payment · ${ticket(o.id)}`,`<form class="stack">
+    show(`Payment · ${ticket(o)}`,`<form class="stack">
       <h3>${html(o.customer)}</h3>${pair("Outstanding",money(remaining,o.currency))}
       ${paymentFields(remaining)}
       <small>Record only payments you have received. This posts to Bank &amp; Cash.</small>
@@ -733,7 +743,7 @@
     const {order:o}=await api({id});
     const stage=Number(o.stage), remaining=(cents(o.total)-cents(o.paid))/100;
     const open=stage<3;
-    show(ticket(o.id),`<div class="stack">
+    show(ticket(o),`<div class="stack">
       ${receipt(o)}
       ${open ? `<div class="actions">
         <button id="edit">Edit order</button>
@@ -779,7 +789,7 @@
       if(reason?.trim())change("cancel",{reason});
     };
     if($("#copy"))$("#copy").onclick=async e=>{
-      const text=`Hello ${o.customer}, your order ${ticket(o.id)} is ready for pickup at ${state.name}. Balance: ${o.currency} ${remaining.toLocaleString("en-US")}.`;
+      const text=`Hello ${o.customer}, your order ${ticket(o)} is ready for pickup at ${state.name}. Balance: ${o.currency} ${remaining.toLocaleString("en-US")}.`;
       try { await navigator.clipboard.writeText(text);e.target.textContent="Copied"; }
       catch { prompt("Copy pickup message",text); }
     };

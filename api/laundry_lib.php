@@ -33,6 +33,14 @@ function laundry_schema(PDO $pdo): void
         if (!in_array($key, $columns, true)) $changes[] = "ADD COLUMN $key $definition";
     }
     if ($changes) $pdo->exec('ALTER TABLE tbl_laundry_orders ' . implode(', ', $changes));
+    // The number printed for the customer, counted separately for each business.
+    if (!in_array('ref', $columns, true)) {
+        $pdo->exec('ALTER TABLE tbl_laundry_orders ADD COLUMN ref VARCHAR(30) NULL, ADD INDEX ref_lookup (business_id, ref)');
+        $pdo->exec('UPDATE tbl_laundry_orders SET ref=CONCAT("L-", LPAD(id, GREATEST(5, CHAR_LENGTH(id)), "0")), updated_at=updated_at WHERE ref IS NULL');
+    }
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_numbers (
+        business_id BIGINT UNSIGNED PRIMARY KEY, next_number BIGINT UNSIGNED NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     // Customers added from the laundry screen, so they are listed before their first order.
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_customers (
         business_id BIGINT UNSIGNED NOT NULL, customer_id BIGINT UNSIGNED NOT NULL,
@@ -80,6 +88,55 @@ function laundry_number($input, bool $positive = false): int
     return $amount;
 }
 
+function laundry_format_ref(string $prefix, int $number): string
+{
+    return $prefix . str_pad((string) $number, 5, '0', STR_PAD_LEFT);
+}
+
+function laundry_ref(PDO $pdo, int $bid, int $id): string
+{
+    $stmt = $pdo->prepare('SELECT ref FROM tbl_laundry_orders WHERE business_id=? AND id=?');
+    $stmt->execute([$bid, $id]);
+    return (string) ($stmt->fetchColumn() ?: laundry_format_ref('L-', $id));
+}
+
+/** The number the next order will get. A business with older orders carries on after them. */
+function laundry_next_number(PDO $pdo, int $bid, bool $lock = false): int
+{
+    $stmt = $pdo->prepare('SELECT next_number FROM tbl_laundry_numbers WHERE business_id=?' . ($lock ? ' FOR UPDATE' : ''));
+    $stmt->execute([$bid]);
+    if ($next = (int) $stmt->fetchColumn()) return $next;
+    $stmt = $pdo->prepare('SELECT COALESCE(MAX(id),0)+1 FROM tbl_laundry_orders WHERE business_id=?');
+    $stmt->execute([$bid]);
+    return (int) $stmt->fetchColumn();
+}
+
+function laundry_set_next_number(PDO $pdo, int $bid, int $next): void
+{
+    $pdo->prepare('INSERT INTO tbl_laundry_numbers (business_id,next_number) VALUES (?,?) ON DUPLICATE KEY UPDATE next_number=VALUES(next_number)')
+        ->execute([$bid, $next]);
+}
+
+/** Takes the next free order number; call inside the transaction that creates the order. */
+function laundry_new_ref(PDO $pdo, int $bid): string
+{
+    $stmt = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
+    $stmt->execute([$bid]);
+    $prefix = (string) (json_decode((string) $stmt->fetchColumn(), true)['prefix'] ?? 'L-');
+    $pdo->prepare('INSERT IGNORE INTO tbl_laundry_numbers (business_id,next_number) VALUES (?,?)')
+        ->execute([$bid, laundry_next_number($pdo, $bid)]);
+    $number = laundry_next_number($pdo, $bid, true);
+    // Never repeat a number, even after the counter is set back in Quick setup.
+    $used = $pdo->prepare('SELECT 1 FROM tbl_laundry_orders WHERE business_id=? AND ref=? LIMIT 1');
+    for (;; $number++) {
+        $ref = laundry_format_ref($prefix, $number);
+        $used->execute([$bid, $ref]);
+        if (!$used->fetchColumn()) break;
+    }
+    laundry_set_next_number($pdo, $bid, $number + 1);
+    return $ref;
+}
+
 /** Checks Quick setup values; called without input it returns the defaults. */
 function laundry_setup(array $data = []): array
 {
@@ -99,8 +156,12 @@ function laundry_setup(array $data = []): array
         if ($value === '' || $value === null) continue;
         $services[mb_strtolower(laundry_text((string) $name, 80, true))] = $number($value, 90, $days);
     }
+    $prefix = laundry_text($data['prefix'] ?? 'L-', 10);
+    if (!preg_match('~^[A-Za-z0-9 ./#-]*$~D', $prefix)) {
+        throw new DomainException('Use letters, numbers, spaces or - . / # in the order prefix.');
+    }
     return [
-        'discount' => $discount / 100, 'days' => $number($data['days'] ?? 1, 90, $days), 'time' => $time,
+        'prefix' => $prefix, 'discount' => $discount / 100, 'days' => $number($data['days'] ?? 1, 90, $days), 'time' => $time,
         'services' => $services, 'account' => (int) ($data['account'] ?? 0), 'sms' => (bool) ($data['sms'] ?? true),
     ];
 }
@@ -142,7 +203,7 @@ function laundry_payment(PDO $pdo, int $bid, int $uid, int $id, int $amount, arr
     if (!$account) throw new DomainException('Select an active receiving account.');
     $ref = laundry_text($data['reference'] ?? '', 100);
     return post_account_txn($pdo, $bid, $account, 'in', 'invoice_payment', $amount / 100, 'LAUNDRY',
-        (string) $id, trim("Laundry #$id $ref"), $uid);
+        (string) $id, trim('Laundry ' . laundry_ref($pdo, $bid, $id) . " $ref"), $uid);
 }
 
 function laundry_order(PDO $pdo, int $bid, int $id, bool $lock = false): array
@@ -222,7 +283,8 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
             laundry_text($data['notes'] ?? '', 600), json_encode($lines, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $discount, $total];
         $set = 'sms_enabled=?,customer_id=?,customer=?,phone=?,garments=?,due_date=?,pickup_time=?,rack=?,notes=?,items=?,discount=?,total=?';
         if ($action === 'create') {
-            $pdo->prepare("INSERT INTO tbl_laundry_orders SET $set, business_id=?, currency=?")->execute([...$fields,$bid,$currency]);
+            $pdo->prepare("INSERT INTO tbl_laundry_orders SET $set, business_id=?, currency=?, ref=?")
+                ->execute([...$fields,$bid,$currency,laundry_new_ref($pdo,$bid)]);
             $id = (int) $pdo->lastInsertId();
             $amount = laundry_number($data['amount'] ?? '0');
             $event = 'Order received';
@@ -265,7 +327,7 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
     foreach ($refunds ?? [] as $n => $refund) {
         $back = billing_cents($refund['amount']);
         $out = post_account_txn($pdo, $bid, (int) $refund['account_id'], 'out', 'adjustment', $back / 100, 'LAUNDRY',
-            (string) $id, "Laundry #$id refund", $uid);
+            (string) $id, 'Laundry ' . laundry_ref($pdo, $bid, $id) . ' refund', $uid);
         $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
             VALUES (?,?,?,?,?,?,?)')->execute([$bid,$id,$uid,substr($key, 0, 56) . "-r$n",'Refunded','-' . billing_money($back),$out]);
     }
