@@ -227,3 +227,8 @@ dialog.full:has(#setup-form){background:var(--base)}
 .day-row{display:flex;align-items:center;gap:12px;font-size:15px}
 .day-row>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .day-row>input{width:96px;flex:none}
+.combo{display:flex;align-items:center;gap:8px;padding:0 11px;border:1px solid var(--line);border-radius:9px;background:var(--paper);font-size:15px}
+.combo:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+#setup-form .combo input{width:auto;min-width:0;min-height:44px;padding:8px 0;border:0;border-radius:0;background:transparent;outline:0;font-weight:600}
+#setup-form .combo input[name=days]{width:44px;text-align:center}
+#setup-form .combo input[name=time]{flex:1;text-align:right}

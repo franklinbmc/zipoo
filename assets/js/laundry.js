@@ -154,8 +154,8 @@
         <small>Staff can give this much or less when they tap Add discount. Leave empty for no limit.</small>
       </section>
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
-        <div class="grid"><label>Ready after (days)<input name="days" type="number" min="0" max="90" inputmode="numeric" required value="${set.days}"></label>
-          <label>Pickup time<input name="time" type="time" required value="${html(set.time)}"></label></div>
+        <div class="with-help"><label for="ready-days">Ready for pickup</label>
+          <div class="combo"><span>After</span><input id="ready-days" name="days" type="number" min="0" max="90" inputmode="numeric" required value="${set.days}"><span>days at</span><input name="time" type="time" aria-label="Pickup time" required value="${html(set.time)}"></div></div>
         <small>0 days means the same day.</small>
       </section>
       <h2 class="set-title">Days for each service</h2><section class="set-card stack">
