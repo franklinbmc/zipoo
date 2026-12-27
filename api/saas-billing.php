@@ -209,21 +209,41 @@ function save_lipa_setting(PDO $pdo, string $key, string $value): void
     $stmt->execute([':setting_key' => $key, ':setting_value' => $value]);
 }
 
-function parse_lipa_numbers(string $value): string
+// Each row keeps its image unless a new one is uploaded or the admin removes it.
+function parse_lipa_numbers(array $rows, array $files): string
 {
-    $numbers = [];
-    foreach (preg_split('/\R/', $value) ?: [] as $line) {
-        $line = trim($line);
-        if ($line === '') {
-            continue;
+    $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
+    $numbers = $uploads = [];
+    // Check every row before writing any file, so a rejected save leaves nothing behind.
+    foreach ($rows as $index => $row) {
+        $text = static fn (string $key): string => is_string($row[$key] ?? null) ? trim($row[$key]) : '';
+        $error = $files['error'][$index] ?? UPLOAD_ERR_NO_FILE;
+        if ($text('network') === '' && $text('number') === '' && $error === UPLOAD_ERR_NO_FILE) continue;
+        if ($text('network') === '' || $text('number') === '') {
+            throw new DomainException('Give each Lipa number a network and a number.');
         }
-        $parts = array_map('trim', explode('|', $line));
+        if ($error !== UPLOAD_ERR_NO_FILE) {
+            $tmp = $files['tmp_name'][$index] ?? '';
+            if ($error !== UPLOAD_ERR_OK || !is_uploaded_file($tmp) || filesize($tmp) > 2 * 1024 * 1024) {
+                throw new DomainException('Each Lipa image must be 2 MB or smaller.');
+            }
+            $mime = mime_content_type($tmp);
+            if (!isset($allowed[$mime]) || !getimagesize($tmp)) {
+                throw new DomainException('Only PNG, JPG and WEBP images are allowed.');
+            }
+            $uploads[count($numbers)] = [$tmp, $allowed[$mime]];
+        }
         $numbers[] = [
-            'network' => $parts[0] ?? '',
-            'number' => $parts[1] ?? ($parts[0] ?? ''),
-            'name' => $parts[2] ?? '',
-            'qr_url' => $parts[3] ?? '',
+            'network' => $text('network'), 'number' => $text('number'), 'name' => $text('name'),
+            'qr_url' => empty($row['remove']) ? $text('qr_url') : '',
         ];
+    }
+    $directory = dirname(__DIR__) . '/uploads/platform';
+    if ($uploads && !is_dir($directory)) mkdir($directory, 0775, true);
+    foreach ($uploads as $position => [$tmp, $extension]) {
+        $name = 'lipa-' . bin2hex(random_bytes(8)) . '.' . $extension;
+        if (!move_uploaded_file($tmp, "$directory/$name")) throw new RuntimeException('Unable to save the Lipa image.');
+        $numbers[$position]['qr_url'] = '/uploads/platform/' . $name;
     }
     return json_encode($numbers, JSON_UNESCAPED_SLASHES);
 }
@@ -416,11 +436,12 @@ try {
     }
 
     if ($action === 'save_lipa_settings') {
+        $numbers = parse_lipa_numbers(is_array($_POST['numbers'] ?? null) ? $_POST['numbers'] : [], $_FILES['qr'] ?? []);
         save_lipa_setting($pdo, 'lipa_payment_enabled', !empty($_POST['enabled']) ? '1' : '0');
         save_lipa_setting($pdo, 'lipa_auto_approve', !empty($_POST['auto_approve']) ? '1' : '0');
         save_lipa_setting($pdo, 'lipa_auto_approve_max', (string) max(0, (float) ($_POST['auto_approve_max'] ?? 0)));
         save_lipa_setting($pdo, 'lipa_allowed_senders', trim((string) ($_POST['allowed_senders'] ?? '')));
-        save_lipa_setting($pdo, 'lipa_numbers', parse_lipa_numbers((string) ($_POST['numbers'] ?? '')));
+        save_lipa_setting($pdo, 'lipa_numbers', $numbers);
         respond(200, ['ok' => true, 'message' => 'Lipa settings saved.'] + load_billing_admin($pdo));
     }
 

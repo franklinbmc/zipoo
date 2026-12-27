@@ -1081,6 +1081,68 @@ const setupSaasBillingPage = async () => {
     return payload;
   };
 
+  const lipaRows = root.querySelector("[data-lipa-number-rows]");
+  let lipaRowId = 0;
+  const addLipaNumber = (item = {}) => {
+    const key = lipaRowId++;
+    const row = document.createElement("fieldset");
+    row.innerHTML = `
+      <label><span>Network</span><input name="numbers[${key}][network]" placeholder="M-Pesa"></label>
+      <label><span>Lipa Namba</span><input name="numbers[${key}][number]" inputmode="numeric" placeholder="123456"></label>
+      <label><span>Name</span><input name="numbers[${key}][name]" placeholder="Zipoo"></label>
+      <label><span>Lipa image</span><input type="file" name="qr[${key}]" accept="image/png,image/jpeg,image/webp"></label>
+      <img alt="Lipa image preview" style="max-width:160px;max-height:200px;object-fit:contain" hidden>
+      <input type="hidden" name="numbers[${key}][qr_url]">
+      <input type="hidden" name="numbers[${key}][remove]">
+      <div class="admin-row-actions">
+        <button type="button" data-remove-lipa-image hidden>Remove image</button>
+        <button type="button" data-remove-lipa-number>Remove number</button>
+      </div>`;
+    for (const field of ["network", "number", "name", "qr_url"]) row.querySelector(`[name="numbers[${key}][${field}]"]`).value = item[field] || "";
+    const image = row.querySelector("img");
+    const file = row.querySelector("[type=file]");
+    const removeImage = row.querySelector("[data-remove-lipa-image]");
+    const removed = row.querySelector(`[name="numbers[${key}][remove]"]`);
+    const show = (src) => {
+      image.hidden = removeImage.hidden = !src;
+      if (src) image.src = src;
+    };
+    show(item.qr_url);
+    file.addEventListener("change", () => {
+      const chosen = file.files[0];
+      if (chosen && chosen.size > 2 * 1024 * 1024) {
+        file.value = "";
+        setStatus("Each Lipa image must be 2 MB or smaller.", true);
+        return;
+      }
+      removed.value = "";
+      show(chosen ? URL.createObjectURL(chosen) : row.querySelector(`[name="numbers[${key}][qr_url]"]`).value);
+    });
+    removeImage.addEventListener("click", () => {
+      file.value = "";
+      removed.value = "1";
+      show("");
+    });
+    row.querySelector("[data-remove-lipa-number]").addEventListener("click", () => row.remove());
+    lipaRows.append(row);
+  };
+  const renderLipaNumbers = (saved) => {
+    if (!lipaRows) return;
+    let numbers = [];
+    try {
+      numbers = JSON.parse(saved || "[]") || [];
+    } catch {
+      // Older settings were stored as "network | number | name" lines.
+      numbers = String(saved).split(/\r?\n/).filter(Boolean).map((line) => {
+        const [network, number, name, qr_url] = line.split("|").map((part) => part.trim());
+        return { network, number, name, qr_url };
+      });
+    }
+    lipaRows.replaceChildren();
+    (numbers.length ? numbers : [{}]).forEach(addLipaNumber);
+  };
+  root.querySelector("[data-add-lipa-number]")?.addEventListener("click", () => addLipaNumber());
+
   const priceDialog = root.querySelector("[data-vendor-price-dialog]");
   const openVendorModules = (account, payload, name, kind) => {
     const editingAccess = kind === "access";
@@ -1593,20 +1655,13 @@ const setupSaasBillingPage = async () => {
       return row;
     }));
 
-    const numbers = (() => {
-      try {
-        return (JSON.parse(settings.lipa_numbers || "[]") || []).map((item) => [item.network, item.number, item.name, item.qr_url].filter((part, index) => part || (index === 2 && item.qr_url)).join(" | ")).join("\n");
-      } catch {
-        return settings.lipa_numbers || "";
-      }
-    })();
     const form = root.querySelector("[data-lipa-settings-form]");
     if (form) {
       form.enabled.checked = settings.lipa_payment_enabled === "1";
       form.auto_approve.checked = settings.lipa_auto_approve === "1";
       form.auto_approve_max.value = settings.lipa_auto_approve_max || "0";
       form.allowed_senders.value = settings.lipa_allowed_senders || "";
-      form.numbers.value = numbers;
+      renderLipaNumbers(settings.lipa_numbers);
     }
   };
 

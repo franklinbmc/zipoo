@@ -158,7 +158,9 @@
             <label><span>Auto approve matched references</span><input type="checkbox" name="auto_approve" value="1"></label>
             <label><span>Auto approval max amount</span><input name="auto_approve_max" type="number" min="0" step="1000" placeholder="0"></label>
             <label><span>Allowed SMS senders</span><input name="allowed_senders" placeholder="M-PESA, TigoPesa, AirtelMoney"></label>
-            <label><span>Lipa numbers</span><textarea name="numbers" rows="4" placeholder="M-PESA | 123456 | Zipoo SaaS | https://.../qr.png (optional)"></textarea></label>
+            <p>Lipa numbers. Each can have an image (PNG, JPG or WEBP, up to 2 MB) that vendors see when they pay.</p>
+            <div data-lipa-number-rows></div>
+            <button type="button" data-add-lipa-number>Add number</button>
             <button type="submit">Save Lipa Settings</button>
           </form>
         </section>
@@ -180,6 +182,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=40" defer></script>
+  <script src="/assets/js/saas.js?v=41" defer></script>
 </body>
 </html>

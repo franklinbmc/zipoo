@@ -64,7 +64,8 @@ a.bill-alert { display: block; background: #b91c1c; color: #fff; border-radius: 
 .bill-number { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 14px; margin-bottom: 10px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-text); }
 .bill-number > strong { font-size: 1.25rem; overflow-wrap: anywhere; }
 .bill-number p { margin: 0; color: var(--color-muted); font-size: .84rem; }
-.bill-qr-button { border: 0; background: none; padding: 0; }
+.bill-qr-button { border: 0; background: none; padding: 0; width: 100%; }
+.bill-qr-button .bill-qr { max-width: 300px; }
 .bill-sheet-form { display: grid; gap: 10px; margin-top: 6px; }
 .bill-qr-viewer { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 12px; border: 0; background: #fff; color: #12233f; padding: 20px; }
 .bill-qr-viewer img { width: min(86vw, 420px); height: auto; }
