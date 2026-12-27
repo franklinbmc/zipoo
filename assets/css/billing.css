@@ -65,7 +65,7 @@ a.bill-alert { display: block; background: #b91c1c; color: #fff; border-radius: 
   .billing-page-shell .billing-main { width: min(1100px, 95%); }
   .bill-panel { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
   .bill-panel.bill-year, .bill-panel.bill-detail.single { grid-template-columns: minmax(0, 1fr); }
-  .bill-detail.single { width: min(620px, 100%); margin: 0 auto; }
+  .bill-panel.bill-detail:not(.single) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .bill-months { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .bill-months .bill-month { min-height: 84px; }
 }
