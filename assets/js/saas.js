@@ -1595,7 +1595,7 @@ const setupSaasBillingPage = async () => {
 
     const numbers = (() => {
       try {
-        return (JSON.parse(settings.lipa_numbers || "[]") || []).map((item) => [item.network, item.number, item.name].filter(Boolean).join(" | ")).join("\n");
+        return (JSON.parse(settings.lipa_numbers || "[]") || []).map((item) => [item.network, item.number, item.name, item.qr_url].filter((part, index) => part || (index === 2 && item.qr_url)).join(" | ")).join("\n");
       } catch {
         return settings.lipa_numbers || "";
       }

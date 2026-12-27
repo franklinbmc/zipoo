@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/assets/css/styles.css?v=173">
   <script src="/assets/js/offline.js?v=5"></script>
   <link rel="stylesheet" href="/assets/css/forms-mobile.css?v=2">
-  <link rel="stylesheet" href="/assets/css/billing.css?v=5">
+  <link rel="stylesheet" href="/assets/css/billing.css?v=6">
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
@@ -39,8 +39,10 @@
         <div class="bill-panel bill-detail" data-billing-month hidden>
           <div class="bill-col">
             <section class="bill-hero" data-billing-hero aria-live="polite"></section>
-            <section class="bill-card" data-billing-pay hidden></section>
-            <section class="bill-card" data-billing-bills hidden></section>
+            <details class="bill-card bill-fold" data-billing-charges hidden>
+              <summary>What you pay for</summary>
+              <div data-billing-breakdown></div>
+            </details>
           </div>
           <div class="bill-col" data-billing-extras hidden>
             <div class="bill-stats" data-billing-stats></div>
@@ -48,13 +50,23 @@
               <summary>Change plan</summary>
               <div class="bill-list" data-billing-plans></div>
             </details>
-            <details class="bill-card bill-fold">
-              <summary>What you pay for</summary>
-              <div data-billing-breakdown></div>
-            </details>
           </div>
         </div>
       </div>
+
+      <div class="fullscreen-modal" hidden data-lipa-sheet>
+        <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="lipa-sheet-title">
+          <header class="fullscreen-header">
+            <button class="icon-button" type="button" data-lipa-close aria-label="Close">
+              <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+            </button>
+            <h2 id="lipa-sheet-title">Pay with Lipa Namba</h2>
+            <span class="topbar-spacer" aria-hidden="true"></span>
+          </header>
+          <div class="fullscreen-body" data-lipa-body></div>
+        </section>
+      </div>
+      <button class="bill-qr-viewer" type="button" hidden data-qr-viewer><img src="data:," alt=""><strong></strong><small>Tap anywhere to close</small></button>
 
       <div class="bill-panel" data-billing-panel="sms" hidden>
         <div class="bill-col">
@@ -76,6 +88,6 @@
       <button class="btn btn-primary full" type="button" data-app-modal-close>OK</button>
     </section>
   </div>
-  <script src="/assets/js/app.js?v=204" defer></script>
+  <script src="/assets/js/app.js?v=208" defer></script>
 </body>
 </html>

@@ -222,6 +222,7 @@ function parse_lipa_numbers(string $value): string
             'network' => $parts[0] ?? '',
             'number' => $parts[1] ?? ($parts[0] ?? ''),
             'name' => $parts[2] ?? '',
+            'qr_url' => $parts[3] ?? '',
         ];
     }
     return json_encode($numbers, JSON_UNESCAPED_SLASHES);
