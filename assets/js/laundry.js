@@ -163,7 +163,7 @@
       <section class="set-card stack" data-panel="services">
         ${[...names].sort((x,y)=>x[1].localeCompare(y[1])).map(([id,name])=>`<label class="day-row"><span>${html(name)}</span><input type="number" min="0" max="90" inputmode="numeric" data-service-days="${html(id)}" value="${set.services[id] ?? ""}" placeholder="${set.days}"></label>`).join("")
           || '<p class="muted">Add prices to the price list to set days for each service.</p>'}
-        <small>Leave empty to use the days above. Services with different days on one order become separate orders.</small>
+        <small>Leave empty to use the days above. Services with the same days stay on one order; different days make separate orders.</small>
       </section>
       <section class="set-card stack" data-panel="payment">
         <label>Receive money into<select name="account">${accountOptions()}</select></label>
@@ -627,18 +627,19 @@
     wireDate(dueText, duePicker, ()=>{ autoDue=false; });
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     let drawShelf=()=>{};
-    // Services with different pickup days become separate orders, one per service.
+    // Services sharing a number of days stay together; each different number is its own order.
     let split=null, splitKey="";
-    const typed=new Map(); // pickup dates the user changed, by service
+    const typed=new Map(); // pickup dates the user changed, by number of days
     const daysFor=id=>Number(set.services[id] ?? set.days);
     const splitOrders=()=>{
       const groups=new Map();
       for(const row of lines.children){
-        const line=itemValues(row), id=serviceId(line);
-        if(!groups.has(id)) groups.set(id,{id,name:line.service.trim()||"Other",rows:[]});
+        const line=itemValues(row), days=daysFor(serviceId(line)), id=String(days);
+        if(!groups.has(id)) groups.set(id,{id,days,services:new Set(),rows:[]});
+        groups.get(id).services.add(line.service.trim()||"Other");
         groups.get(id).rows.push(row);
       }
-      split=!order && new Set([...groups.keys()].map(daysFor)).size>1 ? [...groups.values()] : null;
+      split=!order && groups.size>1 ? [...groups.values()].sort((a,b)=>a.days-b.days).map(g=>({...g,name:[...g.services].join(", ")})) : null;
       $("#due-single").hidden=Boolean(split);
       dueText.disabled=Boolean(split);
       $("#split-note").hidden=!split;
@@ -646,12 +647,12 @@
       const box=$("#due-split");
       box.hidden=!split;
       if(!split){ splitKey=""; box.innerHTML=""; return; }
-      $("#split-note").textContent=`${split.length} orders will be created, one per service. A discount is shared between them, and a deposit goes to the earliest pickup first.`;
+      $("#split-note").textContent=`${split.length} orders will be created, one for each pickup day. A discount is shared between them, and a deposit goes to the earliest pickup first.`;
       const signature=JSON.stringify(split.map(g=>[g.id,g.name]));
       if(signature===splitKey) return;
       splitKey=signature;
       box.innerHTML=split.map(g=>{
-        const value=typed.get(g.id) ?? `${dmy(pickupDate(daysFor(g.id)))} ${set.time}`, at=pickupAt(value);
+        const value=typed.get(g.id) ?? `${dmy(pickupDate(g.days))} ${set.time}`, at=pickupAt(value);
         return `<label>${html(g.name)} pickup<span class="date-field">
           <input data-due="${html(g.id)}" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${html(value)}">
           <input type="datetime-local" class="due-picker" aria-label="Choose ${html(g.name)} pickup" value="${at ? `${at.due}T${at.time}` : ""}">${CALENDAR}</span></label>`;
@@ -830,9 +831,9 @@
   async function created(ids){
     const orders=[];
     for(const id of ids) orders.push((await api({id})).order);
-    show(`${orders.length} orders received`,`<div class="stack"><p class="muted">Each service has its own number and pickup date. Tap one to print its receipt or tags.</p>
+    show(`${orders.length} orders received`,`<div class="stack"><p class="muted">Each pickup date has its own order number. Tap one to print its receipt or tags.</p>
       <div class="rate-card">${orders.map(o=>`<button type="button" class="person" data-made="${o.id}">
-        <span><strong>${html(ticket(o))} · ${html(o.items.map(i=>i.service)[0])}</strong><small>${pickup(o)}</small></span>
+        <span><strong>${html(ticket(o))} · ${html([...new Set(o.items.map(i=>i.service))].join(", "))}</strong><small>${pickup(o)}</small></span>
         <span><strong>${money(o.total,o.currency)}</strong><small>${+o.paid ? money(o.paid,o.currency)+" paid" : "Not paid"}</small></span></button>`).join("")}</div></div>`, true);
     content.querySelectorAll("[data-made]").forEach(b=>b.onclick=()=>detail(b.dataset.made).catch(error));
   }
