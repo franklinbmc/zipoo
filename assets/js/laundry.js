@@ -30,7 +30,8 @@
     if (!response.ok || !result.ok) throw new Error(result.message || "Unable to load the laundry workspace.");
     return result;
   }
-  function show(title, markup) {
+  function show(title, markup, full = false) {
+    sheet.classList.toggle("full", full);
     $("#title").textContent = title;
     $("#warning").hidden = true;
     content.innerHTML = markup;
@@ -126,25 +127,28 @@
   const price = item => `<label>Unit price<input type="number" name="price" inputmode="decimal" min="0.01" step="0.01" required value="${html(item.price)}"></label>`;
   function prices(){
     show("Service price list",`<div class="stack">
-      <p class="muted">Prices in ${html(state.currency)}. Saved rates are available when adding garments. Previous orders keep their prices.</p>
-      ${state.owner ? `<form class="box stack">${services}${basicFields({})}
-      <div class="grid">${units("pc")}${price({})}</div>
-      <button class="primary">Save rate</button></form>`:""}
+      ${state.owner ? '<button class="primary" id="add-rate">＋ Add new</button>' : ""}
       ${state.rates.map(r=>`<div class="row"><div class="pair"><span>${html(r.garment)}<small>${html(r.service)}</small></span>
         <strong>${money(r.price)} / ${r.unit}</strong></div>
         ${state.owner?`<button class="link" data-edit="${r.id}">Edit price</button>
-        <button class="link" data-archive="${r.id}">Remove</button>`:""}</div>`).join("") || "<p>No saved rates yet. Custom prices can be entered on each order.</p>"}</div>`);
+        <button class="link" data-archive="${r.id}">Remove</button>`:""}</div>`).join("") || '<p class="muted">No prices yet.</p>'}</div>`, true);
     if (!state.owner) return;
-    const form=$("form",content);
-    form.onsubmit=e=>{e.preventDefault(); save({action:"rate",...values(form)});};
-    content.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{
-      const rate=state.rates.find(r=>r.id==b.dataset.edit);
-      for (const k of ["garment","service","unit","price"]) form.elements[k].value=rate[k];
-      form.elements.price.focus();
-    });
+    $("#add-rate").onclick=()=>rateForm();
+    content.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>rateForm(state.rates.find(r=>r.id==b.dataset.edit)));
     content.querySelectorAll("[data-archive]").forEach(b=>b.onclick=()=>{
       if (confirm("Remove this rate from future orders?")) save({action:"archive",id:b.dataset.archive});
     });
+  }
+  function rateForm(rate){
+    show(rate ? "Edit price" : "New price",`<form class="stack">
+      ${services}${basicFields(rate||{})}
+      <div class="grid">${units(rate?.unit||"pc")}${price(rate||{})}</div>
+      <small>Prices in ${html(state.currency)}. Previous orders keep their prices.</small>
+      <div class="actions"><button type="button">Back</button><button class="primary">Save price</button></div>
+    </form>`, true);
+    const form=$("form",content);
+    $('button[type="button"]',form).onclick=()=>prices();
+    form.onsubmit=e=>{e.preventDefault(); save({action:"rate",...values(form)});};
   }
   async function directory(){
     show("Laundry customers",`<div class="stack"><input type="search" aria-label="Search customers" placeholder="Name or phone"><div class="stack" id="people"><p class="muted">Loading…</p></div></div>`);
