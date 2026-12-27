@@ -29,6 +29,7 @@ try {
     $now = new DateTimeImmutable('now', $local);
     $pdo->exec('SET time_zone = ' . $pdo->quote($now->format('P')));
     laundry_schema($pdo);
+    $admin = $owner || in_array(user_role_for_business($pdo, $bid, $uid), ['superAdmin', 'admin'], true);
     if (isset($_GET['summary']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
         if ((int) ($_GET['business'] ?? 0) !== $bid) respond(409, ['message' => 'Business changed.']);
         $summary = $pdo->prepare('SELECT COUNT(*) AS pending, COALESCE(SUM(stage=2),0) AS ready,
@@ -88,6 +89,7 @@ try {
             respond(200, []);
         }
         if (!in_array($action, ['create','edit','pay','advance','cancel'], true)) throw new DomainException('Unknown action.');
+        if ($action === 'cancel' && !$admin) respond(403, ['message' => 'Only an admin can cancel an order.']);
         $id = laundry_ticket($pdo, $bid, $uid, $data, $currency);
         respond(200, ['id' => $id]);
     }
@@ -193,7 +195,7 @@ try {
     $orders = $stmt->fetchAll();
     $more = count($orders) > 30;
     if ($more) array_pop($orders);
-    respond(200, compact('accounts','rates','stats','orders','more','token','bid','owner','currency') +
+    respond(200, compact('accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
         ['sms_balance'=>laundry_sms_wallet($pdo,$bid), 'name'=>$business['business_name'], 'today'=>$now->format('Y-m-d'), 'tomorrow'=>$now->modify('+1 day')->format('Y-m-d')]);
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

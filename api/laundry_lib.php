@@ -211,17 +211,34 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
         $event = LAUNDRY_STAGES[$stage];
         if ($stage === 3) $event .= ' by ' . laundry_text($data['collector'] ?? '', 120, true);
     } elseif ($action === 'cancel') {
-        if ($paid) throw new DomainException('Only unpaid orders can be cancelled.');
         $stage = 4;
         $event = 'Cancelled: ' . laundry_text($data['reason'] ?? '', 180, true);
+        if ($paid) {
+            // Money received goes back out of the accounts it went into.
+            $find = $pdo->prepare('SELECT t.account_id, SUM(e.amount) AS amount FROM tbl_laundry_events e
+                JOIN tbl_account_transactions t ON t.id=e.txn_id AND t.business_id=e.business_id
+                WHERE e.business_id=? AND e.order_id=? GROUP BY t.account_id HAVING SUM(e.amount)>0');
+            $find->execute([$bid, $id]);
+            $refunds = $find->fetchAll(PDO::FETCH_ASSOC);
+            if (array_sum(array_map(fn($row) => billing_cents($row['amount']), $refunds)) !== $paid) {
+                throw new DomainException('The payments on this order do not match the accounts. It cannot be cancelled here.');
+            }
+        }
     } else {
         throw new DomainException('Unknown order action.');
     }
     if ($amount) $txn = laundry_payment($pdo, $bid, $uid, $id, $amount, $data);
     $pdo->prepare('UPDATE tbl_laundry_orders SET paid=?, stage=?, revision=revision+1 WHERE business_id=? AND id=?')
-        ->execute([billing_money($paid + $amount), $stage, $bid, $id]);
+        ->execute([billing_money(isset($refunds) ? 0 : $paid + $amount), $stage, $bid, $id]);
     $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
         VALUES (?,?,?,?,?,?,?)')->execute([$bid,$id,$uid,$key,$event,billing_money($amount),$txn]);
+    foreach ($refunds ?? [] as $n => $refund) {
+        $back = billing_cents($refund['amount']);
+        $out = post_account_txn($pdo, $bid, (int) $refund['account_id'], 'out', 'adjustment', $back / 100, 'LAUNDRY',
+            (string) $id, "Laundry #$id refund", $uid);
+        $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
+            VALUES (?,?,?,?,?,?,?)')->execute([$bid,$id,$uid,substr($key, 0, 56) . "-r$n",'Refunded','-' . billing_money($back),$out]);
+    }
     $smsId = null;
     if ($action === 'create' || ($action === 'advance' && in_array($stage, [2,3], true))) {
         $eventId = (int) $pdo->lastInsertId();

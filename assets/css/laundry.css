@@ -171,7 +171,10 @@ nav.rate-filter button[aria-pressed=true]{background:var(--soft);border-color:va
 .sms-line{display:flex;align-items:center;gap:10px}
 .sms-line label{display:flex;align-items:center;gap:10px;font-size:15px;cursor:pointer}
 .sms-line input{width:19px;height:19px;min-height:0;margin:0;accent-color:var(--blue);flex:none}
-.sms-line .help{width:28px;height:28px;min-height:0;padding:0;border-radius:50%;flex:none;color:var(--blue)}
+.with-help{display:flex;flex-direction:column;gap:6px}
+.help-line{display:flex;align-items:center;gap:10px}
+.help-text{font-size:13px;margin:0}
+.help{width:28px;height:28px;min-height:0;padding:0;border-radius:50%;flex:none;color:var(--blue)}
 #sms-help{font-size:13px;margin:-6px 0 0}
 .date-field{display:block;position:relative}
 .date-field>input:first-child{padding-right:52px}
@@ -183,3 +186,7 @@ nav.rate-filter button[aria-pressed=true]{background:var(--soft);border-color:va
 .count{flex:none;min-width:28px;height:28px;display:grid;place-items:center;border-radius:14px;background:var(--blue);color:white;font-size:13px}
 .count.add{background:var(--soft);color:var(--blue)}
 #pick-search{min-height:48px;border-radius:12px}
+dialog.full:has(#editor){background:var(--base)}
+#editor{gap:10px}
+.set-title{margin:10px 8px 0;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.set-card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:16px;min-width:0}

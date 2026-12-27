@@ -456,7 +456,7 @@
   function editor(order=null, start={}){
     const requestKey=key(), o=order||start;
     show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
-      <h3>Customer</h3>
+      <h2 class="set-title">Customer</h2><section class="set-card stack">
       <input type="hidden" name="customer" value="${html(o.customer)}"><input type="hidden" name="phone" value="${html(o.phone)}">
       <div id="who"></div>
       <div class="sms-line">
@@ -464,20 +464,29 @@
         <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="sms-help">?</button>
       </div>
       <p class="muted" id="sms-help" hidden>The customer gets a message when the order is received, ready for collection and collected. Each message uses 1 SMS credit.</p>
-      <h3>Garments & services</h3>${services}
+      </section>
+      <h2 class="set-title">Garments & services</h2><section class="set-card stack">${services}
       <div class="stack" id="lines"></div>
-      <button type="button" id="add">＋ Add garments</button>
+      <button type="button" id="add">＋ Add garments</button></section>
+      <h2 class="set-title">Pickup</h2><section class="set-card stack">
       <div class="grid"><label>Pickup date<span class="date-field">
         <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy" maxlength="10" required value="${dmy(o.due_date||state.tomorrow)}">
         <input type="date" id="due-picker" aria-label="Choose pickup date" value="${o.due_date||state.tomorrow}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg></span></label>
       <label>Pickup time<input name="time" type="time" required value="${o.pickup_time?.slice(0,5)||"17:00"}"></label></div>
-      <label>Rack or bag number<input name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></label>
+      <div class="with-help"><div class="help-line"><label for="rack">Rack or bag number</label>
+        <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="rack-help">?</button></div>
+        <p class="muted help-text" id="rack-help" hidden>The label on the bag, shelf or rail where you keep these clothes, so you can find them at pickup. Optional.</p>
+        <input id="rack" name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></div>
+      </section>
+      <h2 class="set-title">Notes</h2><section class="set-card stack">
       <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
+      </section>
+      <h2 class="set-title">Payment</h2><section class="set-card stack">
       <div class="grid"><label>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       <label>Subtotal<strong id="subtotal"></strong></label></div>
       ${order?pair("Already paid",money(o.paid,o.currency)):paymentFields(0)}
-      <div class="box stack"><h3 id="total"></h3><div id="due"></div></div>
+      <div class="box stack"><h3 id="total"></h3><div id="due"></div></div></section>
       <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`, true);
     const form=$("#editor"), lines=$("#lines");
     const who=()=>{
@@ -488,11 +497,11 @@
       $("#choose").onclick=()=>pickCustomer(c=>{ form.elements.customer.value=c.customer; form.elements.phone.value=c.phone; who(); });
     };
     who();
-    $(".help",form).onclick=e=>{
-      const help=$("#sms-help");
+    form.querySelectorAll(".help").forEach(button=>button.onclick=()=>{
+      const help=document.getElementById(button.getAttribute("aria-controls"));
       help.hidden=!help.hidden;
-      e.currentTarget.setAttribute("aria-expanded",String(!help.hidden));
-    };
+      button.setAttribute("aria-expanded",String(!help.hidden));
+    });
     const dueText=form.elements.dueText, duePicker=$("#due-picker");
     dueText.oninput=()=>{
       // Add the slashes while digits are typed.
@@ -661,7 +670,7 @@
       ${o.events.map(e=>`<div class="row"><strong>${html(e.description)}</strong>
         ${+e.amount ? `${pair(html(e.account),money(e.amount,o.currency))}<small>${html(e.reference)}</small>`:""}
         <small>${html(e.created_at)} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(o.created_at)}</small>`}
-      ${open && !+o.paid?`<button class="danger" id="cancel">Cancel order</button>`:""}
+      ${open && state.admin?`<button class="danger" id="cancel">Cancel order</button>`:""}
     </div>`);
     $("#receipt").onclick=()=>print(o,false);
     content.querySelectorAll("[data-sms]").forEach(btn=>btn.onclick=()=>{
@@ -684,7 +693,8 @@
       change("advance",{collector});
     };
     if($("#cancel"))$("#cancel").onclick=()=>{
-      const reason=prompt("Why are you cancelling this unpaid order? This will close the ticket.");
+      const refund=+o.paid ? ` ${o.currency} ${Number(o.paid).toLocaleString("en-US")} already received will be recorded as refunded, so give it back to the customer.` : "";
+      const reason=prompt(`Why are you cancelling this order? This will close the ticket.${refund}`);
       if(reason?.trim())change("cancel",{reason});
     };
     if($("#copy"))$("#copy").onclick=async e=>{
