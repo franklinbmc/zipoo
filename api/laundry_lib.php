@@ -75,6 +75,10 @@ function laundry_schema(PDO $pdo): void
         txn_id BIGINT UNSIGNED NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         KEY balance (business_id,customer_id,currency), KEY by_order (business_id,order_id), KEY activity (business_id,created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    // Money added without an order carries its request key, so a repeat is not counted twice.
+    if (!$pdo->query("SHOW COLUMNS FROM tbl_laundry_wallet LIKE 'request_key'")->fetchAll()) {
+        $pdo->exec('ALTER TABLE tbl_laundry_wallet ADD COLUMN request_key VARCHAR(64) NULL, ADD UNIQUE KEY request_once (business_id,request_key)');
+    }
 }
 
 /** What is in a customer's wallet, in cents. */
@@ -86,11 +90,42 @@ function laundry_wallet_balance(PDO $pdo, int $bid, int $customerId, string $cur
 }
 
 function laundry_wallet_add(PDO $pdo, int $bid, int $uid, int $customerId, int $orderId, int $cents, string $currency,
-    string $description, ?int $txn = null): void
+    string $description, ?int $txn = null, ?string $key = null): void
 {
-    $pdo->prepare('INSERT INTO tbl_laundry_wallet (business_id,customer_id,order_id,user_id,amount,currency,description,txn_id)
-        VALUES (?,?,?,?,?,?,?,?)')->execute([$bid, $customerId, $orderId, $uid,
-        ($cents < 0 ? '-' : '') . billing_money(abs($cents)), $currency, mb_substr($description, 0, 160), $txn]);
+    $pdo->prepare('INSERT INTO tbl_laundry_wallet (business_id,customer_id,order_id,user_id,amount,currency,description,txn_id,request_key)
+        VALUES (?,?,?,?,?,?,?,?,?)')->execute([$bid, $customerId, $orderId, $uid,
+        ($cents < 0 ? '-' : '') . billing_money(abs($cents)), $currency, mb_substr($description, 0, 160), $txn, $key]);
+}
+
+/** An admin can switch the customer wallet off in Quick setup. It is on until then. */
+function laundry_wallet_on(PDO $pdo, int $bid): bool
+{
+    $stmt = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
+    $stmt->execute([$bid]);
+    return (bool) (json_decode((string) $stmt->fetchColumn(), true)['wallet'] ?? true);
+}
+
+/** Money a customer leaves in their wallet without an order. */
+function laundry_wallet_topup(PDO $pdo, int $bid, int $uid, array $data, string $currency): void
+{
+    $key = $data['key'] ?? '';
+    if (!is_string($key) || !preg_match('/^[A-Za-z0-9-]{16,64}$/D', $key)) throw new DomainException('Please refresh the page.');
+    if (!laundry_wallet_on($pdo, $bid)) throw new DomainException('The customer wallet is turned off.');
+    $phone = laundry_text($data['phone'] ?? '', 50, true);
+    $amount = laundry_number($data['amount'] ?? '', true);
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare('SELECT id FROM tbl_customers WHERE business_id=? AND phone=? LIMIT 1 FOR UPDATE');
+    $stmt->execute([$bid, $phone]);
+    $customerId = (int) $stmt->fetchColumn();
+    if (!$customerId) throw new DomainException('Customer not found. Add them under Customers first.');
+    $stmt = $pdo->prepare('SELECT 1 FROM tbl_laundry_wallet WHERE business_id=? AND request_key=?');
+    $stmt->execute([$bid, $key]);
+    if (!$stmt->fetchColumn()) {
+        $txn = laundry_payment($pdo, $bid, $uid, 0, $amount, $data, 'Laundry wallet deposit');
+        laundry_wallet_add($pdo, $bid, $uid, $customerId, 0, $amount, $currency, 'Money added', $txn, $key);
+        $pdo->prepare('INSERT IGNORE INTO tbl_laundry_customers (business_id,customer_id) VALUES (?,?)')->execute([$bid, $customerId]);
+    }
+    $pdo->commit();
 }
 
 /** A customer's wallet as shown on screen: the balance and the latest movements. */
@@ -202,6 +237,7 @@ function laundry_setup(array $data = []): array
     return [
         'prefix' => $prefix, 'discount' => $discount / 100, 'days' => $number($data['days'] ?? 1, 90, $days), 'time' => $time,
         'services' => $services, 'account' => (int) ($data['account'] ?? 0), 'sms' => (bool) ($data['sms'] ?? true),
+        'wallet' => (bool) ($data['wallet'] ?? true),
     ];
 }
 
@@ -241,7 +277,7 @@ function laundry_items(array $data): array
     return [$lines, billing_money($discount), billing_money($subtotal - $discount)];
 }
 
-function laundry_payment(PDO $pdo, int $bid, int $uid, int $id, int $amount, array $data): int
+function laundry_payment(PDO $pdo, int $bid, int $uid, int $id, int $amount, array $data, ?string $note = null): int
 {
     $stmt = $pdo->prepare('SELECT id FROM tbl_accounts WHERE business_id = ? AND id = ? AND status = "active" FOR UPDATE');
     $stmt->execute([$bid, $data['account'] ?? 0]);
@@ -249,7 +285,7 @@ function laundry_payment(PDO $pdo, int $bid, int $uid, int $id, int $amount, arr
     if (!$account) throw new DomainException('Select an active receiving account.');
     $ref = laundry_text($data['reference'] ?? '', 100);
     return post_account_txn($pdo, $bid, $account, 'in', 'invoice_payment', $amount / 100, 'LAUNDRY',
-        (string) $id, trim('Laundry ' . laundry_ref($pdo, $bid, $id) . " $ref"), $uid);
+        (string) $id, trim(($note ?? 'Laundry ' . laundry_ref($pdo, $bid, $id)) . " $ref"), $uid);
 }
 
 function laundry_order(PDO $pdo, int $bid, int $id, bool $lock = false): array
@@ -461,6 +497,9 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
         // Money beyond what is owed is kept for the customer. The wallet covers only what cash does not.
         $extra = max(0, $amount - $owing);
         $amount -= $extra;
+        $walletOn = laundry_wallet_on($pdo, $bid);
+        if (!$walletOn && $extra) throw new DomainException('The amount is more than what is owed.');
+        if (!$walletOn && !empty($data['wallet'])) throw new DomainException('The customer wallet is turned off.');
         if ($extra && !$walletCustomer) throw new DomainException('Add the phone number of the customer to keep the extra money in their wallet.');
         if ($walletCustomer && ($extra || !empty($data['wallet']))) {
             // One change to a wallet at a time, so it can never be spent twice.

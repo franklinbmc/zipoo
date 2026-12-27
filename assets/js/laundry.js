@@ -64,6 +64,8 @@
     sheet.append(note);
     setTimeout(()=>note.remove(),2500);
   }
+  const walletOn=()=>state.setup.wallet!==false;
+  let afterTopup=()=>{};
   async function save(data) {
     if (busy) return;
     busy = true;
@@ -84,6 +86,7 @@
         toast("Setup saved");
       }
       else if (data.action === "add_customer") await directory();
+      else if (data.action === "topup") afterTopup();
       else if (result.ids) await created(result.ids);
       else if (result.id) await detail(result.id);
       else prices();
@@ -181,6 +184,8 @@
       <section class="set-card stack" data-panel="payment">
         <label>Receive money into<select name="account">${accountOptions()}</select></label>
         <label class="sms-switch"><input type="checkbox" name="sms" ${set.sms?"checked":""}> Text the customer by default</label>
+        <label class="sms-switch"><input type="checkbox" name="wallet" ${set.wallet!==false?"checked":""}> Customer wallet</label>
+        <small>Money paid above what is owed is kept for the customer. Turning this off keeps the balances but stops adding to them or using them.</small>
       </section>
       <div class="actions sticky"><button class="primary">Save setup</button></div></form>`, true);
     const form=$("#setup-form");
@@ -209,6 +214,7 @@
       e.preventDefault();
       const data=values(form);
       data.sms=form.elements.sms.checked;
+      data.wallet=form.elements.wallet.checked;
       // Named apart from the order's money field so it is not formatted as money.
       data.discount=data.percent||"0";
       delete data.percent;
@@ -392,17 +398,19 @@
     show(c.customer,`<div class="stack">
       <div class="box stack">
         ${pair("Phone",html(c.phone||"Not saved"))}${pair("Orders",Number(c.orders))}${pair("Open orders",Number(c.open_orders))}
-        ${pair("Paid",money(c.paid,currency))}${pair("Owing",money(c.balance,currency))}${pair("Wallet",money(c.wallet,currency))}
+        ${pair("Paid",money(c.paid,currency))}${pair("Owing",money(c.balance,currency))}${walletOn() || +c.wallet ? pair("Wallet",money(c.wallet,currency)) : ""}
         ${c.last_visit ? pair("Last visit",day(c.last_visit)) : ""}
       </div>
       <button class="primary" id="person-order">New order</button>
       ${+c.orders ? '<button id="person-orders">View orders</button>' : ""}
       ${c.phone ? `<a class="action-link" href="tel:${html(c.phone)}">Call</a>` : ""}
-      <h3>Wallet</h3>
-      <div id="wallet-history"><p class="muted">${c.phone ? "Loading…" : "A wallet needs a phone number."}</p></div>
+      ${walletOn() || +c.wallet ? `<h3>Wallet</h3>
+      ${!walletOn() ? '<p class="muted">The wallet is turned off. This money is still held for the customer.</p>' : c.phone ? '<button type="button" id="add-money">＋ Add money</button>' : ""}
+      <div id="wallet-history"><p class="muted">${c.phone ? "Loading…" : "A wallet needs a phone number."}</p></div>` : ""}
     </div>`, true);
     const history=$("#wallet-history");
-    if(c.phone) api({wallet:c.phone}).then(result=>{
+    if($("#add-money")) $("#add-money").onclick=()=>moneyForm(c,currency);
+    if(c.phone && history) api({wallet:c.phone}).then(result=>{
       history.innerHTML=result.history.length ? result.history.map(m=>`<div class="row">
         ${pair(html(m.description),`${+m.amount>0?"+":""}${money(m.amount,result.currency)}`)}<small>${html(m.created_at)}</small></div>`).join("")
         : '<p class="muted">Nothing yet. Money paid above an order total is kept here.</p>';
@@ -413,6 +421,24 @@
       sheet.close(); filter="all"; offset=0;
       $("#search").value=c.phone||c.customer;
       refresh();
+    };
+  }
+  function moneyForm(c,currency){
+    const requestKey=key();
+    const box=openPopup("Add money",`<form class="stack price-form">
+      <p class="muted">For ${html(c.customer)}'s wallet, to pay for later orders.</p>
+      <label>Amount received (${html(currency)})<input type="text" name="amount" required inputmode="decimal" autocomplete="off"></label>
+      <label>Receive into<select name="account">${accountOptions()}</select></label>
+      ${referenceField}
+      <div class="actions"><button type="button">Cancel</button><button class="primary">Add money</button></div></form>`);
+    const form=$("form",box);
+    $('.actions button[type="button"]',form).onclick=()=>popup.close();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const data=values(form);
+      if(!(cents(data.amount)>0)) return error(new Error("Enter the amount received."));
+      afterTopup=()=>{ c.wallet=(cents(c.wallet)+cents(data.amount))/100; person(c,currency); toast("Money added"); };
+      save({...data,action:"topup",phone:c.phone,key:requestKey});
     };
   }
   function personForm(){
@@ -630,7 +656,7 @@
     // What the chosen customer already has in their wallet, in cents.
     let wallet=0, walletPhone=null;
     const loadWallet=async phone=>{
-      if(order || phone===walletPhone) return;
+      if(order || !walletOn() || phone===walletPhone) return;
       walletPhone=phone; wallet=0;
       const result=phone ? await api({wallet:phone}) : {balance:0};
       if(phone!==walletPhone || !form.isConnected) return;
@@ -750,8 +776,8 @@
       const due=order ? total-cents(o.paid) : total-(received-extra)-used;
       if(!order){
         const needsPhone=extra>0 && !form.elements.phone.value;
-        form.elements.amount.setCustomValidity(needsPhone ? "Choose a customer with a phone number to keep the extra money." : "");
-        $("#wallet-sums").innerHTML=(used ? pair("From wallet",money(used/100,o.currency)) : "")+(extra ? pair("Kept in wallet",money(extra/100,o.currency)) : "");
+        form.elements.amount.setCustomValidity(extra && !walletOn() ? "The deposit is more than the order total." : needsPhone ? "Choose a customer with a phone number to keep the extra money." : "");
+        $("#wallet-sums").innerHTML=(used ? pair("From wallet",money(used/100,o.currency)) : "")+(extra && walletOn() ? pair("Kept in wallet",money(extra/100,o.currency)) : "");
       }
       if($("#pay-into")) $("#pay-into").hidden=!cents(plain(form.elements.amount.value));
       $("#subtotal").innerHTML=pair("Subtotal",money(subtotal/100,o.currency));
@@ -855,7 +881,7 @@
   }
   async function payment(o,remaining){
     const requestKey=key();
-    const wallet=cents((o.phone ? await api({wallet:o.phone}) : {balance:0}).balance);
+    const wallet=cents((o.phone && walletOn() ? await api({wallet:o.phone}) : {balance:0}).balance);
     show(`Payment · ${ticket(o)}`,`<form class="stack">
       <h3>${html(o.customer)}</h3>${pair("Outstanding",money(remaining,o.currency))}
       ${wallet ? `<label class="wallet-use"><input type="checkbox" name="wallet" value="1"> <span>Use wallet balance (${money(wallet/100,o.currency)})</span></label>` : ""}
@@ -871,9 +897,9 @@
       const received=cents(plain(amount.value)), use=form.elements.wallet?.checked;
       const used=use ? Math.max(0,Math.min(wallet,owing-received)) : 0;
       const extra=Math.max(0,received-owing);
-      amount.setCustomValidity(extra && !o.phone ? "Add the customer's phone number to this order to keep the extra money." : "");
+      amount.setCustomValidity(extra && !walletOn() ? "The amount is more than what is owed." : extra && !o.phone ? "Add the customer's phone number to this order to keep the extra money." : "");
       $("#wallet-sums").innerHTML=(used ? pair("From wallet",money(used/100,o.currency)) : "")
-        +(extra ? pair("Kept in wallet",money(extra/100,o.currency)) : "")
+        +(extra && walletOn() ? pair("Kept in wallet",money(extra/100,o.currency)) : "")
         +(used+received<owing ? pair("Still owing",money((owing-used-received)/100,o.currency)) : "");
     };
     // Ticking the wallet leaves only the rest to take in cash.

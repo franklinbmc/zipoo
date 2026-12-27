@@ -73,6 +73,10 @@ try {
             $pdo->prepare('INSERT IGNORE INTO tbl_laundry_customers (business_id,customer_id) VALUES (?,?)')->execute([$bid,$customerId]);
             respond(200, ['customer' => $name]);
         }
+        if ($action === 'topup') {
+            laundry_wallet_topup($pdo, $bid, $uid, $data, $currency);
+            respond(200, []);
+        }
         if ($action === 'setup') {
             if (!$admin) respond(403, ['message' => 'Only an admin can change Quick setup.']);
             $setup = laundry_setup($data);
