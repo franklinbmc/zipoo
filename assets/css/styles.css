@@ -5355,27 +5355,29 @@ button.settings-list-row:focus-visible {
   stroke-width: 54px;
 }
 
-/* The contacts run from edge to edge; only the search box keeps a side gap. */
-.app-shell > main.customers-page[data-customers-page] {
-  width: 100% !important;
-  max-width: none !important;
-  padding-left: 0;
-  padding-right: 0;
-}
+/* On phones the contacts run from edge to edge; only the search box keeps a side gap. */
+@media (max-width: 767px) {
+  .app-shell > main.customers-page[data-customers-page] {
+    width: 100% !important;
+    max-width: none !important;
+    padding-left: 0;
+    padding-right: 0;
+  }
 
-/* The shell keeps its side gap for the top bar only. */
-.app-shell.customers-page-shell:has(> [data-customers-page]) {
-  padding-left: 0;
-  padding-right: 0;
-}
+  /* The shell keeps its side gap for the top bar only. */
+  .app-shell.customers-page-shell:has(> [data-customers-page]) {
+    padding-left: 0;
+    padding-right: 0;
+  }
 
-.customers-page-shell:has(> [data-customers-page]) > .topbar {
-  padding-left: calc(14px + var(--safe-area-left));
-  padding-right: calc(14px + var(--safe-area-right));
-}
+  .customers-page-shell:has(> [data-customers-page]) > .topbar {
+    padding-left: calc(14px + var(--safe-area-left));
+    padding-right: calc(14px + var(--safe-area-right));
+  }
 
-[data-customers-page] > .customers-search-wrap {
-  margin: 0 12px;
+  [data-customers-page] > .customers-search-wrap {
+    margin: 0 12px;
+  }
 }
 
 .phonebook-letter {
@@ -5427,17 +5429,18 @@ button.settings-list-row:focus-visible {
 .phonebook-call {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-right: 8px;
+  width: 36px;
+  height: 36px;
+  margin-right: 12px;
   flex-shrink: 0;
   border-radius: 50%;
-  color: var(--color-blue);
+  background: #16a34a;
+  color: #fff;
 }
 
 .phonebook-call svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
