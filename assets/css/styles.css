@@ -8490,3 +8490,9 @@ button.report-list-row:focus-visible {
   background: #fff4dd;
   color: #b96b00;
 }
+
+/* Phones: pages still scroll, but no scrollbar is drawn. */
+@media (max-width: 767px) {
+  * { scrollbar-width: none !important; }
+  *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
+}

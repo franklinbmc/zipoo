@@ -267,3 +267,9 @@ main .board{margin-top:14px}
 .a4 iframe{width:100%;height:calc(100dvh - 190px);border:1px solid var(--line);border-radius:12px;background:#fff}
 .a4 .action-link{display:flex;align-items:center;justify-content:center;flex:1;min-height:44px}
 .a4 .actions button{flex:1}
+
+/* Phones: pages still scroll, but no scrollbar is drawn. */
+@media (max-width: 767px) {
+  * { scrollbar-width: none !important; }
+  *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
+}
