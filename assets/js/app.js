@@ -3588,7 +3588,7 @@ const setupBillingPage = () => {
     // The open month names the page.
     const heading = document.querySelector(".billing-page-shell .topbar h1");
     delete heading.dataset.i18nAutoText;
-    heading.textContent = period ? monthName(period) : t("Billing & SMS Wallet", "Malipo na Pochi ya SMS");
+    heading.textContent = period ? `${monthName(period)} ${t("Invoice", "Ankara")}` : t("Billing & SMS Wallet", "Malipo na Pochi ya SMS");
     renderMonths();
 
     // The list stays months only, unless a bill there needs attention.
