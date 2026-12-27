@@ -205,6 +205,8 @@ function user_payload(array $row, int $ownerId): array
     ];
 }
 
+require_once __DIR__ . '/membership_lib.php';
+
 try {
     $currentUserId = require_user();
     $pdo = vendor_db();
@@ -228,10 +230,10 @@ try {
                  FROM tbl_users u
                  LEFT JOIN tbl_user_roles ur ON ur.user_id = u.id AND ur.business_id = :bid
                  LEFT JOIN tbl_roles r ON r.id = ur.role_id
-                 WHERE u.id = :id AND u.business_id = :bid
+                 WHERE u.id = :id AND ' . MEMBER_OF_BUSINESS_SQL . '
                  LIMIT 1'
             );
-            $stmt->execute([':id' => $userId, ':bid' => $businessId]);
+            $stmt->execute([':id' => $userId, ':bid' => $businessId] + member_params($businessId));
             $row = $stmt->fetch();
             if (!$row) {
                 respond(404, ['ok' => false, 'message' => 'User not found in this company.']);
@@ -242,22 +244,27 @@ try {
         $search = trim((string) ($_GET['q'] ?? ''));
         if ($search !== '') {
             $stmt = $pdo->prepare(
-                'SELECT * FROM tbl_users 
-                 WHERE business_id = :bid AND id != :owner_id AND (full_name LIKE :q OR phone LIKE :q OR email LIKE :q OR role LIKE :q) 
-                 ORDER BY full_name ASC'
+                'SELECT u.*, r.name AS role_name, COALESCE(r.slug, u.role) AS role
+                 FROM tbl_users u
+                 LEFT JOIN tbl_user_roles ur ON ur.user_id = u.id AND ur.business_id = :bid
+                 LEFT JOIN tbl_roles r ON r.id = ur.role_id
+                 WHERE ' . MEMBER_OF_BUSINESS_SQL . ' AND u.id != :owner_id
+                   AND (u.full_name LIKE :q1 OR u.phone LIKE :q2 OR u.email LIKE :q3 OR r.name LIKE :q4)
+                 ORDER BY u.full_name ASC'
             );
-            $stmt->execute([
-                ':bid' => $businessId,
-                ':owner_id' => $ownerId,
-                ':q' => '%' . $search . '%',
-            ]);
+            $like = '%' . $search . '%';
+            $stmt->execute([':bid' => $businessId, ':owner_id' => $ownerId,
+                ':q1' => $like, ':q2' => $like, ':q3' => $like, ':q4' => $like] + member_params($businessId));
         } else {
             $stmt = $pdo->prepare(
-                'SELECT * FROM tbl_users 
-                 WHERE business_id = :bid AND id != :owner_id 
-                 ORDER BY full_name ASC'
+                'SELECT u.*, r.name AS role_name, COALESCE(r.slug, u.role) AS role
+                 FROM tbl_users u
+                 LEFT JOIN tbl_user_roles ur ON ur.user_id = u.id AND ur.business_id = :bid
+                 LEFT JOIN tbl_roles r ON r.id = ur.role_id
+                 WHERE ' . MEMBER_OF_BUSINESS_SQL . ' AND u.id != :owner_id
+                 ORDER BY u.full_name ASC'
             );
-            $stmt->execute([':bid' => $businessId, ':owner_id' => $ownerId]);
+            $stmt->execute([':bid' => $businessId, ':owner_id' => $ownerId] + member_params($businessId));
         }
 
         $users = array_map(fn($r) => user_payload($r, $ownerId), $stmt->fetchAll());
@@ -404,10 +411,22 @@ try {
         validate_user_fields($phone, $email, $monthlySalary, $tin, $nida, $nssf);
 
         // Verify target belongs to this business
-        $stmt = $pdo->prepare('SELECT id FROM tbl_users WHERE id = :id AND business_id = :bid LIMIT 1');
-        $stmt->execute([':id' => $targetUserId, ':bid' => $businessId]);
+        $stmt = $pdo->prepare('SELECT u.id FROM tbl_users u WHERE u.id = :id AND ' . MEMBER_OF_BUSINESS_SQL . ' LIMIT 1');
+        $stmt->execute([':id' => $targetUserId] + member_params($businessId));
         if (!$stmt->fetchColumn()) {
             respond(404, ['ok' => false, 'message' => 'User not found in this company.']);
+        }
+
+        // Someone with their own business controls their login; an employer only sets role and pay.
+        if (owns_a_business($pdo, $targetUserId)) {
+            if ($status === 'inactive') {
+                release_staff($pdo, $targetUserId, $businessId);
+                respond(200, ['ok' => true, 'message' => 'Removed from your business. They keep their own account.']);
+            }
+            $pdo->prepare('UPDATE tbl_users SET monthly_salary = ?, tin = ?, nida = ?, nssf = ?, heslb = ? WHERE id = ?')
+                ->execute([$monthlySalary, $tin ?: null, $nida ?: null, $nssf ?: null, $heslb ?: null, $targetUserId]);
+            assign_user_role($pdo, $businessId, $targetUserId, $role !== '' ? $role : 'viewer');
+            respond(200, ['ok' => true, 'message' => 'Role and pay details updated. This person has their own business, so only they can change their name or login details.']);
         }
 
         // Check unique phone
@@ -498,12 +517,18 @@ try {
             respond(403, ['ok' => false, 'message' => 'Cannot delete the business owner account.']);
         }
 
-        $stmt = $pdo->prepare('DELETE FROM tbl_users WHERE id = :id AND business_id = :bid');
-        $stmt->execute([':id' => $targetUserId, ':bid' => $businessId]);
-
-        if ($stmt->rowCount() === 0) {
+        $stmt = $pdo->prepare('SELECT u.id FROM tbl_users u WHERE u.id = :id AND ' . MEMBER_OF_BUSINESS_SQL . ' LIMIT 1');
+        $stmt->execute([':id' => $targetUserId] + member_params($businessId));
+        if (!$stmt->fetchColumn()) {
             respond(404, ['ok' => false, 'message' => 'User not found or already deleted.']);
         }
+
+        if (owns_a_business($pdo, $targetUserId)) {
+            release_staff($pdo, $targetUserId, $businessId);
+            respond(200, ['ok' => true, 'message' => 'Removed from your business. They keep their own account.']);
+        }
+
+        $pdo->prepare('DELETE FROM tbl_users WHERE id = ?')->execute([$targetUserId]);
 
         respond(200, [
             'ok' => true,

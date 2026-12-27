@@ -827,7 +827,8 @@ try {
             $ownerStmt->execute([':bid' => $businessId]);
             $ownerId = (int) ($ownerStmt->fetchColumn() ?: 0);
 
-            $staffStmt = $pdo->prepare('SELECT id, full_name, role, monthly_salary FROM tbl_users WHERE business_id = :bid AND id != :owner AND status = "active" ORDER BY full_name ASC');
+            require_once __DIR__ . '/membership_lib.php';
+            $staffStmt = $pdo->prepare('SELECT u.id, u.full_name, u.role, u.monthly_salary FROM tbl_users u WHERE ' . MEMBER_OF_BUSINESS_SQL . ' AND u.id != :owner AND u.status = "active" ORDER BY u.full_name ASC');
             $staffStmt->execute([':bid' => $businessId, ':owner' => $ownerId]);
             $itemIns = $pdo->prepare(
                 'INSERT IGNORE INTO tbl_payroll_items (run_id, business_id, user_id, staff_name, role, salary_amount)

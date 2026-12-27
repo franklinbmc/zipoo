@@ -13,6 +13,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Edit profile": "Hariri wasifu",
   "Dark mode": "Mandhari meusi",
   "Account": "Akaunti",
+  "Finance": "Fedha",
   "Preferences": "Mapendeleo",
   "Team": "Timu",
   "Profile": "Wasifu",
@@ -2227,6 +2228,14 @@ const setupSettingsPage = () => {
         localStorage.setItem("zipoo.businesses", JSON.stringify(nextBusinesses));
         if (payload.business?.id) {
           localStorage.setItem("zipoo.currentBusinessId", String(payload.business.id));
+          // The creator is the admin of the new business, whatever their role was before.
+          localStorage.setItem("zipoo.user", JSON.stringify({
+            ...readStoredJson("zipoo.user", {}),
+            business_id: payload.business.id,
+            business_name: payload.business.business_name,
+            role: payload.role,
+            permissions: payload.permissions || [],
+          }));
         }
 
         createFlowForm.reset();
@@ -12211,6 +12220,7 @@ const setupBusinessModules = async () => {
       }
     }
     if (settings) {
+      settings.closest("details").hidden = !state.admin;
       const sw = getSavedLanguage() === "sw";
       const title = state.owner ? (sw ? "Dhibiti moduli" : "Manage modules") : (sw ? "Omba moduli" : "Request a module");
       bar.append(button(title, configure, true));

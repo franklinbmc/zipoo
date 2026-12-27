@@ -92,6 +92,20 @@ function drop_blocked_session(): void
         $pdo = db();
         if (account_is_deactivated($pdo, $userId) || staff_is_inactive($pdo, $userId)) {
             unset($_SESSION['zipoo_user_id'], $_SESSION['zipoo_business_id']);
+            return;
+        }
+        // Removed from an employer while signed in: fall back to the user's own business.
+        $businessId = (int) ($_SESSION['zipoo_business_id'] ?? 0);
+        if ($businessId > 0) {
+            $stmt = $pdo->prepare('SELECT u.business_id FROM tbl_users u
+                LEFT JOIN tbl_businesses b ON b.id = ? AND b.owner_user_id = u.id
+                LEFT JOIN tbl_user_roles r ON r.user_id = u.id AND r.business_id = ?
+                WHERE u.id = ? AND b.id IS NULL AND r.user_id IS NULL AND COALESCE(u.business_id, 0) <> ?');
+            $stmt->execute([$businessId, $businessId, $userId, $businessId]);
+            $fallback = $stmt->fetchColumn();
+            if ($fallback !== false) {
+                $_SESSION['zipoo_business_id'] = (int) $fallback ?: null;
+            }
         }
     } catch (PDOException) {
         // The endpoint reports database failures itself.

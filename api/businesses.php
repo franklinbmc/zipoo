@@ -6,6 +6,7 @@ require_once __DIR__ . '/warehouses_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/membership_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -115,10 +116,12 @@ function notify_user(PDO $pdo, int $userId, string $subject, string $message): v
 function load_businesses(PDO $pdo, int $userId, ?int $businessId): array
 {
     $stmt = $pdo->prepare(
-        business_select_sql('b.owner_user_id = :user_id OR b.id = :business_id') . ' ORDER BY b.id ASC'
+        business_select_sql('b.owner_user_id = :user_id OR b.id = :business_id
+            OR b.id IN (SELECT business_id FROM tbl_user_roles WHERE user_id = :member_id)') . ' ORDER BY b.id ASC'
     );
     $stmt->execute([
         ':user_id' => $userId,
+        ':member_id' => $userId,
         ':business_id' => $businessId ?? 0,
     ]);
 
@@ -129,6 +132,7 @@ try {
     $userId = require_user();
     $pdo = vendor_db();
     ensure_business_preference_columns($pdo);
+    ensure_rbac_tables($pdo);
     $currentBusinessId = isset($_SESSION['zipoo_business_id']) ? (int) $_SESSION['zipoo_business_id'] : null;
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -173,12 +177,14 @@ try {
         }
 
         $check = $pdo->prepare(
-            business_select_sql('b.id = :business_id AND (b.owner_user_id = :user_id OR b.id = :current_business_id)') . ' LIMIT 1'
+            business_select_sql('b.id = :business_id AND (b.owner_user_id = :user_id OR b.id = :current_business_id
+                OR b.id IN (SELECT business_id FROM tbl_user_roles WHERE user_id = :member_id))') . ' LIMIT 1'
         );
         $check->execute([
             ':business_id' => $businessId,
             ':user_id' => $userId,
             ':current_business_id' => $currentBusinessId ?? 0,
+            ':member_id' => $userId,
         ]);
         $business = $check->fetch();
 
@@ -186,6 +192,7 @@ try {
             respond(403, ['ok' => false, 'message' => 'You cannot access that business.']);
         }
 
+        keep_membership($pdo, $userId, (int) $currentBusinessId);
         $_SESSION['zipoo_business_id'] = (int) $business['id'];
         $pdo->prepare('UPDATE tbl_users SET business_id = :business_id WHERE id = :user_id')
             ->execute([':business_id' => (int) $business['id'], ':user_id' => $userId]);
@@ -231,6 +238,8 @@ try {
         if (!$defaults || empty($defaults['region_code']) || empty($defaults['district_code'])) {
             respond(422, ['ok' => false, 'message' => 'Your current business location is required before creating another business.']);
         }
+
+        keep_membership($pdo, $userId, (int) $currentBusinessId);
 
         $create = $pdo->prepare(
             'INSERT INTO tbl_businesses

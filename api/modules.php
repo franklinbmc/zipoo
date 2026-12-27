@@ -68,7 +68,9 @@ try {
         $accountId = (int) $subscription['account_id'];
         $graceUntil = $subscription['status'] === 'grace' && !billing_enforcement_paused($pdo, $accountId)
             ? $subscription['grace_until'] : null;
-        respond(200, compact('enabled','access','owner','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo, $accountId), 'name' => $business['business_name']]);
+        // Settings shows module management to admins only; the owner counts as super admin.
+        $admin = $owner || in_array(user_role_for_business($pdo, $bid, $uid), ['superAdmin', 'admin'], true);
+        respond(200, compact('enabled','access','owner','admin','bid','token','graceUntil','canLaundry') + ['catalog' => module_catalog($pdo, $accountId), 'name' => $business['business_name']]);
     }
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

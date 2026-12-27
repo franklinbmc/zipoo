@@ -72,14 +72,17 @@ try {
         }
     }
 
+    ensure_rbac_tables($pdo);
     $businessesStmt = $pdo->prepare(
         'SELECT id, business_name, business_type
          FROM tbl_businesses
          WHERE owner_user_id = :user_id OR id = :business_id
+            OR id IN (SELECT business_id FROM tbl_user_roles WHERE user_id = :member_id)
          ORDER BY id ASC'
     );
     $businessesStmt->execute([
         ':user_id' => (int) $user['id'],
+        ':member_id' => (int) $user['id'],
         ':business_id' => $user['business_id'] !== null ? (int) $user['business_id'] : 0,
     ]);
     $businesses = array_map(static function (array $business): array {
