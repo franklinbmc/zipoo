@@ -989,6 +989,26 @@
         <span><strong>${money(o.total,o.currency)}</strong><small>${+o.paid ? money(o.paid,o.currency)+" paid" : "Not paid"}</small></span></button>`).join("")}</div></div>`, true);
     content.querySelectorAll("[data-made]").forEach(b=>b.onclick=()=>detail(b.dataset.made).catch(error));
   }
+  function cancelForm(o){
+    const requestKey=key(), paid=cents(o.paid);
+    // Money taken from the wallet goes back there; only the rest is handed back as cash.
+    const fromWallet=cents(o.events.filter(e=>!e.account && +e.amount).reduce((sum,e)=>sum+Number(e.amount),0));
+    const cash=paid-fromWallet;
+    const box=openPopup(`Cancel ${ticket(o)}?`,`<form class="stack price-form">
+      <p class="muted">This closes ${html(o.customer)}'s order. It cannot be reopened.</p>
+      ${cash>0 ? `<div class="box">${pair("Give back to the customer",money(cash/100,o.currency))}</div>` : ""}
+      ${fromWallet>0 ? `<div class="box">${pair("Returned to their wallet",money(fromWallet/100,o.currency))}</div>` : ""}
+      <label>Reason<textarea name="reason" required maxlength="180" rows="3" placeholder="Why is this order cancelled?"></textarea></label>
+      <div class="actions"><button type="button">Keep order</button><button class="danger">Cancel order</button></div></form>`);
+    const form=$("form",box);
+    $('.actions button[type="button"]',form).onclick=()=>popup.close();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const reason=form.elements.reason.value.trim();
+      if(!reason){ form.elements.reason.value=""; form.reportValidity(); return; }
+      save({action:"cancel",reason,id:o.id,revision:o.revision,key:requestKey});
+    };
+  }
   async function detail(id){
     const {order:o}=await api({id});
     const stage=Number(o.stage), remaining=(cents(o.total)-cents(o.paid))/100;
@@ -1034,11 +1054,7 @@
       if(stage===2 && !collector?.trim())return;
       change("advance",{collector});
     };
-    if($("#cancel"))$("#cancel").onclick=()=>{
-      const refund=+o.paid ? ` ${o.currency} ${Number(o.paid).toLocaleString("en-US")} already received will be recorded as refunded, so give it back to the customer.` : "";
-      const reason=prompt(`Why are you cancelling this order? This will close the ticket.${refund}`);
-      if(reason?.trim())change("cancel",{reason});
-    };
+    if($("#cancel"))$("#cancel").onclick=()=>cancelForm(o);
     if($("#copy"))$("#copy").onclick=async e=>{
       const text=`Hello ${o.customer}, your order ${ticket(o)} is ready for pickup at ${state.name}. Balance: ${o.currency} ${remaining.toLocaleString("en-US")}.`;
       try { await navigator.clipboard.writeText(text);e.target.textContent="Copied"; }
