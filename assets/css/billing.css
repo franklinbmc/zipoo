@@ -53,18 +53,19 @@
 .bill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .bill-head h2 { margin: 0; font-size: 1rem; color: var(--color-text); }
 .bill-head select { width: auto; min-height: 42px; padding: 6px 34px 6px 12px; border: 1px solid var(--color-line); border-radius: 10px; font-weight: 800; }
-.bill-month { border-top: 1px solid var(--color-line); }
-.bill-month summary { cursor: pointer; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; }
-.bill-month summary::-webkit-details-marker { display: none; }
-.bill-month summary > b { font-size: .95rem; }
-.bill-month summary > span { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; font-size: .86rem; }
-.bill-month summary > span small { color: var(--color-muted); }
-.bill-month summary::after { content: "\203A"; font-size: 1.3rem; color: var(--color-muted); }
-.bill-month summary > b { flex: 1; }
-.bill-month[open] summary::after { transform: rotate(90deg); }
-.bill-month .bill-list { padding-bottom: 12px; }
+.bill-months { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bill-month { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 14px; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-line); border-radius: 14px; text-decoration: none; }
+.bill-month > b { flex: 1; font-size: .98rem; }
+.bill-month > span { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; font-size: .86rem; }
+.bill-month small { color: var(--color-muted); }
+.bill-month::after { content: "\203A"; font-size: 1.4rem; color: var(--color-muted); }
+a.bill-alert { display: block; background: #b91c1c; color: #fff; border-radius: 12px; padding: 12px 14px; font-weight: 700; text-decoration: none; }
 .bill-empty { margin: 0; color: var(--color-muted); font-size: .86rem; }
 @media (min-width: 900px) {
   .billing-page-shell .billing-main { width: min(1100px, 95%); }
   .bill-panel { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  .bill-panel.bill-year, .bill-panel.bill-detail.single { grid-template-columns: minmax(0, 1fr); }
+  .bill-detail.single { width: min(620px, 100%); margin: 0 auto; }
+  .bill-months { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .bill-months .bill-month { min-height: 84px; }
 }

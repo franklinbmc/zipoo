@@ -84,7 +84,7 @@ Run `php tests/laundry_sms.php` for formatting and gateway checks. With ZIPOO_TE
 
 ## Bills by month and SMS purchases
 
-The vendor Billing page has two tabs. **Subscription** lists the months of the selected year by invoice due date, newest first; open a month to see its bills. **SMS** shows the wallet balance, the bundles on sale and past purchases.
+The vendor Billing page has two tabs. **Subscription** lists the months of the selected year by invoice due date, newest first; each month opens its own page with the bill and payment steps. Plan changes are on the current month. **SMS** shows the wallet balance, the bundles on sale and past purchases.
 
 SMS purchases are separate orders (`tbl_sms_orders`). An unpaid SMS order never blocks a plan change, suspends an account or renews a subscription. Payment uses the same Lipa numbers and automatic matching as subscriptions, and one transaction reference can pay only one of the two. Manage prices and confirm or cancel orders under SaaS Billing > Invoices. SMS purchases are not counted in the subscription collections report.
 

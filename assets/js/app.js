@@ -3425,7 +3425,9 @@ const setupBillingPage = () => {
   let network = 0;
   let tab = location.hash === "#sms" ? "sms" : "plan";
   let year = 0;
-  const openMonths = new Set();
+  // A month has its own page, addressed as #m-YYYY-MM so the phone's back button works.
+  const monthInUrl = () => location.hash.match(/^#m-(\d{4}-(?:0[1-9]|1[0-2]))$/)?.[1] || "";
+  let cameFromList = false;
 
   const isOpen = (invoice) => ["pending_payment", "pending_review"].includes(invoice.status);
   const breakdown = (quote) => {
@@ -3457,30 +3459,46 @@ const setupBillingPage = () => {
 
   const copyRow = (label, shown, value) => `<div class="bill-copy"><span><small>${esc(label)}</small><strong>${esc(shown)}</strong></span><button type="button" class="btn btn-outline btn-sm" data-copy="${esc(value)}">${t("Copy", "Nakili")}</button></div>`;
 
-  const renderHero = (sub, state, invoice) => {
-    const alert = state === "grace"
+  const periodOf = (row) => String(row.due_date || row.created_at || "").slice(0, 7);
+  const monthName = (period) => `${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][Number(period.slice(5)) - 1]} ${period.slice(0, 4)}`;
+  const holdMessage = (sub, state) => state === "grace"
       ? t(`Pay by ${sub.grace_until} to avoid suspension.`, `Lipa kabla ya ${sub.grace_until} ili usisitishiwe huduma.`)
       : state === "suspended" && Number(sub.billing_hold)
-        ? t("Your account is on hold. Pay below to restore access.", "Akaunti imesitishwa. Lipa hapa chini kuirejesha.")
+        ? t("Your account is on hold. Pay your open bill to restore access.", "Akaunti imesitishwa. Lipa ankara iliyo wazi kuirejesha.")
         : ["suspended", "cancelled"].includes(state)
           ? t("Your account is on hold. Contact Zipoo support.", "Akaunti imesitishwa. Wasiliana na Zipoo.")
           : "";
-    const plan = esc(sub.plan_name || "-");
+
+  const renderHero = (sub, state, period, bills) => {
+    const alert = holdMessage(sub, state);
+    const invoice = bills.find(isOpen);
+    const elsewhere = (data.invoices || []).find(isOpen);
+    const paid = bills.filter((row) => row.status === "paid");
+    const label = esc(monthName(period));
     let html;
     if (invoice && invoice.payment_reference) {
-      html = `<small>${t("Payment sent", "Malipo yametumwa")}</small><strong>${money(invoice.amount)}</strong>
+      html = `<small>${label} · ${t("Payment sent", "Malipo yametumwa")}</small><strong>${money(invoice.amount)}</strong>
         <p>${t("We are confirming reference", "Tunathibitisha kumbukumbu namba")} <b>${esc(invoice.payment_reference)}</b>. ${t("You do not need to pay again.", "Huhitaji kulipa tena.")}</p>
         <button type="button" class="btn btn-primary full" data-billing-refresh>${t("Check again", "Angalia tena")}</button>
         <p>${t("Wrong reference? Contact Zipoo support.", "Umekosea namba? Wasiliana na Zipoo.")}</p>`;
     } else if (invoice) {
-      html = `<small>${t("Amount to pay", "Kiasi cha kulipa")} · ${plan}</small><strong>${money(invoice.amount)}</strong>
+      html = `<small>${label} · ${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${money(invoice.amount)}</strong>
         <p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p>`;
+    } else if (paid.length) {
+      html = `<small>${label}</small><strong>${t("Paid", "Imelipwa")}</strong><p>${money(paid.reduce((sum, row) => sum + Number(row.amount), 0))}</p>`;
     } else {
+      html = `<small>${label}</small><strong>${t("No bill", "Hakuna ankara")}</strong>`;
+    }
+    // Only this month's page offers an early payment, and only when nothing else is open.
+    if (!invoice && period === String(data.today).slice(0, 7)) {
       const total = Number(data.estimated_monthly_total || 0);
       const due = state !== "billing paused" && sub.next_due_date;
-      html = `<small>${plan}</small><strong>${total ? t("Nothing to pay now", "Hakuna deni kwa sasa") : t("Free plan", "Kifurushi cha bure")}</strong>
-        ${total ? `<p>${money(total)} ${t("per month", "kwa mwezi")}${due ? ` · ${t("next payment", "malipo yajayo")} ${esc(due)}` : ""}</p>` : ""}
-        ${total && data.lipa_enabled && !["suspended", "cancelled"].includes(state) ? `<button type="button" class="btn btn-primary full" data-plan="${esc(sub.plan_id)}" data-total="${total}">${t("Pay a month now", "Lipa mwezi sasa")}</button>` : ""}`;
+      if (elsewhere) {
+        html += `<a class="btn btn-primary full" href="#m-${periodOf(elsewhere)}">${t("See unpaid bill", "Angalia ankara isiyolipwa")}</a>`;
+      } else if (total) {
+        html += `<p>${money(total)} ${t("per month", "kwa mwezi")}${due ? ` · ${t("next payment", "malipo yajayo")} ${esc(due)}` : ""}</p>
+          ${data.lipa_enabled && !["suspended", "cancelled"].includes(state) ? `<button type="button" class="btn btn-primary full" data-plan="${esc(sub.plan_id)}" data-total="${total}">${t("Pay a month now", "Lipa mwezi sasa")}</button>` : ""}`;
+      }
     }
     hero.innerHTML = html + (alert ? `<p class="bill-alert" role="alert">${alert}</p>` : "");
   };
@@ -3535,7 +3553,6 @@ const setupBillingPage = () => {
   const renderMonths = () => {
     const invoices = data.invoices || [];
     const [nowYear, nowMonth] = String(data.today).split("-").map(Number);
-    const periodOf = (row) => String(row.due_date || row.created_at || "").slice(0, 7);
     const billYears = invoices.map((row) => Number(periodOf(row).slice(0, 4))).filter(Boolean);
     const first = Math.min(nowYear, ...billYears);
     const last = Math.max(nowYear, ...billYears);
@@ -3549,24 +3566,57 @@ const setupBillingPage = () => {
     let html = "";
     for (let month = top; month >= 1; month--) {
       const period = `${year}-${String(month).padStart(2, "0")}`;
-      const bills = invoices.filter((row) => periodOf(row) === period);
-      const live = bills.filter((row) => !["cancelled", "failed"].includes(row.status));
+      const live = invoices.filter((row) => periodOf(row) === period && !["cancelled", "failed"].includes(row.status));
       const total = live.reduce((sum, row) => sum + Number(row.amount), 0);
       const state = live.find(isOpen) || live[0];
       const summary = live.length ? `<span><strong>${money(total)}</strong>${badge(state.status)}</span>` : `<span><small>${t("No bill", "Hakuna ankara")}</small></span>`;
-      const rows = bills.map((row) => {
-        let charges = "";
-        if (row.price_snapshot) {
-          try {
-            charges = `<details><summary>${t("Charges", "Gharama")}</summary>${breakdown(JSON.parse(row.price_snapshot))}</details>`;
-          } catch { /* older invoice without a readable snapshot */ }
-        }
-        const action = row.status === "pending_payment" && !row.payment_reference ? `<button type="button" class="btn btn-primary btn-sm" data-pay-now>${t("Pay", "Lipa")}</button>` : "";
-        return `<div class="bill-row"><span><strong>${esc(row.invoice_number || "#" + row.id)}</strong><small>${t("Due", "Mwisho")} ${esc(row.due_date || "-")}${row.payment_reference ? " · " + esc(row.payment_reference) : ""}</small>${charges}</span><div><strong>${money(row.amount)}</strong>${badge(row.status)}${action}</div></div>`;
-      }).join("") || `<p class="bill-empty">${t("No bill for this month.", "Hakuna ankara mwezi huu.")}</p>`;
-      html += `<details class="bill-month" data-month="${period}"${openMonths.has(period) ? " open" : ""}><summary><b>${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][month - 1]}</b>${summary}</summary><div class="bill-list">${rows}</div></details>`;
+      html += `<a class="bill-month" href="#m-${period}"><b>${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][month - 1]}</b>${summary}</a>`;
     }
-    monthsEl.innerHTML = `<div class="bill-head"><h2>${t("Bills", "Ankara")}</h2><select data-year aria-label="${t("Year", "Mwaka")}">${years.map((y) => `<option value="${y}"${y === year ? " selected" : ""}>${y}</option>`).join("")}</select></div>${html}`;
+    monthsEl.innerHTML = `<div class="bill-head"><h2>${t("Bills", "Ankara")}</h2><select data-year aria-label="${t("Year", "Mwaka")}">${years.map((y) => `<option value="${y}"${y === year ? " selected" : ""}>${y}</option>`).join("")}</select></div><div class="bill-months">${html}</div>`;
+  };
+
+  const renderView = () => {
+    const sub = data.subscription || {};
+    const state = sub.billing_state || sub.status;
+    const invoices = data.invoices || [];
+    const open = invoices.find(isOpen);
+    const period = tab === "plan" ? monthInUrl() : "";
+    q("billing-tabs").hidden = Boolean(period);
+    q("billing-list").hidden = Boolean(period);
+    q("billing-month").hidden = !period;
+    renderMonths();
+
+    // The list stays months only, unless a bill there needs attention.
+    const alert = q("billing-alert");
+    const hidden = open && !periodOf(open).startsWith(`${year}-`);
+    const message = holdMessage(sub, state) || (hidden ? `${t("Unpaid bill", "Ankara haijalipwa")}: ${monthName(periodOf(open))}` : "");
+    alert.hidden = !message;
+    alert.textContent = message;
+    if (open) alert.href = `#m-${periodOf(open)}`;
+    else alert.removeAttribute("href");
+
+    const bills = period ? invoices.filter((row) => periodOf(row) === period) : [];
+    const unpaid = bills.find(isOpen);
+    renderPay(pay, unpaid, "invoice_id");
+    if (!period) return;
+    renderHero(sub, state, period, bills);
+
+    const card = q("billing-bills");
+    card.hidden = !bills.length;
+    card.innerHTML = `<h2>${t("Bill", "Ankara")}</h2><div class="bill-list">${bills.map((row) => {
+      let charges = "";
+      if (row.price_snapshot) {
+        try {
+          charges = breakdown(JSON.parse(row.price_snapshot));
+        } catch { /* older invoice without a readable snapshot */ }
+      }
+      return `<div class="bill-row"><span><strong>${esc(row.invoice_number || "#" + row.id)}</strong><small>${t("Due", "Mwisho")} ${esc(row.due_date || "-")}${row.payment_reference ? " · " + esc(row.payment_reference) : ""}</small></span><div><strong>${money(row.amount)}</strong>${badge(row.status)}</div></div>${charges}`;
+    }).join("")}</div>`;
+
+    // Plan details belong to the current month only.
+    const current = period === String(data.today).slice(0, 7);
+    q("billing-extras").hidden = !current;
+    q("billing-month").classList.toggle("single", !current);
   };
 
   const renderSms = () => {
@@ -3600,12 +3650,9 @@ const setupBillingPage = () => {
 
   const render = () => {
     const sub = data.subscription || {};
-    const state = sub.billing_state || sub.status;
     const invoice = (data.invoices || []).find(isOpen);
     renderTabs();
-    renderHero(sub, state, invoice);
-    renderPay(pay, invoice, "invoice_id");
-    renderMonths();
+    renderView();
     renderSms();
 
     q("billing-stats").innerHTML = [
@@ -3632,6 +3679,7 @@ const setupBillingPage = () => {
     const json = await res.json();
     if (!res.ok || !json.ok) throw new Error(json.message || t("Unable to load billing.", "Imeshindikana kupakia malipo."));
     data = json;
+    if (!year && monthInUrl()) year = Number(monthInUrl().slice(0, 4));
     pageError.hidden = true;
     render();
     return json;
@@ -3649,15 +3697,15 @@ const setupBillingPage = () => {
     if (button.dataset.copy !== undefined) return copy(button.dataset.copy, button);
     if (button.dataset.network !== undefined) {
       network = Number(button.dataset.network);
-      renderPay(pay, (data.invoices || []).find(isOpen), "invoice_id");
+      renderView();
       return renderPay(smsPay, openOrder(), "order_id");
     }
     if (button.dataset.tab !== undefined) {
       tab = button.dataset.tab;
       history.replaceState(null, "", tab === "sms" ? "#sms" : location.pathname);
-      return renderTabs();
+      renderTabs();
+      return renderView();
     }
-    if (button.dataset.payNow !== undefined) return pay.scrollIntoView({ behavior: "smooth", block: "start" });
     if (button.dataset.bundle !== undefined || button.dataset.cancelOrder !== undefined) {
       const buying = button.dataset.bundle !== undefined;
       if (!buying && !(await showConfirmModal({
@@ -3711,11 +3759,22 @@ const setupBillingPage = () => {
     year = Number(event.target.value);
     renderMonths();
   });
-  // `toggle` does not bubble, so listen on the way down.
-  page.addEventListener("toggle", (event) => {
-    const period = event.target.dataset?.month;
-    if (period) openMonths[event.target.open ? "add" : "delete"](period);
-  }, true);
+  window.addEventListener("hashchange", (event) => {
+    cameFromList = Boolean(monthInUrl()) && !new URL(event.oldURL).hash.startsWith("#m-");
+    if (!data) return;
+    const period = monthInUrl();
+    if (period) year = Number(period.slice(0, 4));
+    renderView();
+    page.scrollTo(0, 0);
+  });
+  // On a month page the header arrow returns to the months, not to Settings.
+  document.querySelector(".billing-page-shell .topbar a")?.addEventListener("click", (event) => {
+    if (!monthInUrl()) return;
+    event.preventDefault();
+    if (cameFromList) return history.back();
+    history.replaceState(null, "", location.pathname);
+    renderView();
+  });
 
   page.addEventListener("submit", async (event) => {
     event.preventDefault();
