@@ -219,9 +219,6 @@ html[data-theme=dark] .dashboard-kpi-icon.danger{background:hsl(353,42%,18%);col
 html[data-theme=dark] .dashboard-kpi-icon.warning{background:hsl(41,42%,18%);color:hsl(35,85%,68%)}
 html[data-theme=dark] .metrics>div span{color:hsl(216,85%,90%)}
 html[data-theme=dark] [role=alert]{background:hsl(11,42%,18%);color:hsl(8,68%,68%)}
-html[data-theme=dark] .metrics .metric-icon.is-open{background:hsl(220,28%,8%);color:hsl(214,85%,68%)}
-html[data-theme=dark] .metrics .metric-icon.is-ready{background:hsl(159,42%,18%);color:hsl(167,85%,68%)}
-html[data-theme=dark] .metrics .metric-icon.is-late{background:hsl(353,42%,18%);color:hsl(5,63%,68%)}
 html[data-theme=dark] .fullscreen-modal,html[data-theme=dark] .fullscreen-modal .fullscreen-panel{background:hsl(220,28%,8%)}
 html[data-theme=dark] .fullscreen-modal .fullscreen-header{background:hsl(220,28%,8%)}
 html[data-theme=dark] .fullscreen-modal .fullscreen-header h2{color:hsl(215,25%,92%)}
