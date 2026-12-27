@@ -1,0 +1,47 @@
+/* Billing page: pay by Lipa Namba. Theme colours come from variables so dark mode follows. */
+.billing-page-shell .billing-main { width: min(560px, 94%); }
+.billing-main [hidden] { display: none !important; }
+.bill-hero { background: #0d2b5b; color: #fff; border-radius: 18px; padding: 20px; display: grid; gap: 6px; }
+.bill-hero:empty { min-height: 150px; }
+.bill-hero small { opacity: .8; font-size: .8rem; }
+.bill-hero strong { font-size: clamp(1.7rem, 9vw, 2.3rem); line-height: 1.15; overflow-wrap: anywhere; }
+.bill-hero p { margin: 0; font-size: .86rem; opacity: .9; }
+.bill-hero .bill-alert { background: #b91c1c; opacity: 1; border-radius: 10px; padding: 9px 12px; margin-top: 6px; }
+.bill-hero .btn { margin-top: 10px; min-height: 50px; }
+.bill-card { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-line); border-radius: 16px; padding: 16px; }
+.bill-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--color-line); }
+.bill-step:first-child { border-top: 0; padding-top: 0; }
+.bill-step:last-child { padding-bottom: 0; }
+.bill-step > b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #1477ff; color: #fff; font-size: .9rem; }
+.bill-step h2 { margin: 4px 0 8px; font-size: .98rem; color: var(--color-text); }
+.bill-step p { margin: 8px 0 0; font-size: .82rem; color: var(--color-muted); }
+.bill-step > div { min-width: 0; }
+.bill-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.bill-chips button { min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-line); background: transparent; color: var(--color-text); font-weight: 700; }
+.bill-chips button[aria-pressed="true"] { background: #1477ff; border-color: #1477ff; color: #fff; }
+.bill-copy { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px dashed var(--color-line); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+.bill-copy span { min-width: 0; display: grid; }
+.bill-copy small { color: var(--color-muted); font-size: .74rem; overflow-wrap: anywhere; }
+.bill-copy strong { font-size: 1.4rem; letter-spacing: .04em; overflow-wrap: anywhere; }
+.bill-copy .btn { flex: 0 0 auto; min-height: 42px; }
+.bill-step .btn.full { min-height: 50px; margin-top: 10px; }
+.bill-ref { width: 100%; min-height: 52px; border: 2px solid var(--color-line); border-radius: 12px; padding: 10px 14px; font-size: 1.15rem; font-weight: 700; text-transform: uppercase; color: var(--color-text); }
+.bill-ref::placeholder { text-transform: none; font-weight: 400; font-size: .9rem; }
+.bill-qr { max-width: 180px; width: 100%; margin: 10px auto 0; display: block; background: #fff; border-radius: 12px; }
+.bill-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bill-stats div { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 14px; padding: 10px; text-align: center; color: var(--color-text); }
+.bill-stats small { display: block; color: var(--color-muted); font-size: .72rem; }
+.bill-stats strong { font-size: .98rem; overflow-wrap: anywhere; }
+.bill-fold summary { cursor: pointer; font-weight: 800; min-height: 28px; display: flex; align-items: center; justify-content: space-between; list-style: none; }
+.bill-fold summary::-webkit-details-marker { display: none; }
+.bill-fold summary::after { content: "+"; font-size: 1.3rem; color: var(--color-muted); }
+.bill-fold[open] > summary::after { content: "\2212"; }
+.bill-fold[open] > summary { margin-bottom: 10px; }
+.bill-list { display: grid; gap: 8px; }
+.bill-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--color-line); border-radius: 12px; padding: 12px; }
+.bill-row > span { min-width: 0; display: grid; }
+.bill-row small { color: var(--color-muted); font-size: .76rem; }
+.bill-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bill-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: .84rem; overflow-wrap: anywhere; }
+.bill-line strong { white-space: nowrap; }
+.bill-line:last-child { border-top: 1px solid var(--color-line); font-weight: 800; }
