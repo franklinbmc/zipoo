@@ -132,7 +132,24 @@
     return `<div class="grid"><label>Garment / load<input name="garment" placeholder="e.g. Suit" maxlength="80" required value="${html(item.garment)}"></label>
       <label>Service<input list="services" name="service" placeholder="Dry clean" maxlength="80" required value="${html(item.service)}"></label></div>`;
   }
-  const price = item => `<label>Unit price<input type="number" name="price" inputmode="decimal" min="0.01" step="0.01" required value="${html(item.price)}"></label>`;
+  // Unit price shows thousands separators; they are removed again before use.
+  const plain = value => String(value ?? "").replace(/,/g,"");
+  const grouped = value => {
+    const [whole, ...rest] = String(value ?? "").replace(/[^\d.]/g,"").split(".");
+    const digits = whole.replace(/^0+(?=\d)/,"").slice(0,10).replace(/\B(?=(\d{3})+$)/g,",");
+    return rest.length ? `${digits || "0"}.${rest.join("").slice(0,2)}` : digits;
+  };
+  content.addEventListener("input", e => {
+    const field = e.target;
+    if (field.name !== "price") return;
+    // Keep the cursor after the same digit once commas move.
+    const before = plain(field.value.slice(0, field.selectionStart)).length;
+    field.value = grouped(field.value);
+    let at = 0;
+    for (let seen = 0; at < field.value.length && seen < before; at++) if (field.value[at] !== ",") seen++;
+    field.setSelectionRange(at, at);
+  }, true);
+  const price = item => `<label>Unit price<input type="text" name="price" inputmode="decimal" autocomplete="off" required value="${item.price ? grouped(Number(item.price)) : ""}"></label>`;
   function prices(){
     // Settings-style groups, one card per service. Matching ignores letter case.
     const groups = new Map();
@@ -192,6 +209,7 @@
       e.preventDefault();
       const {other:typed,...data}=values(form);
       if(data.service==="__other") data.service=typed;
+      data.price=plain(data.price);
       save({action:"rate",...data});
     };
   }
@@ -264,7 +282,7 @@
       <div class="box stack"><h3 id="total"></h3><div id="due"></div></div>
       <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`);
     const form=$("#editor"), lines=$("#lines");
-    const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.value]));
+    const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     const calculate=()=>{
       let subtotal=0;
       for(const row of lines.children){
@@ -296,7 +314,7 @@
       if(select) select.onchange=()=>{
         const r=state.rates.find(r=>r.id==select.value);
         if(!r)return;
-        for(const k of ["garment","service","price","unit"]) $(`[name=${k}]`,row).value=r[k];
+        for(const k of ["garment","service","price","unit"]) $(`[name=${k}]`,row).value=k==="price"?grouped(Number(r[k])):r[k];
         calculate();
       };
       calculate();
