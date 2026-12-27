@@ -7,6 +7,7 @@
   const problem = modal.querySelector("[data-print-error]");
   const names = { thermal: "Thermal", a4: "A4 (PDF)" };
   const preview = modal.querySelector("[data-logo-preview]");
+  const empty = modal.querySelector("[data-logo-empty]");
   const file = modal.querySelector("[data-logo-file]");
   const remove = modal.querySelector("[data-logo-remove]");
   let state;
@@ -40,6 +41,8 @@
     row.hidden = !data.admin;
     row.querySelector("[data-print-value]").textContent = names[data.printer];
     preview.hidden = remove.hidden = !data.logo;
+    // An attribute, because an SVG has no hidden property.
+    empty.toggleAttribute("hidden", !!data.logo);
     if (data.logo) preview.src = data.logo;
     else preview.removeAttribute("src");
   };

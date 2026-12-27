@@ -490,6 +490,14 @@
   </div>
 
   <!-- Printing Modal -->
+  <style>
+    .logo-pick{position:relative;display:flex;align-items:center;justify-content:center;width:140px;height:110px;margin:10px 0;border:2px dashed #9fb0c8;border-radius:18px;background:#fff;color:#8a99b0;cursor:pointer;overflow:hidden}
+    .logo-pick input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
+    .logo-pick:focus-within{outline:2px solid #146bd9;outline-offset:2px}
+    .logo-pick svg{width:52px;height:52px}
+    .logo-pick img{max-width:100%;max-height:100%;padding:8px;box-sizing:border-box}
+    .logo-pick [hidden]{display:none}
+  </style>
   <div class="fullscreen-modal" hidden data-print-modal>
     <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="print-title">
       <header class="fullscreen-header">
@@ -511,8 +519,11 @@
         </label>
         <div style="margin-bottom:14px;">
           <strong>Logo on A4 receipts</strong><br><small style="color:var(--color-muted);">PNG or JPG, up to 2 MB</small>
-          <img data-logo-preview alt="Business logo" hidden style="display:block;max-width:220px;max-height:90px;margin:10px 0;padding:6px;background:#fff;border-radius:10px;">
-          <input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file aria-label="Choose logo" style="display:block;width:100%;margin-top:8px;">
+          <label class="logo-pick" title="Choose logo">
+            <input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file aria-label="Choose logo">
+            <svg data-logo-empty viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v12l4.5-5 3.5 4 2.5-3 3.5 4.5V5zm10.5 2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z"/></svg>
+            <img data-logo-preview alt="Business logo" hidden>
+          </label>
           <button class="btn full" type="button" data-logo-remove hidden style="margin-top:8px;">Remove logo</button>
         </div>
         <p class="inline-error" hidden data-print-error></p>
@@ -606,7 +617,7 @@
   </div>
 
   <script src="/assets/js/app.js?v=194" defer></script>
-  <script src="/assets/js/print-settings.js?v=2" defer></script>
+  <script src="/assets/js/print-settings.js?v=3" defer></script>
   <script src="/assets/js/account-deactivate.js?v=1" defer></script>
 </body>
 </html>
