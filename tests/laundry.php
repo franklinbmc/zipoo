@@ -36,4 +36,17 @@ foreach ($cases as $case) {
     }
     throw new RuntimeException('Invalid laundry order accepted: ' . json_encode($case));
 }
+$setup = laundry_setup(['discount'=>'7.5', 'days'=>'2', 'time'=>'09:30', 'services'=>['Dry Clean'=>'3', 'Iron only'=>''], 'sms'=>false]);
+if ($setup['discount'] != 7.5 || $setup['days'] !== 2 || $setup['services'] !== ['dry clean'=>3] || $setup['sms']) {
+    throw new RuntimeException('Incorrect quick setup.');
+}
+if (laundry_setup()['days'] !== 1) throw new RuntimeException('Incorrect setup defaults.');
+foreach ([['discount'=>'100'], ['days'=>'91'], ['days'=>'1.5'], ['time'=>'24:00'], ['services'=>['Wash'=>'-1']]] as $case) {
+    try {
+        laundry_setup($case);
+    } catch (DomainException) {
+        continue;
+    }
+    throw new RuntimeException('Invalid quick setup accepted: ' . json_encode($case));
+}
 echo "Laundry pricing and validation passed.\n";

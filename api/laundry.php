@@ -73,6 +73,19 @@ try {
             $pdo->prepare('INSERT IGNORE INTO tbl_laundry_customers (business_id,customer_id) VALUES (?,?)')->execute([$bid,$customerId]);
             respond(200, ['customer' => $name]);
         }
+        if ($action === 'setup') {
+            if (!$admin) respond(403, ['message' => 'Only an admin can change Quick setup.']);
+            $setup = laundry_setup($data);
+            if ($setup['account']) {
+                $find = $pdo->prepare('SELECT id FROM tbl_accounts WHERE business_id=? AND id=? AND status="active"');
+                $find->execute([$bid, $setup['account']]);
+                if (!$find->fetchColumn()) throw new DomainException('Select an active receiving account.');
+            }
+            $setup['services'] = (object) $setup['services'];
+            $pdo->prepare('INSERT INTO tbl_laundry_setup (business_id,data) VALUES (?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)')
+                ->execute([$bid, json_encode($setup, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+            respond(200, []);
+        }
         if (in_array($action, ['rate','archive'], true)) {
             if (!$owner) respond(403, ['message' => 'Only the owner can change the price list.']);
             if ($action === 'archive') {
@@ -195,7 +208,11 @@ try {
     $orders = $stmt->fetchAll();
     $more = count($orders) > 30;
     if ($more) array_pop($orders);
-    respond(200, compact('accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
+    $stmt = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
+    $stmt->execute([$bid]);
+    $setup = json_decode((string) $stmt->fetchColumn(), true) ?: laundry_setup();
+    $setup['services'] = (object) $setup['services'];
+    respond(200, compact('setup','accounts','rates','stats','orders','more','token','bid','owner','admin','currency') +
         ['sms_balance'=>laundry_sms_wallet($pdo,$bid), 'name'=>$business['business_name'], 'today'=>$now->format('Y-m-d'), 'tomorrow'=>$now->modify('+1 day')->format('Y-m-d')]);
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

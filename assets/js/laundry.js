@@ -69,7 +69,8 @@
       }
       await load();
       if (popup.open) popup.close();
-      if (data.action === "add_customer") await directory();
+      if (data.action === "setup") sheet.close();
+      else if (data.action === "add_customer") await directory();
       else if (result.id) await detail(result.id);
       else prices();
     } catch (err) { error(err); }
@@ -88,7 +89,8 @@
     wallet.textContent = "SMS wallet · " + Number(state.sms_balance || 0).toLocaleString() +
       " credits" + (Number(state.sms_balance) < 1 ? " · Top up to send customer updates." : "");
     wallet.classList.toggle("danger", Number(state.sms_balance) < 1);
-    for (const id of ["new","rates","customers","report"]) $("#"+id).disabled = false;
+    for (const id of ["new","rates","customers","report","setup"]) $("#"+id).disabled = false;
+    $("#setup").hidden = !state.admin;
     const stats=state.stats;
     $("#open").textContent=stats.open_count;
     $("#ready").textContent=stats.ready_count;
@@ -135,6 +137,43 @@
   document.addEventListener("keydown",e=>{ if(e.key==="Escape") openMenu(false); });
   $("#customers").onclick=()=>{ owingOnly=false; directory().catch(error); };
   $("#report").onclick=()=>report().catch(error);
+  $("#setup").onclick=()=>quickSetup();
+  function quickSetup(){
+    const set=state.setup;
+    const names=new Map(state.rates.map(r=>[serviceId(r), r.service.trim()]));
+    for(const id of Object.keys(set.services)) if(!names.has(id)) names.set(id,id);
+    show("Quick setup",`<form id="setup-form" class="stack">
+      <p class="muted">New orders start with these, so staff type less. Anything can still be changed on an order.</p>
+      <h2 class="set-title">Discount</h2><section class="set-card stack">
+        <label>Discount on every new order (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
+      </section>
+      <h2 class="set-title">Pickup</h2><section class="set-card stack">
+        <div class="grid"><label>Ready after (days)<input name="days" type="number" min="0" max="90" inputmode="numeric" required value="${set.days}"></label>
+          <label>Pickup time<input name="time" type="time" required value="${html(set.time)}"></label></div>
+        <small>0 days means the same day.</small>
+      </section>
+      <h2 class="set-title">Days for each service</h2><section class="set-card stack">
+        ${[...names].sort((x,y)=>x[1].localeCompare(y[1])).map(([id,name])=>`<label class="day-row"><span>${html(name)}</span><input type="number" min="0" max="90" inputmode="numeric" data-service-days="${html(id)}" value="${set.services[id] ?? ""}" placeholder="${set.days}"></label>`).join("")
+          || '<p class="muted">Add prices to the price list to set days for each service.</p>'}
+        <small>Leave empty to use the days above. An order with several services takes the longest.</small>
+      </section>
+      <h2 class="set-title">Payment and messages</h2><section class="set-card stack">
+        <label>Receive money into<select name="account">${accountOptions()}</select></label>
+        <label class="sms-switch"><input type="checkbox" name="sms" ${set.sms?"checked":""}> Text the customer by default</label>
+      </section>
+      <div class="actions sticky"><button class="primary">Save setup</button></div></form>`, true);
+    const form=$("#setup-form");
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const data=values(form);
+      data.sms=form.elements.sms.checked;
+      // Named apart from the order's money field so it is not formatted as money.
+      data.discount=data.percent||"0";
+      delete data.percent;
+      data.services=Object.fromEntries([...form.querySelectorAll("[data-service-days]")].map(i=>[i.dataset.serviceDays,i.value]));
+      save({action:"setup",...data});
+    };
+  }
   const units = unit => `<label>Unit<select name="unit"><option value="pc">Piece</option><option value="kg" ${unit==="kg"?"selected":""}>kg</option></select></label>`;
   const SERVICES = ["Dry clean","Wash & fold","Wash & iron","Wash only","Iron only","Steam press","Hand wash","Stain removal","Starching",
     "Bedding","Duvet & blanket cleaning","Curtain cleaning","Carpet & rug cleaning","Shoe cleaning","Leather & suede care",
@@ -358,7 +397,7 @@
     form.onchange=()=>{ if(form.reportValidity()) report(values(form)).catch(error); };
   }
   // Only needed once money is actually received.
-  const accountOptions = () => state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("");
+  const accountOptions = () => state.accounts.map(a=>`<option value="${a.id}" ${+a.id===+state.setup.account?"selected":""}>${html(a.name)} · ${html(a.type)}</option>`).join("");
   const referenceField = `<label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
   function paymentFields(balance){
     return `<div class="grid"><label>${balance ? "Amount received" : "Deposit received"}<input type="text" name="amount" value="${shown(balance)}" required inputmode="decimal" autocomplete="off"></label>
@@ -470,13 +509,16 @@
   }
   function editor(order=null, start={}){
     const requestKey=key(), o=order||start;
+    const set=state.setup, percent=order ? 0 : Number(set.discount)||0;
+    const pickupDate=days=>new Date(Date.parse(state.today+"T00:00:00Z")+days*864e5).toISOString().slice(0,10);
+    const dueDate=o.due_date||pickupDate(set.days), dueTime=o.pickup_time?.slice(0,5)||set.time;
     show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
       <div class="editor-col">
       <h2 class="set-title">Customer</h2><section class="set-card stack">
       <input type="hidden" name="customer" value="${html(o.customer)}"><input type="hidden" name="phone" value="${html(o.phone)}">
       <div id="who"></div>
       <div class="sms-line">
-        <label><input type="checkbox" name="sms_enabled" ${Number(o.sms_enabled ?? 1)?"checked":""}> Text the customer about this order</label>
+        <label><input type="checkbox" name="sms_enabled" ${Number(o.sms_enabled ?? set.sms)?"checked":""}> Text the customer about this order</label>
         <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="sms-help">?</button>
       </div>
       <p class="muted" id="sms-help" hidden>The customer gets a message when the order is received, ready for collection and collected. Each message uses 1 SMS credit.</p>
@@ -490,8 +532,8 @@
       </div><div class="editor-col">
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
       <label>Pickup date and time<span class="date-field">
-        <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(o.due_date||state.tomorrow)} ${o.pickup_time?.slice(0,5)||"17:00"}">
-        <input type="datetime-local" id="due-picker" aria-label="Choose pickup date and time" value="${o.due_date||state.tomorrow}T${o.pickup_time?.slice(0,5)||"17:00"}">
+        <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(dueDate)} ${dueTime}">
+        <input type="datetime-local" id="due-picker" aria-label="Choose pickup date and time" value="${dueDate}T${dueTime}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg></span></label>
       <div class="with-help"><div class="help-line"><label for="rack">Rack or bag number</label>
         <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="rack-help">?</button></div>
@@ -499,8 +541,8 @@
         <input id="rack" name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></div>
       </section>
       <h2 class="set-title pay-part">Payment</h2><section class="set-card stack pay-part">
-      ${+o.discount ? "" : '<button type="button" class="link add-extra" id="add-discount">＋ Add discount</button>'}
-      <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
+      ${+o.discount || percent ? "" : '<button type="button" class="link add-extra" id="add-discount">＋ Add discount</button>'}
+      <label id="discount-field"${+o.discount || percent ? "" : " hidden"}>Discount (${html(o.currency||state.currency)}${percent ? `, ${percent}% applied` : ""})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
       <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
       <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
@@ -527,6 +569,7 @@
     };
     const dueText=form.elements.dueText, duePicker=$("#due-picker");
     dueText.oninput=e=>{
+      autoDue=false;
       // Add the separators while digits are typed.
       if(e?.inputType?.startsWith("insert")) dueText.value=dueText.value
         .replace(/^(\d{2})(\d)$/,"$1/$2").replace(/^(\d{2}\/\d{2})(\d)$/,"$1/$2")
@@ -536,9 +579,12 @@
       dueText.setCustomValidity("");
     };
     duePicker.onclick=()=>{ try{ duePicker.showPicker(); }catch{} };
-    duePicker.onchange=()=>{ if(duePicker.value){ const [date,time]=duePicker.value.split("T"); dueText.value=`${dmy(date)} ${time.slice(0,5)}`; dueText.setCustomValidity(""); } };
+    duePicker.onchange=()=>{ if(duePicker.value){ autoDue=false; const [date,time]=duePicker.value.split("T"); dueText.value=`${dmy(date)} ${time.slice(0,5)}`; dueText.setCustomValidity(""); } };
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     let drawShelf=()=>{};
+    // Filled in from Quick setup until the user types their own value.
+    let autoDiscount=percent>0, autoDue=!order;
+    form.elements.discount.addEventListener("input",()=>{ autoDiscount=false; });
     const calculate=()=>{
       let subtotal=0;
       for(const row of lines.children){
@@ -550,6 +596,14 @@
         $(".lineInfo",row).innerHTML=[html(line.service), +line.price ? `${money(line.price,o.currency)} / ${html(line.unit)}` : ""].filter(Boolean).join(" · ");
         $("[name=qty]",row).step=line.unit==="pc"?"1":"0.01";
         $("[name=qty]",row).min=line.unit==="pc"?"1":"0.01";
+      }
+      // Shillings and francs are not paid in fractions.
+      const step=/^(TZS|UGX|RWF|BIF)$/.test(o.currency||state.currency) ? 100 : 1;
+      if(autoDiscount) form.elements.discount.value=shown(Math.round(subtotal*percent/100/step)*step/100);
+      if(autoDue && lines.children.length){
+        const days=Math.max(...[...lines.children].map(row=>Number(set.services[serviceId(itemValues(row))] ?? set.days)));
+        form.elements.dueText.value=`${dmy(pickupDate(days))} ${set.time}`;
+        $("#due-picker").value=`${pickupDate(days)}T${set.time}`;
       }
       const total=subtotal-cents(plain(form.elements.discount.value));
       const due=total-cents(o.paid||plain(form.elements.amount?.value));

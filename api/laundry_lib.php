@@ -38,6 +38,11 @@ function laundry_schema(PDO $pdo): void
         business_id BIGINT UNSIGNED NOT NULL, customer_id BIGINT UNSIGNED NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (business_id, customer_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    // Quick setup: the values a new order starts with.
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_setup (
+        business_id BIGINT UNSIGNED PRIMARY KEY, data TEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_rates (
         id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id BIGINT UNSIGNED NOT NULL,
         garment VARCHAR(80) NOT NULL, service VARCHAR(80) NOT NULL, unit VARCHAR(8) NOT NULL,
@@ -73,6 +78,31 @@ function laundry_number($input, bool $positive = false): int
     $amount = billing_cents((string) $input);
     if ($positive && !$amount) throw new DomainException('Quantity and unit price must be positive.');
     return $amount;
+}
+
+/** Checks Quick setup values; called without input it returns the defaults. */
+function laundry_setup(array $data = []): array
+{
+    $number = function ($value, int $max, string $message): int {
+        if (!is_scalar($value) || !preg_match('/^\d{1,3}$/D', (string) $value) || (int) $value > $max) throw new DomainException($message);
+        return (int) $value;
+    };
+    $discount = laundry_number($data['discount'] ?? '0');
+    if ($discount >= 10000) throw new DomainException('The discount must be below 100%.');
+    $time = laundry_text($data['time'] ?? '17:00', 5, true);
+    if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $time)) throw new DomainException('Check the pickup time.');
+    $days = 'Pickup days must be a whole number from 0 to 90.';
+    $services = [];
+    $list = $data['services'] ?? [];
+    if (!is_array($list) || count($list) > 100) throw new DomainException('Too many services.');
+    foreach ($list as $name => $value) {
+        if ($value === '' || $value === null) continue;
+        $services[mb_strtolower(laundry_text((string) $name, 80, true))] = $number($value, 90, $days);
+    }
+    return [
+        'discount' => $discount / 100, 'days' => $number($data['days'] ?? 1, 90, $days), 'time' => $time,
+        'services' => $services, 'account' => (int) ($data['account'] ?? 0), 'sms' => (bool) ($data['sms'] ?? true),
+    ];
 }
 
 function laundry_items(array $data): array
