@@ -3460,7 +3460,7 @@ const setupBillingPage = () => {
   const copyRow = (label, shown, value) => `<div class="bill-copy"><span><small>${esc(label)}</small><strong>${esc(shown)}</strong></span><button type="button" class="btn btn-outline btn-sm" data-copy="${esc(value)}">${t("Copy", "Nakili")}</button></div>`;
 
   const periodOf = (row) => String(row.due_date || row.created_at || "").slice(0, 7);
-  const monthName = (period) => `${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][Number(period.slice(5)) - 1]} ${period.slice(0, 4)}`;
+  const monthName = (period) => `${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][Number(period.slice(5)) - 1]} - ${period.slice(0, 4)}`;
   const holdMessage = (sub, state) => state === "grace"
       ? t(`Pay by ${sub.grace_until} to avoid suspension.`, `Lipa kabla ya ${sub.grace_until} ili usisitishiwe huduma.`)
       : state === "suspended" && Number(sub.billing_hold)
@@ -3474,20 +3474,19 @@ const setupBillingPage = () => {
     const invoice = bills.find(isOpen);
     const elsewhere = (data.invoices || []).find(isOpen);
     const paid = bills.filter((row) => row.status === "paid");
-    const label = esc(monthName(period));
     let html;
     if (invoice && invoice.payment_reference) {
-      html = `<small>${label} · ${t("Payment sent", "Malipo yametumwa")}</small><strong>${money(invoice.amount)}</strong>
+      html = `<small>${t("Payment sent", "Malipo yametumwa")}</small><strong>${money(invoice.amount)}</strong>
         <p>${t("We are confirming reference", "Tunathibitisha kumbukumbu namba")} <b>${esc(invoice.payment_reference)}</b>. ${t("You do not need to pay again.", "Huhitaji kulipa tena.")}</p>
         <button type="button" class="btn btn-primary full" data-billing-refresh>${t("Check again", "Angalia tena")}</button>
         <p>${t("Wrong reference? Contact Zipoo support.", "Umekosea namba? Wasiliana na Zipoo.")}</p>`;
     } else if (invoice) {
-      html = `<small>${label} · ${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${money(invoice.amount)}</strong>
+      html = `<small>${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${money(invoice.amount)}</strong>
         <p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p>`;
     } else if (paid.length) {
-      html = `<small>${label}</small><strong>${t("Paid", "Imelipwa")}</strong><p>${money(paid.reduce((sum, row) => sum + Number(row.amount), 0))}</p>`;
+      html = `<strong>${t("Paid", "Imelipwa")}</strong><p>${money(paid.reduce((sum, row) => sum + Number(row.amount), 0))}</p>`;
     } else {
-      html = `<small>${label}</small><strong>${t("No bill", "Hakuna ankara")}</strong>`;
+      html = `<strong>${t("No bill", "Hakuna ankara")}</strong>`;
     }
     // Only this month's page offers an early payment, and only when nothing else is open.
     if (!invoice && period === String(data.today).slice(0, 7)) {
@@ -3584,6 +3583,10 @@ const setupBillingPage = () => {
     q("billing-tabs").hidden = Boolean(period);
     q("billing-list").hidden = Boolean(period);
     q("billing-month").hidden = !period;
+    // The open month names the page.
+    const heading = document.querySelector(".billing-page-shell .topbar h1");
+    delete heading.dataset.i18nAutoText;
+    heading.textContent = period ? monthName(period) : t("Billing & SMS Wallet", "Malipo na Pochi ya SMS");
     renderMonths();
 
     // The list stays months only, unless a bill there needs attention.
