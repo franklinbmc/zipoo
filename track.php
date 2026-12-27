@@ -9,7 +9,7 @@ header('Referrer-Policy: no-referrer');
 
 $token = (string) ($_GET['t'] ?? '');
 $stage = null;
-$company = $address = $logo = '';
+$company = $address = $logo = $phone = '';
 if (preg_match('/^[a-z0-9]{10}$/D', $token)) {
     try {
         require_once __DIR__ . '/api/db.php';
@@ -26,11 +26,14 @@ if (preg_match('/^[a-z0-9]{10}$/D', $token)) {
 // The shop's details are extras: the status still shows if one of them cannot be read.
 if ($stage !== null) {
     try {
-        $stmt = db()->prepare('SELECT b.business_name, l.district_name, l.region_name FROM tbl_businesses b
+        $stmt = db()->prepare('SELECT b.business_name, l.district_name, l.region_name, u.phone FROM tbl_businesses b
+            LEFT JOIN tbl_users u ON u.id=b.owner_user_id
             LEFT JOIN tbl_tanzania_locations l ON l.region_code=b.region_code AND l.district_code=b.district_code WHERE b.id=? LIMIT 1');
         $stmt->execute([$bid]);
         $shop = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
         $company = (string) ($shop['business_name'] ?? '');
+        // Businesses have no phone of their own yet, so customers call the owner.
+        $phone = preg_replace('/(?!^\+)\D/', '', trim((string) ($shop['phone'] ?? '')));
         $address = implode(', ', array_filter([$shop['district_name'] ?? '', $shop['region_name'] ?? '']));
     } catch (Throwable $e) {
         error_log('Order status company: ' . $e->getMessage());
@@ -73,6 +76,8 @@ li.done{color:#10233f}
 li.done::before{border-color:#146bd9;background:#146bd9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
 li[aria-current]{font-weight:700}
 .thanks{margin:20px 0 0;padding-top:16px;border-top:1px solid #e3e9f3;text-align:center;color:#5d6f8a;font-size:14px}
+.call{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;min-height:48px;border-radius:12px;background:#146bd9;color:#fff;font-weight:700;text-decoration:none}
+.call svg{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -95,6 +100,9 @@ li[aria-current]{font-weight:700}
 <?php endif ?>
 <?php if ($stage !== null): ?>
 <p class="thanks">Thank you for your business.<?php if ($stage < 3): ?><br>Come with your receipt to collect.<?php endif ?></p>
+<?php endif ?>
+<?php if ($phone !== ''): ?>
+<a class="call" href="tel:<?= htmlspecialchars($phone) ?>"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11 11 0 0 0 3.6.58 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11 11 0 0 0 .57 3.6 1 1 0 0 1-.25 1z"/></svg>Call</a>
 <?php endif ?>
 </main>
 </body>
