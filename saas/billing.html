@@ -24,6 +24,16 @@
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
   <link rel="stylesheet" href="/assets/css/styles.css?v=161">
+  <style>
+    /* Repeating rows span the form, with their fields side by side. */
+    [data-sms-bundles-form] > p, [data-lipa-settings-form] > p, [data-sms-bundle-rows], [data-lipa-number-rows] { grid-column: 1 / -1; }
+    [data-sms-bundle-rows], [data-lipa-number-rows] { display: grid; gap: 12px; }
+    [data-sms-bundle-rows] fieldset, [data-lipa-number-rows] fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; border: 1px solid var(--color-line); border-radius: 12px; padding: 12px; margin: 0; }
+    [data-sms-bundle-rows] .admin-row-actions, [data-lipa-number-rows] .admin-row-actions { grid-column: 1 / -1; }
+    [data-add-sms-bundle], [data-add-lipa-number] { border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface); color: var(--color-navy); font-weight: 900; min-height: 44px; cursor: pointer; }
+    [data-sms-bundle-rows] fieldset > label, [data-lipa-number-rows] fieldset > label { grid-column: auto !important; }
+    [data-sms-bundles-form] > [type="submit"], [data-lipa-settings-form] > [type="submit"] { border: 0; border-radius: 8px; background: var(--color-navy); color: #fff; font-weight: 900; min-height: 44px; cursor: pointer; }
+  </style>
 </head>
 <body>
   <div class="saas-admin-layout" data-saas-billing-page>
@@ -99,6 +109,7 @@
         <div class="tab-list" role="tablist" aria-label="Billing sections">
           <button class="active" type="button" data-tab-target="accounts">Accounts</button>
           <button type="button" data-tab-target="invoices">Invoices</button>
+          <button type="button" data-tab-target="sms-bundles">SMS Bundles</button>
           <button type="button" data-tab-target="lipa">Lipa Settings</button>
           <button type="button" data-tab-target="devices">Devices</button>
           <button type="button" data-tab-target="transactions">Transactions</button>
@@ -144,9 +155,14 @@
           <div class="admin-data-list" data-billing-invoices-list></div>
           <div class="saas-section-head"><h2>SMS orders</h2></div>
           <div class="admin-data-list" data-sms-orders-list></div>
-          <div class="saas-section-head"><h2>SMS bundles</h2></div>
+        </section>
+
+        <section class="saas-table-wrap" hidden data-tab-panel="sms-bundles">
+          <div class="saas-section-head"><h2>SMS Bundles</h2></div>
           <form class="settings-form" data-sms-bundles-form>
-            <label><span>One per line: Name | SMS count | Price</span><textarea name="bundles" rows="4" placeholder="Starter SMS | 500 | 15000"></textarea></label>
+            <p>Vendors see these on the SMS tab of their billing page and pay for them by Lipa Namba.</p>
+            <div data-sms-bundle-rows></div>
+            <button type="button" data-add-sms-bundle>Add bundle</button>
             <button type="submit">Save SMS bundles</button>
           </form>
         </section>
@@ -182,6 +198,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=41" defer></script>
+  <script src="/assets/js/saas.js?v=42" defer></script>
 </body>
 </html>

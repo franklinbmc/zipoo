@@ -1143,6 +1143,22 @@ const setupSaasBillingPage = async () => {
   };
   root.querySelector("[data-add-lipa-number]")?.addEventListener("click", () => addLipaNumber());
 
+  const bundleRows = root.querySelector("[data-sms-bundle-rows]");
+  const addSmsBundle = (bundle = {}) => {
+    const row = document.createElement("fieldset");
+    row.innerHTML = `
+      <label><span>Bundle name</span><input data-field="name" maxlength="120" placeholder="Starter SMS" required></label>
+      <label><span>Number of SMS</span><input data-field="sms_count" type="number" min="1" step="1" placeholder="500" required></label>
+      <label><span>Price (TZS)</span><input data-field="price" type="number" min="1" step="any" placeholder="15000" required></label>
+      <div class="admin-row-actions"><button type="button">Remove bundle</button></div>`;
+    row.querySelector('[data-field="name"]').value = bundle.name || "";
+    row.querySelector('[data-field="sms_count"]').value = bundle.sms_count || "";
+    row.querySelector('[data-field="price"]').value = bundle.price ? Number(bundle.price) : "";
+    row.querySelector("button").addEventListener("click", () => row.remove());
+    bundleRows.append(row);
+  };
+  root.querySelector("[data-add-sms-bundle]")?.addEventListener("click", () => addSmsBundle());
+
   const priceDialog = root.querySelector("[data-vendor-price-dialog]");
   const openVendorModules = (account, payload, name, kind) => {
     const editingAccess = kind === "access";
@@ -1561,7 +1577,8 @@ const setupSaasBillingPage = async () => {
     }));
     const bundlesForm = root.querySelector("[data-sms-bundles-form]");
     if (bundlesForm) {
-      bundlesForm.bundles.value = (payload.sms_bundles || []).map((b) => `${b.name} | ${b.sms_count} | ${Number(b.price)}`).join("\n");
+      bundleRows.replaceChildren();
+      (payload.sms_bundles?.length ? payload.sms_bundles : [{}]).forEach(addSmsBundle);
     }
     invoicesList.replaceChildren(...invoices.map((invoice) => {
       const row = document.createElement("article");
@@ -1738,6 +1755,9 @@ const setupSaasBillingPage = async () => {
   root.querySelector("[data-sms-bundles-form]")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const body = new FormData(event.currentTarget);
+    // The API reads one "name | count | price" line per bundle, so a "|" cannot be part of a name.
+    body.set("bundles", [...bundleRows.querySelectorAll("fieldset")].map((row) => ["name", "sms_count", "price"]
+      .map((field) => row.querySelector(`[data-field="${field}"]`).value.replace(/\|/g, "/").trim()).join(" | ")).join("\n"));
     body.set("action", "save_sms_bundles");
     await postAction(body);
   });
