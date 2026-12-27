@@ -8492,3 +8492,9 @@ button.report-list-row:focus-visible {
   * { scrollbar-width: none !important; }
   *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
 }
+
+/* Billing: scrolls on every screen without drawing a scrollbar. */
+html:has(.billing-page-shell),
+html:has(.billing-page-shell) * { scrollbar-width: none !important; }
+html:has(.billing-page-shell)::-webkit-scrollbar,
+html:has(.billing-page-shell) *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
