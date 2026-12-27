@@ -45,7 +45,7 @@ try {
         }
     };
 
-    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $one, $alert, &$items, &$today, &$due) {
+    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$due) {
         $row = $one('SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS count FROM tbl_laundry_orders
             WHERE business_id=? AND stage<>4 AND created_at>=CURDATE()');
         $today['total'] += (float) $row['total'];
@@ -61,6 +61,21 @@ try {
         $alert('laundry_late', (int) $row['late'], 'laundry#orders');
         $alert('laundry_today', (int) $row['today'], 'laundry#orders');
         $alert('laundry_ready', (int) $row['ready'], 'laundry#orders');
+        // Sales History lists the money itself: each payment on the day it was made, not the order's price.
+        if ($history) {
+            $stmt = $pdo->prepare('SELECT e.amount, e.created_at, o.ref, o.customer, a.name AS account FROM tbl_laundry_events e
+                JOIN tbl_laundry_orders o ON o.id=e.order_id AND o.business_id=e.business_id
+                LEFT JOIN tbl_account_transactions t ON t.id=e.txn_id AND t.business_id=e.business_id
+                LEFT JOIN tbl_accounts a ON a.id=t.account_id
+                WHERE e.business_id=? AND e.amount<>0 AND DATE(e.created_at) BETWEEN ? AND ? ORDER BY e.id DESC LIMIT ' . $limit);
+            $stmt->execute($range);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $payment) {
+                $items[] = ['title' => trim($payment['ref'] . ' · ' . $payment['customer'], ' ·'), 'source' => 'laundry',
+                    'total_amount' => (float) $payment['amount'], 'created_at' => $payment['created_at'], 'url' => 'laundry#orders',
+                    'method' => (string) ($payment['account'] ?? 'Wallet')];
+            }
+            return;
+        }
         $stmt = $pdo->prepare('SELECT ref, customer, total, stage, created_at FROM tbl_laundry_orders
             WHERE business_id=? AND stage<>4 AND DATE(created_at) BETWEEN ? AND ? ORDER BY id DESC LIMIT ' . $limit);
         $stmt->execute($range);
@@ -92,13 +107,15 @@ try {
         $alert('rent_late', $late, 'realestate');
         $alert('rent_soon', $soon, 'realestate');
         $alert('lease_ending', $ending, 'realestate');
-        $stmt = $pdo->prepare('SELECT r.amount, r.created_at, r.paid_date, c.full_name, u.name AS unit FROM tbl_rent_payments r
+        $stmt = $pdo->prepare('SELECT r.amount, r.created_at, r.paid_date, r.account_id, a.name AS account, c.full_name, u.name AS unit FROM tbl_rent_payments r
+            LEFT JOIN tbl_accounts a ON a.id=r.account_id
             LEFT JOIN tbl_customers c ON c.id=r.customer_id LEFT JOIN tbl_property_units u ON u.id=r.unit_id
             WHERE r.business_id=? AND r.paid_date BETWEEN ? AND ? ORDER BY r.id DESC LIMIT ' . $limit);
         $stmt->execute($range);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $payment) {
             $items[] = ['title' => trim($payment['unit'] . ' · ' . $payment['full_name'], ' ·'), 'source' => 'rent',
-                'total_amount' => (float) $payment['amount'], 'created_at' => $history ? $payment['paid_date'] . substr($payment['created_at'], 10) : $payment['created_at'], 'url' => 'realestate'];
+                'total_amount' => (float) $payment['amount'], 'created_at' => $history ? $payment['paid_date'] . substr($payment['created_at'], 10) : $payment['created_at'], 'url' => 'realestate',
+                'method' => $payment['account_id'] === null ? 'Wallet' : (string) $payment['account']];
         }
     });
 

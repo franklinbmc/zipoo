@@ -8049,11 +8049,7 @@ button.report-list-row:focus-visible {
 
   .settings-list-row.sales-history-row {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 18px;
-  }
-
-  .settings-list-row.sales-history-row > strong {
-    display: none;
+    grid-template-columns: minmax(0, 1fr) auto 18px;
   }
 
   .warehouse-action-btn {

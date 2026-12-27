@@ -8486,7 +8486,7 @@ const setupSalesPage = () => {
             return `<a class="settings-list-row sales-history-row has-row-chevron" href="${getBasePath()}${s.url}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;text-align:left;text-decoration:none;">
             <div style="min-width:0;">
               <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.title)}</div>
-              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}</div>
+              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}${s.method ? " · " + escH(s.method) : ""}${s.total_amount < 0 ? " · " + salesLabel("Returned", "Imerudishwa") : ""}</div>
             </div>
             <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.total_amount)}</strong>
           </a>`;
