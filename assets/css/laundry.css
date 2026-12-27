@@ -249,4 +249,4 @@ dialog.full:has(#setup-form){background:var(--base)}
 .kpis .wide{grid-column:1/-1}
 .kpis .owes strong{color:#d92d20}
 .kpis .wallet{border-color:var(--blue)}
-.kpis .wallet strong{color:var(--blue);font-size:21px}
+.kpis .wallet strong{color:var(--blue)}

@@ -421,11 +421,10 @@
       const amount=n=>money(n,t.currency);
       const showWallet=c.phone && (walletOn() || t.wallet || t.walletAdded);
       stats.innerHTML=`<div class="kpis">
-          ${tile("Total business",amount(t.value),"wide")}
+          ${tile("Total business",amount(t.value),showWallet ? "" : "wide")}${showWallet ? tile("In wallet",amount(t.wallet),"wallet") : ""}
           ${tile("Paid",amount(t.paid))}${tile("Owing",amount(t.owing),t.owing ? "owes" : "")}
           ${tile("Orders",Number(t.orders))}${tile("Open orders",Number(t.open))}
           ${tile("Average order",amount(t.average))}${tile("Cancelled",Number(t.cancelled))}
-          ${showWallet ? tile("In wallet",amount(t.wallet),"wide wallet") : ""}
         </div>
         <div class="box stack">
           ${showWallet ? pair("Added to wallet",amount(t.walletAdded))+pair("Used from wallet",amount(t.walletUsed)) : ""}
