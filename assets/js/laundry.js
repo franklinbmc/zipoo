@@ -3,7 +3,6 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const sheet = $("#sheet"), content = $("#content");
   const stages = ["Received", "Cleaning", "Ready", "Collected", "Cancelled"];
-  let back = null; // where closing the sheet returns to
   let state, filter = "open", offset = 0, loading = 0, busy = false, timer;
   const html = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
@@ -14,9 +13,14 @@
   const badge = stage => `<span class="badge s${Number(stage)}">${stages[stage]}</span>`;
   const pair = (label, value) => `<div class="pair"><span>${label}</span><strong>${value}</strong></div>`;
   const key = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join("");
-  const values = form => Object.fromEntries(new FormData(form));
+  const MONEY_FIELDS = ["price","amount","discount"];
+  const values = form => {
+    const data = Object.fromEntries(new FormData(form));
+    for (const name of MONEY_FIELDS) if (name in data) data[name] = plain(data[name]);
+    return data;
+  };
   const error = e => {
-    const box = $(sheet.open ? "#warning" : "#error");
+    const box = $($("#prompt").open ? "#prompt-warning" : sheet.open ? "#warning" : "#error");
     box.textContent = e.message || "Something went wrong. Refresh and try again.";
     box.hidden = false;
   };
@@ -33,24 +37,25 @@
   }
   function show(title, markup, full = false) {
     sheet.classList.toggle("full", full);
-    back = null;
     $("#title").textContent = title;
     $("#warning").hidden = true;
     content.innerHTML = markup;
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
   }
-  $("#close").onclick = () => back ? back() : sheet.close();
+  $("#close").onclick = () => sheet.close();
   $("#warning").onclick = () => $("#warning").hidden = true;
-  sheet.oncancel = e => {
-    if (busy || back) e.preventDefault();
-    if (!busy && back) back();
-  };
+  sheet.oncancel = e => { if (busy) e.preventDefault(); };
+  // A small pop-up that sits over the sheet, used for adding and editing prices.
+  const popup = $("#prompt");
+  $("#prompt-close").onclick = () => { if (!busy) popup.close(); };
+  popup.oncancel = e => { if (busy) e.preventDefault(); };
+  $("#prompt-warning").onclick = () => $("#prompt-warning").hidden = true;
   async function save(data) {
     if (busy) return;
     busy = true;
     $("#warning").hidden = true;
-    const controls = [...sheet.querySelectorAll("button:not(:disabled)")];
+    const controls = [...(popup.open ? popup : sheet).querySelectorAll("button:not(:disabled)")];
     controls.forEach(b => b.disabled=true);
     try {
       const result = await api({},data);
@@ -58,6 +63,7 @@
         filter = "open"; offset = 0; $("#search").value = "";
       }
       await load();
+      if (popup.open) popup.close();
       if (result.id) await detail(result.id);
       else prices();
     } catch (err) { error(err); }
@@ -113,7 +119,7 @@
     const id=e.target.closest("[data-id]")?.dataset.id;
     if (id) detail(id).catch(error);
   };
-  $("#rates").onclick=()=>prices();
+  $("#rates").onclick=()=>{ rateQuery=""; rateService=""; prices(); };
   $("#new").onclick=()=>editor();
   const menu=$("#menu"), more=$("#more");
   const openMenu=open=>{ menu.hidden=!open; more.setAttribute("aria-expanded",String(open)); };
@@ -132,30 +138,57 @@
     return `<div class="grid"><label>Garment / load<input name="garment" placeholder="e.g. Suit" maxlength="80" required value="${html(item.garment)}"></label>
       <label>Service<input list="services" name="service" placeholder="Dry clean" maxlength="80" required value="${html(item.service)}"></label></div>`;
   }
-  // Unit price shows thousands separators; they are removed again before use.
-  const plain = value => String(value ?? "").replace(/,/g,"");
+  // Money fields show thousands separators; they are removed again before use.
+  const plain = value => String(value ?? "").replace(/,/g,"").replace(/\.$/,"");
+  const shown = value => Number(value) ? grouped(Number(value)) : "0";
   const grouped = value => {
     const [whole, ...rest] = String(value ?? "").replace(/[^\d.]/g,"").split(".");
     const digits = whole.replace(/^0+(?=\d)/,"").slice(0,10).replace(/\B(?=(\d{3})+$)/g,",");
     return rest.length ? `${digits || "0"}.${rest.join("").slice(0,2)}` : digits;
   };
-  content.addEventListener("input", e => {
+  document.addEventListener("input", e => {
     const field = e.target;
-    if (field.name !== "price") return;
+    if (!MONEY_FIELDS.includes(field.name)) return;
     // Keep the cursor after the same digit once commas move.
-    const before = plain(field.value.slice(0, field.selectionStart)).length;
+    const before = field.value.slice(0, field.selectionStart).replace(/,/g,"").length;
     field.value = grouped(field.value);
     let at = 0;
     for (let seen = 0; at < field.value.length && seen < before; at++) if (field.value[at] !== ",") seen++;
     field.setSelectionRange(at, at);
   }, true);
   const price = item => `<label>Unit price<input type="text" name="price" inputmode="decimal" autocomplete="off" required value="${item.price ? grouped(Number(item.price)) : ""}"></label>`;
+  let rateQuery = "", rateService = "";
+  // Services are matched ignoring letter case.
+  const serviceId = r => r.service.trim().toLowerCase();
   function prices(){
-    // Settings-style groups, one card per service. Matching ignores letter case.
+    const services = new Map(state.rates.map(r => [serviceId(r), r.service.trim()]));
+    if (!services.has(rateService)) rateService = "";
+    const chips = [["", "All"], ...[...services].sort((x,y) => x[1].localeCompare(y[1]))]
+      .map(([id,name]) => `<button type="button" data-service="${html(id)}" aria-pressed="${id===rateService}">${html(name)}</button>`).join("");
+    show("Service price list", `<div class="stack">
+      ${state.rates.length ? `<input type="search" id="rate-search" aria-label="Search prices" placeholder="Search garment or service" value="${html(rateQuery)}">
+      <nav class="rate-filter" aria-label="Filter by service">${chips}</nav>` : ""}
+      <div class="stack" id="rate-list"></div>
+      ${state.owner ? '<button class="primary fab" id="add-rate" aria-label="Add new price" title="Add new price"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' : ""}</div>`, true);
+    listRates();
+    if (state.owner) $("#add-rate").onclick=()=>rateForm();
+    const search=$("#rate-search");
+    if (search) search.oninput=()=>{ rateQuery=search.value; listRates(); };
+    content.querySelectorAll("[data-service]").forEach(chip=>chip.onclick=()=>{
+      rateService=chip.dataset.service;
+      content.querySelectorAll("[data-service]").forEach(c=>c.setAttribute("aria-pressed",String(c===chip)));
+      listRates();
+    });
+  }
+  function listRates(){
+    const q = rateQuery.trim().toLowerCase();
+    // Settings-style groups, one card per service.
     const groups = new Map();
     for (const r of state.rates) {
-      const name = r.service.trim(), id = name.toLowerCase();
-      if (!groups.has(id)) groups.set(id, {name, rates: []});
+      if (rateService && serviceId(r) !== rateService) continue;
+      if (q && !`${r.garment} ${r.service}`.toLowerCase().includes(q)) continue;
+      const id = serviceId(r);
+      if (!groups.has(id)) groups.set(id, {name: r.service.trim(), rates: []});
       groups.get(id).rates.push(r);
     }
     const row = r => {
@@ -166,50 +199,74 @@
     };
     const cards = [...groups.values()].sort((x,y) => x.name.localeCompare(y.name))
       .map(g => `<section><h3 class="rate-group">${html(g.name)}</h3><div class="rate-card">${g.rates.map(row).join("")}</div></section>`).join("");
-    show("Service price list", `<div class="stack">${cards || '<p class="muted">No prices yet.</p>'}
-      ${state.owner ? '<button class="primary fab" id="add-rate" aria-label="Add new price" title="Add new price"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>' : ""}</div>`, true);
-    if (!state.owner) return;
-    $("#add-rate").onclick=()=>rateForm();
-    content.querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>rateForm(state.rates.find(r=>r.id==el.dataset.edit)));
+    const list=$("#rate-list");
+    list.innerHTML = cards || `<p class="muted">${state.rates.length ? "No matching prices." : "No prices yet."}</p>`;
+    list.querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>rateForm(state.rates.find(r=>r.id==el.dataset.edit)));
   }
-  // Ready-made services, then any this business added itself, then a way to type a new one.
-  function serviceSelect(current){
+  // Ready-made services, then any this business added itself.
+  function serviceNames(current){
     const names=[...SERVICES];
     for(const name of [...state.rates.map(r=>r.service), current||""]) {
       if(name && !names.some(n=>n.toLowerCase()===name.toLowerCase())) names.push(name);
     }
-    return `<label>Service<select name="service" required><option value="" disabled ${current?"":"selected"}>Choose a service</option>
-      ${names.map(n=>`<option value="${html(n)}" ${current && n.toLowerCase()===current.toLowerCase()?"selected":""}>${html(n)}</option>`).join("")}
-      <option value="__other">Other…</option></select></label>
-      <label id="other-service" hidden>New service name<input name="other" maxlength="80"></label>`;
+    return names;
+  }
+  const servicePicker = current => `<div class="picker"><label for="service-input">Service</label>
+    <input id="service-input" name="service" role="combobox" aria-expanded="false" aria-controls="service-options" aria-autocomplete="list"
+      autocomplete="off" maxlength="80" required placeholder="Search or choose a service" value="${html(current)}">
+    <div id="service-options" role="listbox" hidden></div></div>`;
+  function wirePicker(picker, names){
+    const input=$("input",picker), list=$('[role="listbox"]',picker);
+    const open = shown => { list.hidden=!shown; input.setAttribute("aria-expanded",String(shown)); };
+    const fill = query => {
+      const q=query.trim().toLowerCase();
+      const matches=names.filter(n=>n.toLowerCase().includes(q));
+      const option=(value,label)=>`<button type="button" role="option" data-value="${html(value)}">${label}</button>`;
+      list.innerHTML=matches.map(n=>option(n,html(n))).join("")
+        + (q && !names.some(n=>n.toLowerCase()===q) ? option(query.trim(),`Add “${html(query.trim())}” as a new service`) : "");
+      open(Boolean(list.childElementCount));
+    };
+    const pick = value => { input.value=value; open(false); };
+    // Focusing shows every service; typing narrows the list.
+    input.onfocus=input.onclick=()=>fill("");
+    input.oninput=()=>fill(input.value);
+    list.onmousedown=e=>e.preventDefault();
+    list.onclick=e=>{ const option=e.target.closest("[data-value]"); if(option){ pick(option.dataset.value); input.focus(); open(false); } };
+    picker.addEventListener("focusout",e=>{ if(!picker.contains(e.relatedTarget)) open(false); });
+    picker.addEventListener("keydown",e=>{
+      if(list.hidden) return;
+      const options=[...list.children], at=options.indexOf(document.activeElement);
+      if(e.key==="Escape"){ e.preventDefault(); input.focus(); open(false); }
+      else if(e.key==="ArrowDown"){ e.preventDefault(); options[Math.min(at+1,options.length-1)].focus(); }
+      else if(e.key==="ArrowUp"){ e.preventDefault(); at>0 ? options[at-1].focus() : input.focus(); }
+      else if(e.key==="Enter" && e.target===input && input.value.trim()){ e.preventDefault(); pick(options[0].dataset.value); }
+    });
   }
   function rateForm(rate){
-    show(rate ? "Edit price" : "New price",`<form class="stack price-form">
-      ${serviceSelect(rate?.service)}
+    $("#prompt-title").textContent = rate ? "Edit price" : "New price";
+    $("#prompt-warning").hidden = true;
+    const box = $("#prompt-content");
+    box.innerHTML = `<form class="stack price-form">
+      ${servicePicker(rate?.service)}
       <label>Garment / load<input name="garment" placeholder="e.g. Suit" maxlength="80" required value="${html(rate?.garment)}"></label>
       <div class="grid">${units(rate?.unit||"pc")}${price(rate||{})}</div>
       <small>Prices in ${html(state.currency)}. Previous orders keep their prices.</small>
-      <div class="actions"><button type="button">Back</button><button class="primary">Save price</button></div>
+      <div class="actions"><button type="button">Cancel</button><button class="primary">Save price</button></div>
       ${rate ? '<button type="button" class="danger" id="remove-rate">Remove price</button>' : ""}
-    </form>`, true);
-    back = prices;
-    const form=$("form",content);
-    $('.actions button[type="button"]',form).onclick=()=>prices();
+    </form>`;
+    popup.showModal();
+    const form=$("form",box);
+    $('.actions button[type="button"]',form).onclick=()=>popup.close();
     if (rate) $("#remove-rate").onclick=()=>{
       if (confirm("Remove this rate from future orders?")) save({action:"archive",id:rate.id});
     };
-    const other=$("#other-service");
-    form.elements.service.onchange=()=>{
-      const custom=form.elements.service.value==="__other";
-      other.hidden=!custom;
-      form.elements.other.required=custom;
-      if(custom) form.elements.other.focus();
-    };
+    const names=serviceNames(rate?.service);
+    wirePicker($(".picker",box),names);
     form.onsubmit=e=>{
       e.preventDefault();
-      const {other:typed,...data}=values(form);
-      if(data.service==="__other") data.service=typed;
-      data.price=plain(data.price);
+      const data=values(form), typed=data.service.trim();
+      data.service=names.find(n=>n.toLowerCase()===typed.toLowerCase()) || typed;
+      if(!rate) { rateQuery=""; rateService=""; } // so a new price is never filtered out of view
       save({action:"rate",...data});
     };
   }
@@ -254,7 +311,7 @@
     form.onchange=()=>{ if(form.reportValidity()) report(values(form)).catch(error); };
   }
   function paymentFields(balance){
-    return `<div class="grid"><label>${balance ? "Amount received" : "Deposit received"}<input type="number" min="${balance?"0.01":"0"}" step="0.01" name="amount" value="${balance||0}" required inputmode="decimal"></label>
+    return `<div class="grid"><label>${balance ? "Amount received" : "Deposit received"}<input type="text" name="amount" value="${shown(balance)}" required inputmode="decimal" autocomplete="off"></label>
       <label>Receive into<select name="account">${state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("")}</select></label></div>
       <label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
   }
@@ -276,7 +333,7 @@
       <div class="stack" id="lines"></div>
       <button type="button" id="add">＋ Add another line</button>
       <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
-      <div class="grid"><label>Discount (${html(o.currency||state.currency)})<input type="number" name="discount" min="0" step="0.01" value="${o.discount||0}" inputmode="decimal"></label>
+      <div class="grid"><label>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       <label>Subtotal<strong id="subtotal"></strong></label></div>
       ${order?pair("Already paid",money(o.paid,o.currency)):paymentFields(0)}
       <div class="box stack"><h3 id="total"></h3><div id="due"></div></div>
@@ -293,8 +350,8 @@
         $("[name=qty]",row).step=line.unit==="pc"?"1":"0.01";
         $("[name=qty]",row).min=line.unit==="pc"?"1":"0.01";
       }
-      const total=subtotal-cents(form.elements.discount.value);
-      const due=total-cents(o.paid||form.elements.amount?.value);
+      const total=subtotal-cents(plain(form.elements.discount.value));
+      const due=total-cents(o.paid||plain(form.elements.amount?.value));
       $("#subtotal").innerHTML=money(subtotal/100,o.currency);
       $("#total").innerHTML=pair("Total",money(total/100,o.currency));
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
@@ -394,7 +451,6 @@
       <div class="actions"><button type="button">Back</button><button class="primary">Record payment</button></div>
     </form>`);
     const form=$("form",content);
-    form.elements.amount.max=remaining;
     $("button",form).onclick=()=>detail(o.id).catch(error);
     form.onsubmit=e=>{
       e.preventDefault();

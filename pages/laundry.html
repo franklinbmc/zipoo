@@ -7,9 +7,9 @@
   <title>Dry Cleaning &amp; Laundry · Zipoo</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/assets/css/laundry.css?v=10">
+  <link rel="stylesheet" href="/assets/css/laundry.css?v=12">
   <script src="/assets/js/offline.js?v=6"></script>
-  <script defer src="/assets/js/laundry.js?v=10"></script>
+  <script defer src="/assets/js/laundry.js?v=13"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=4">
   <script src="/assets/js/theme.js?v=1"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
@@ -58,6 +58,11 @@
     <header><h2 id="title"></h2><button id="close" aria-label="Close">✕</button></header>
     <div id="content"></div>
     <p id="warning" role="alert" hidden></p>
+  </dialog>
+  <dialog id="prompt" aria-labelledby="prompt-title">
+    <header><h2 id="prompt-title"></h2><button id="prompt-close" aria-label="Close">✕</button></header>
+    <div id="prompt-content"></div>
+    <p id="prompt-warning" role="alert" hidden></p>
   </dialog>
   <section id="print"></section>
 </body>
