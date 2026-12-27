@@ -126,7 +126,8 @@ try {
     if (isset($_GET['business']) && (int) $_GET['business'] !== $bid) respond(409, ['message' => 'Business changed. Reload this page.']);
     if (isset($_GET['document'])) {
         require_once __DIR__ . '/laundry_print_lib.php';
-        $html = laundry_print_html(laundry_order($pdo, $bid, (int) $_GET['document']), $business, !empty($_GET['tags']));
+        $html = laundry_print_html(laundry_order($pdo, $bid, (int) $_GET['document']),
+            $business + ['logo' => business_logo($pdo, $bid)], !empty($_GET['tags']));
         if (($_GET['format'] ?? '') === 'pdf') {
             $pdf = laundry_print_pdf($html);
             header('Content-Type: application/pdf');

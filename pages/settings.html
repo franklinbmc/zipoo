@@ -509,6 +509,12 @@
           <input type="radio" name="printer" value="a4" style="width:20px;height:20px;min-height:0;flex:0 0 auto;">
           <span><strong>Normal printer (A4)</strong><br><small>Opens a PDF you can print or download</small></span>
         </label>
+        <div style="margin-bottom:14px;">
+          <strong>Logo on A4 receipts</strong><br><small style="color:var(--color-muted);">PNG or JPG, up to 2 MB</small>
+          <img data-logo-preview alt="Business logo" hidden style="display:block;max-width:220px;max-height:90px;margin:10px 0;padding:6px;background:#fff;border-radius:10px;">
+          <input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file aria-label="Choose logo" style="display:block;width:100%;margin-top:8px;">
+          <button class="btn full" type="button" data-logo-remove hidden style="margin-top:8px;">Remove logo</button>
+        </div>
         <p class="inline-error" hidden data-print-error></p>
         <button class="btn btn-primary full" type="submit">Save</button>
       </form>
@@ -600,7 +606,7 @@
   </div>
 
   <script src="/assets/js/app.js?v=194" defer></script>
-  <script src="/assets/js/print-settings.js?v=1" defer></script>
+  <script src="/assets/js/print-settings.js?v=2" defer></script>
   <script src="/assets/js/account-deactivate.js?v=1" defer></script>
 </body>
 </html>

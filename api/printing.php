@@ -24,11 +24,13 @@ try {
             respond(403, ['message' => 'Refresh the workspace and check your active business.']);
         }
         if (!$admin) respond(403, ['message' => 'Only an admin can change printing.']);
-        save_business_printer($pdo, $bid, (string) ($data['printer'] ?? ''));
+        // The logo and the printer type are saved separately.
+        if (array_key_exists('logo', $data)) save_business_logo($pdo, $bid, (string) $data['logo']);
+        else save_business_printer($pdo, $bid, (string) ($data['printer'] ?? ''));
     } elseif ($_SERVER['REQUEST_METHOD'] !== 'GET') {
         respond(405, ['message' => 'Use GET or POST.']);
     }
-    respond(200, ['printer' => business_printer($pdo, $bid), 'admin' => $admin, 'bid' => $bid, 'token' => $token]);
+    respond(200, ['printer' => business_printer($pdo, $bid), 'logo' => business_logo($pdo, $bid), 'admin' => $admin, 'bid' => $bid, 'token' => $token]);
 } catch (DomainException $e) {
     respond(422, ['message' => $e->getMessage()]);
 } catch (Throwable $e) {

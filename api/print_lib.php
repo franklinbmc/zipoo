@@ -33,3 +33,44 @@ function save_business_printer(PDO $pdo, int $businessId, string $printer): void
     $pdo->prepare('INSERT INTO tbl_business_settings (business_id,setting_group,setting_key,setting_value) VALUES (?,"printing","printer",?)
         ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)')->execute([$businessId, $printer]);
 }
+
+/** The business logo as a PNG data URI, or '' when none was uploaded. */
+function business_logo(PDO $pdo, int $businessId): string
+{
+    print_settings_table($pdo);
+    $stmt = $pdo->prepare('SELECT setting_value FROM tbl_business_settings WHERE business_id=? AND setting_group="printing" AND setting_key="logo"');
+    $stmt->execute([$businessId]);
+    return (string) $stmt->fetchColumn();
+}
+
+/**
+ * Keeps an uploaded picture, shrunk to print size, in the database so it survives deployments.
+ * An empty string removes the logo.
+ */
+function save_business_logo(PDO $pdo, int $businessId, string $upload): void
+{
+    print_settings_table($pdo);
+    if ($upload === '') {
+        $pdo->prepare('DELETE FROM tbl_business_settings WHERE business_id=? AND setting_group="printing" AND setting_key="logo"')->execute([$businessId]);
+        return;
+    }
+    $problem = 'Choose a PNG or JPG picture of up to 2 MB.';
+    if (strlen($upload) > 2800000 || !preg_match('~^data:image/(?:png|jpeg|webp);base64,~', $upload)) throw new DomainException($problem);
+    $bytes = base64_decode(substr($upload, strpos($upload, ',') + 1), true);
+    $size = $bytes ? @getimagesizefromstring($bytes) : false;
+    if (!$size || $size[0] < 1 || $size[1] < 1 || $size[0] * $size[1] > 16000000) throw new DomainException($problem);
+    $source = @imagecreatefromstring($bytes);
+    if (!$source) throw new DomainException($problem);
+    $scale = min(1, 600 / $size[0], 240 / $size[1]);
+    $width = max(1, (int) round($size[0] * $scale));
+    $height = max(1, (int) round($size[1] * $scale));
+    $logo = imagecreatetruecolor($width, $height);
+    // The paper is white, so see-through parts become white.
+    imagefill($logo, 0, 0, imagecolorallocate($logo, 255, 255, 255));
+    imagecopyresampled($logo, $source, 0, 0, 0, 0, $width, $height, $size[0], $size[1]);
+    ob_start();
+    imagepng($logo);
+    $value = 'data:image/png;base64,' . base64_encode((string) ob_get_clean());
+    $pdo->prepare('INSERT INTO tbl_business_settings (business_id,setting_group,setting_key,setting_value) VALUES (?,"printing","logo",?)
+        ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)')->execute([$businessId, $value]);
+}

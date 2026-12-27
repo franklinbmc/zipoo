@@ -42,7 +42,12 @@ function laundry_print_html(array $order, array $business, bool $tags): string
         $body .= '</table>';
     } else {
         $ids = array_filter([$business['tin'] ?? '' ? 'TIN ' . $business['tin'] : '', $business['vrn'] ?? '' ? 'VRN ' . $business['vrn'] : '']);
-        $body = '<h1>' . $h($name) . '</h1>' . ($ids ? '<small>' . $h(implode(' · ', $ids)) . '</small>' : '')
+        $logo = '';
+        if (!empty($business['logo']) && ($size = @getimagesizefromstring((string) base64_decode(substr($business['logo'], strpos($business['logo'], ',') + 1))))) {
+            $scale = min(60 / $size[0], 22 / $size[1]);
+            $logo = '<img src="' . $business['logo'] . '" alt="" style="width:' . round($size[0] * $scale, 1) . 'mm;height:' . round($size[1] * $scale, 1) . 'mm;margin-bottom:8px"><br>';
+        }
+        $body = $logo . '<h1>' . $h($name) . '</h1>' . ($ids ? '<small>' . $h(implode(' · ', $ids)) . '</small>' : '')
             . '<h2>Laundry receipt ' . $h($ref) . ((int) $order['stage'] === 4 ? ' · CANCELLED' : '') . '</h2>'
             . '<table><tr><td><small>Customer</small><br><b>' . $h($order['customer']) . '</b><br>' . $h($order['phone']) . '</td>'
             . '<td class="right"><small>Received</small><br>' . $h(date('d M Y H:i', strtotime((string) $order['created_at']))) . '<br><small>Pickup</small><br><b>' . $h($pickup) . '</b>'
