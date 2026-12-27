@@ -66,10 +66,10 @@ a.bill-alert { display: block; background: #b91c1c; color: #fff; border-radius: 
 .bill-number > strong { font-size: 1.25rem; overflow-wrap: anywhere; }
 .bill-number p { margin: 0; color: var(--color-muted); font-size: .84rem; }
 .bill-qr-button { border: 0; background: none; padding: 0; width: 100%; }
-.bill-qr-button .bill-qr { max-width: 300px; }
+.bill-qr-button .bill-qr { width: auto; height: auto; max-width: 100%; max-height: 45vh; max-height: 45dvh; object-fit: contain; }
 .bill-sheet-form { display: grid; gap: 10px; margin-top: 6px; }
-.bill-qr-viewer { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 12px; border: 0; background: #fff; color: #12233f; padding: 20px; }
-.bill-qr-viewer img { width: min(86vw, 420px); height: auto; }
+.bill-qr-viewer { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 12px; border: 0; background: #fff; color: #12233f; padding: 20px; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+.bill-qr-viewer img { width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 130px); max-height: calc(100dvh - 130px); object-fit: contain; }
 /* Centred title: a spacer on the left balances the close button on the right. */
 .fullscreen-modal[data-lipa-sheet] .fullscreen-header h2 { text-align: center; font-size: 20px; }
 .fullscreen-modal[data-lipa-sheet] .fullscreen-header .topbar-spacer { display: block; order: -1; flex: none; width: 42px; height: 42px; }
