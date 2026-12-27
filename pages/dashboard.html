@@ -47,7 +47,7 @@
     </header>
     <main class="entry-main dashboard-main">
       <section class="dashboard-kpi-grid" aria-label="Business overview">
-        <a class="dashboard-kpi-card" href="/sales?workspace=history" aria-label="Open sales history">
+        <a class="dashboard-kpi-card" data-dashboard-money-card href="/sales?workspace=history" aria-label="Open sales history">
           <span class="dashboard-kpi-icon" role="img" aria-label="Today's sales" title="Today's sales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></span>
           <strong class="dashboard-kpi-value amount-fit" data-dashboard-sales-today>TZS 0</strong>
           <small data-dashboard-sales-count>0 sales recorded</small>
@@ -57,7 +57,7 @@
           <strong class="dashboard-kpi-value muted amount-fit" data-dashboard-expenses>TZS 0</strong>
           <small data-dashboard-expenses-count>0 expenses this month</small>
         </a>
-        <a class="dashboard-kpi-card" href="/sales?workspace=debts" aria-label="Open unpaid credit sales">
+        <a class="dashboard-kpi-card" data-dashboard-money-card href="/sales?workspace=debts" aria-label="Open unpaid credit sales">
           <span class="dashboard-kpi-icon danger" role="img" aria-label="Debts (Madeni)" title="Debts (Madeni)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 11-3.3"/><circle cx="17" cy="16" r="4"/><path d="M17 14v2l1.5 1"/></svg></span>
           <strong class="dashboard-kpi-value danger amount-fit" data-dashboard-amount-due>TZS 0</strong>
           <small class="danger" data-dashboard-overdue>0 customers due</small>
@@ -76,6 +76,14 @@
         </div>
         <span class="pos-banner-btn" data-i18n="New Sale →">New Sale &rarr;</span>
       </a>
+
+      <style>.dashboard-main a.dashboard-list-row{text-decoration:none;color:inherit}</style>
+      <section class="dashboard-stream-section" data-dashboard-alerts hidden>
+        <article class="dashboard-panel">
+          <div class="dashboard-panel-head"><div><h2>Needs attention</h2></div></div>
+          <div class="dashboard-list"></div>
+        </article>
+      </section>
 
       <section class="dashboard-stream-section">
         <article class="dashboard-panel dashboard-sales-panel">
@@ -314,6 +322,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=194" defer></script>
+  <script src="/assets/js/app.js?v=195" defer></script>
 </body>
 </html>

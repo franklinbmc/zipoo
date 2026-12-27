@@ -224,65 +224,6 @@ function load_payments(PDO $pdo, int $businessId): array
     }, $stmt->fetchAll());
 }
 
-function compute_tenancy_rent_math(string $startDate, float $rate, string $chargeType, float $totalPaid, ?string $recordedPaidUntil = null): array
-{
-    $start = new DateTimeImmutable($startDate);
-    $today = new DateTimeImmutable('today');
-
-    $stayDiff = $start->diff($today);
-    if ($start > $today) {
-        $daysUntil = (int) $today->diff($start)->format('%a');
-        $stayText = 'Starts in ' . $daysUntil . ' day' . ($daysUntil !== 1 ? 's' : '');
-    } else {
-        $parts = [];
-        if ($stayDiff->y > 0) $parts[] = $stayDiff->y . ' yr' . ($stayDiff->y > 1 ? 's' : '');
-        if ($stayDiff->m > 0) $parts[] = $stayDiff->m . ' mo' . ($stayDiff->m > 1 ? 's' : '');
-        if ($stayDiff->d > 0 || empty($parts)) $parts[] = $stayDiff->d . ' day' . ($stayDiff->d !== 1 ? 's' : '');
-        $stayText = implode(' ', $parts);
-    }
-
-    $periodsCovered = 0;
-    if ($rate > 0) {
-        $periodsCovered = (int) floor($totalPaid / $rate);
-    }
-
-    $expectedDate = $start;
-    if ($periodsCovered > 0) {
-        if ($chargeType === 'daily') {
-            $expectedDate = $start->modify("+{$periodsCovered} days");
-        } elseif ($chargeType === 'yearly') {
-            $expectedDate = $start->modify("+{$periodsCovered} years");
-        } else {
-            $expectedDate = $start->modify("+{$periodsCovered} months");
-        }
-    }
-
-    if ($recordedPaidUntil !== null && $recordedPaidUntil !== '') {
-        $recEnd = new DateTimeImmutable($recordedPaidUntil);
-        $nextDay = $recEnd->modify('+1 day');
-        if ($nextDay > $expectedDate) {
-            $expectedDate = $nextDay;
-        }
-    }
-
-    $paidUntilDate = null;
-    if ($periodsCovered > 0) {
-        $paidUntilDate = $expectedDate->modify('-1 day')->format('Y-m-d');
-    } elseif ($recordedPaidUntil !== null && $recordedPaidUntil !== '') {
-        $paidUntilDate = $recordedPaidUntil;
-    }
-
-    $daysDiff = (int) $today->diff($expectedDate)->format('%r%a');
-
-    return [
-        'stay_duration' => $stayText,
-        'periods_covered' => $periodsCovered,
-        'expected_date' => $expectedDate->format('Y-m-d'),
-        'paid_until' => $paidUntilDate,
-        'days_diff' => $daysDiff,
-    ];
-}
-
 function get_business_sms_balance(PDO $pdo, int $businessId): int
 {
     require_once __DIR__ . '/billing_lib.php';

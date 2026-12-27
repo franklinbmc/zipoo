@@ -12211,6 +12211,11 @@ const setupBusinessModules = async () => {
       }
       bar.append(reminder);
     }
+    // Sales and debts are for every kind of business: without Buy and Sale the cards open the module that earns.
+    if (main && !state.enabled.includes("trade")) {
+      const home = state.enabled.includes("laundry") && state.canLaundry ? "laundry#orders" : "realestate";
+      main.querySelectorAll("[data-dashboard-money-card]").forEach(card => card.setAttribute("href", getBasePath() + home));
+    }
     for (const [key, mod] of Object.entries(state.catalog)) {
       // Laundry also needs the staff permission.
       const available = state.enabled.includes(key) && (key !== "laundry" || state.canLaundry);
@@ -12235,9 +12240,6 @@ const setupBusinessModules = async () => {
     }
     if (!bar.childElementCount) bar.style.margin = "0";
     if (!state.enabled.length) bar.append(element("p", "No modules are enabled for this business."));
-    if (!state.enabled.includes("trade")) {
-      main.querySelector(".dashboard-sales-panel")?.style.setProperty("display", "none");
-    }
   } catch (err) { showError(err); }
 };
 
@@ -12263,6 +12265,9 @@ const setupDashboardPage = () => {
     couldNotLoadSale: () => isSw() ? "Imeshindikana kupakia mauzo." : "Could not load sale.",
     noItemsForSale: () => isSw() ? "Hakuna bidhaa kwenye mauzo haya." : "No items found for this sale.",
     posSale: () => isSw() ? "Mauzo ya POS" : "POS Sale",
+    unpaid: (count) => isSw() ? `Madeni ${count}` : `${count} unpaid`,
+    laundry: () => isSw() ? "Dobi" : "Laundry",
+    rent: () => isSw() ? "Kodi" : "Rent",
     walkInCustomer: () => isSw() ? "Mteja wa papo hapo" : "Walk-in Customer",
     sold: () => isSw() ? "zimeuzwa" : "sold",
   };
@@ -12334,6 +12339,18 @@ const setupDashboardPage = () => {
       return;
     }
     list.innerHTML = recent.map((sale) => {
+      // Laundry orders and rent payments open their own screens.
+      if (sale.url) {
+        const when = dateKey(sale.created_at) === todayKey ? shortTime(sale.created_at) : dateKey(sale.created_at);
+        return `
+      <a class="dashboard-list-row" href="${getBasePath()}${sale.url}">
+        <div>
+          <strong>${escText(sale.title)}</strong>
+          <span>${[sale.source === "rent" ? dashboardText.rent() : dashboardText.laundry(), when].filter(Boolean).join(" &bull; ")}</span>
+        </div>
+        <b>${fmt(sale.total_amount)}</b>
+      </a>`;
+      }
       // Real item name representation (e.g. "Fanta", "Azam Energy Drink 330ml"):
       let itemTitle = sale.items_summary || sale.primary_item_name;
       if (!itemTitle && sale.primary_item_name) {
@@ -12407,20 +12424,52 @@ const setupDashboardPage = () => {
     if (modal) modal.hidden = true;
   });
 
+  const alertText = {
+    laundry_late: (n) => isSw() ? `Oda ${n} za dobi zimepita muda wa kuchukuliwa` : `${n} laundry ${plural(n, "order")} past pickup time`,
+    laundry_today: (n) => isSw() ? `Oda ${n} za kukamilisha leo` : `${n} laundry ${plural(n, "order")} due today`,
+    laundry_ready: (n) => isSw() ? `Oda ${n} ziko tayari kuchukuliwa` : `${n} laundry ${plural(n, "order")} ready for collection`,
+    rent_late: (n) => isSw() ? `Wapangaji ${n} wamechelewa kulipa kodi` : `${n} ${plural(n, "tenant")} behind on rent`,
+    rent_soon: (n) => isSw() ? `Kodi ${n} inaisha ndani ya siku 7` : `${n} rent ${plural(n, "payment")} due within 7 days`,
+    lease_ending: (n) => isSw() ? `Mikataba ${n} inaisha ndani ya siku 30` : `${n} ${plural(n, "lease")} ending within 30 days`,
+    low_stock: (n) => isSw() ? `Bidhaa ${n} zimepungua` : `${n} ${plural(n, "product")} low on stock`,
+    invoice_late: (n) => isSw() ? `Ankara ${n} zimechelewa kulipwa` : `${n} overdue ${plural(n, "invoice")}`,
+    sms_low: (n) => isSw() ? `Salio la SMS ni ${n}: ongeza ili wateja wapate ujumbe` : `Only ${n} SMS left: top up so customers keep getting messages`,
+  };
+  const renderAlerts = (alerts = []) => {
+    const panel = document.querySelector("[data-dashboard-alerts]");
+    if (!panel) return;
+    const shown = alerts.filter((a) => alertText[a.type]);
+    panel.hidden = !shown.length;
+    panel.querySelector("h2").textContent = isSw() ? "Yanahitaji kushughulikiwa" : "Needs attention";
+    panel.querySelector(".dashboard-list").innerHTML = shown.map((a) => `
+      <a class="dashboard-list-row" href="${getBasePath()}${escText(a.url)}">
+        <div><strong>${escText(alertText[a.type](a.count))}</strong></div>
+        <b>${a.amount ? fmt(a.amount) : "&rsaquo;"}</b>
+      </a>`).join("");
+  };
+
   const loadDashboard = async () => {
     try {
       const range = streamRangeDates();
-      const [invoiceRes, posRes, recentRes, fallbackRecentRes, stockRes, expensesRes] = await Promise.allSettled([
+      const [invoiceRes, posRes, recentRes, fallbackRecentRes, stockRes, expensesRes, updatesRes] = await Promise.allSettled([
         fetch(`${getBasePath()}api/sales.php`),
         fetch(`${getBasePath()}api/sales.php?history=pos&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`),
         fetch(`${getBasePath()}api/sales.php?history=recent&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`),
         fetch(`${getBasePath()}api/sales.php?history=recent`),
         fetch(`${getBasePath()}api/items.php`),
         fetch(`${getBasePath()}api/accounts.php?action=expenses`),
+        fetch(`${getBasePath()}api/dashboard.php`),
       ]);
+
+      // Laundry, rent and alerts.
+      let updates = { today: { total: 0, count: 0 }, due: { total: 0, count: 0 }, items: [], alerts: [] };
+      if (updatesRes.status === "fulfilled" && updatesRes.value.ok) updates = await updatesRes.value.json();
+      renderAlerts(updates.alerts);
 
       let invoiceTodayTotal = 0;
       let invoiceTodayCount = 0;
+      let payLaterDue = 0;
+      let payLaterCount = 0;
       let invoicesList = [];
       if (invoiceRes.status === "fulfilled" && invoiceRes.value.ok) {
         const data = await invoiceRes.value.json();
@@ -12428,9 +12477,13 @@ const setupDashboardPage = () => {
         invoicesList = data.invoices || [];
         invoiceTodayTotal = Number(stats.sales_today || 0) || 0;
         invoiceTodayCount = Number(stats.txn_today || 0) || 0;
-        setText("[data-dashboard-amount-due]", fmt(stats.pay_later_due || 0));
-        setText("[data-dashboard-overdue]", dashboardText.payLaterDebts(stats.pay_later_count || 0));
+        payLaterDue = Number(stats.pay_later_due || 0);
+        payLaterCount = Number(stats.pay_later_count || 0);
       }
+
+      const owedCount = payLaterCount + updates.due.count;
+      setText("[data-dashboard-amount-due]", fmt(payLaterDue + updates.due.total));
+      setText("[data-dashboard-overdue]", updates.due.count ? dashboardText.unpaid(owedCount) : dashboardText.payLaterDebts(owedCount));
 
       let posTodayTotal = 0;
       let posTodayCount = 0;
@@ -12458,7 +12511,8 @@ const setupDashboardPage = () => {
       if (!streamSales.length && invoicesList.length) {
         streamSales = invoicesList.filter((inv) => !["cancelled", "draft"].includes(String(inv.status || "").toLowerCase()));
       }
-      renderSales(streamSales);
+      const when = (sale) => String(sale.created_at || sale.issue_date || "");
+      renderSales([...streamSales, ...updates.items].sort((a, b) => when(b).localeCompare(when(a))));
 
       // If POS sales query with range returned 0 but streamSales contains POS sales made today:
       if (posTodayTotal === 0 && streamSales.length) {
@@ -12472,8 +12526,8 @@ const setupDashboardPage = () => {
         }
       }
 
-      const totalSalesToday = invoiceTodayTotal + posTodayTotal;
-      const totalSalesCount = invoiceTodayCount + posTodayCount;
+      const totalSalesToday = invoiceTodayTotal + posTodayTotal + updates.today.total;
+      const totalSalesCount = invoiceTodayCount + posTodayCount + updates.today.count;
       setText("[data-dashboard-sales-today]", fmt(totalSalesToday));
       setText("[data-dashboard-sales-count]", dashboardText.salesRecordedToday(totalSalesCount));
 

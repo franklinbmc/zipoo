@@ -1,0 +1,125 @@
+<?php
+declare(strict_types=1);
+// What the dashboard shows beyond counter sales: laundry and rent takings, and anything needing attention.
+require_once __DIR__ . '/vendor_access.php';
+require_once __DIR__ . '/modules_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
+require_once __DIR__ . '/realestate_lib.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+function respond(int $status, array $payload): never
+{
+    http_response_code($status);
+    echo json_encode($payload + ['ok' => $status < 400]);
+    exit;
+}
+
+try {
+    ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'owner' => $owner, 'enabled' => $enabled, 'canLaundry' => $canLaundry] = module_context();
+    $allowed = $owner ? null : user_permissions_for_business($pdo, $bid, $uid);
+    $can = fn(string $permission): bool => $allowed === null || in_array($permission, $allowed, true);
+    $items = $alerts = [];
+    $today = ['total' => 0.0, 'count' => 0];
+    $due = ['total' => 0.0, 'count' => 0];
+    $alert = function (string $type, int $count, string $url, float $amount = 0) use (&$alerts): void {
+        if ($count > 0) $alerts[] = compact('type', 'count', 'url', 'amount');
+    };
+    $one = function (string $sql, array $params = []) use ($pdo, $bid): array {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params ?: [$bid]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    };
+    // A module that has never been opened has no tables yet: that is nothing to report, not an error.
+    $section = function (callable $read): void {
+        try {
+            $read();
+        } catch (PDOException $e) {
+            if (!in_array($e->getCode(), ['42S02', '42S22'], true)) throw $e;
+        }
+    };
+
+    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $one, $alert, &$items, &$today, &$due) {
+        $row = $one('SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS count FROM tbl_laundry_orders
+            WHERE business_id=? AND stage<>4 AND created_at>=CURDATE()');
+        $today['total'] += (float) $row['total'];
+        $today['count'] += (int) $row['count'];
+        $row = $one('SELECT COALESCE(SUM(total-paid),0) AS total, COUNT(*) AS count FROM tbl_laundry_orders
+            WHERE business_id=? AND stage<4 AND paid<total');
+        $due['total'] += (float) $row['total'];
+        $due['count'] += (int) $row['count'];
+        $row = $one('SELECT COALESCE(SUM(stage=2),0) AS ready,
+            COALESCE(SUM(TIMESTAMP(due_date,COALESCE(pickup_time,"23:59:59")) < NOW()),0) AS late,
+            COALESCE(SUM(stage<2 AND due_date=CURDATE() AND TIMESTAMP(due_date,COALESCE(pickup_time,"23:59:59")) >= NOW()),0) AS today
+            FROM tbl_laundry_orders WHERE business_id=? AND stage<3');
+        $alert('laundry_late', (int) $row['late'], 'laundry#orders');
+        $alert('laundry_today', (int) $row['today'], 'laundry#orders');
+        $alert('laundry_ready', (int) $row['ready'], 'laundry#orders');
+        $stmt = $pdo->prepare('SELECT ref, customer, total, stage, created_at FROM tbl_laundry_orders
+            WHERE business_id=? AND stage<>4 ORDER BY id DESC LIMIT 20');
+        $stmt->execute([$bid]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $order) {
+            $items[] = ['title' => trim($order['ref'] . ' · ' . $order['customer'], ' ·'), 'source' => 'laundry',
+                'total_amount' => (float) $order['total'], 'created_at' => $order['created_at'], 'url' => 'laundry#orders'];
+        }
+    });
+
+    if (in_array('property', $enabled, true)) $section(function () use ($pdo, $bid, $one, $alert, &$items, &$today) {
+        $row = $one('SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS count FROM tbl_rent_payments
+            WHERE business_id=? AND paid_date=CURDATE()');
+        $today['total'] += (float) $row['total'];
+        $today['count'] += (int) $row['count'];
+        $stmt = $pdo->prepare('SELECT t.start_date, t.end_date, t.rate, t.charge_type,
+                (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid,
+                (SELECT MAX(period_end) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS paid_until
+            FROM tbl_tenancies t WHERE t.business_id=? AND t.status="active"');
+        $stmt->execute([$bid]);
+        $late = $soon = $ending = 0;
+        $now = new DateTimeImmutable('today');
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $tenancy) {
+            $days = compute_tenancy_rent_math((string) $tenancy['start_date'], (float) $tenancy['rate'],
+                (string) $tenancy['charge_type'], (float) $tenancy['total_paid'], $tenancy['paid_until'])['days_diff'];
+            if ($days < 0) $late++;
+            elseif ($days <= 7) $soon++;
+            if ($tenancy['end_date'] && $tenancy['end_date'] <= $now->modify('+30 days')->format('Y-m-d')) $ending++;
+        }
+        $alert('rent_late', $late, 'realestate');
+        $alert('rent_soon', $soon, 'realestate');
+        $alert('lease_ending', $ending, 'realestate');
+        $stmt = $pdo->prepare('SELECT r.amount, r.created_at, c.full_name, u.name AS unit FROM tbl_rent_payments r
+            LEFT JOIN tbl_customers c ON c.id=r.customer_id LEFT JOIN tbl_property_units u ON u.id=r.unit_id
+            WHERE r.business_id=? ORDER BY r.id DESC LIMIT 20');
+        $stmt->execute([$bid]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $payment) {
+            $items[] = ['title' => trim($payment['unit'] . ' · ' . $payment['full_name'], ' ·'), 'source' => 'rent',
+                'total_amount' => (float) $payment['amount'], 'created_at' => $payment['created_at'], 'url' => 'realestate'];
+        }
+    });
+
+    if (in_array('trade', $enabled, true)) {
+        if ($can('stock.view')) $section(function () use ($one, $alert) {
+            $row = $one('SELECT COUNT(*) AS count FROM tbl_items WHERE business_id=? AND type="product" AND current_stock<=min_stock_alert');
+            $alert('low_stock', (int) $row['count'], 'stock?workspace=items&filter=low_stock');
+        });
+        if ($can('sales.view')) $section(function () use ($one, $alert) {
+            $row = $one('SELECT COUNT(*) AS count, COALESCE(SUM(total_amount-amount_paid),0) AS total FROM tbl_sales
+                WHERE business_id=? AND sale_type="invoice" AND status="sent" AND due_date<CURDATE() AND amount_paid<total_amount');
+            $alert('invoice_late', (int) $row['count'], 'sales?workspace=debts', (float) $row['total']);
+        });
+    }
+
+    // Customer messages stop when the SMS wallet runs out. Only the people who can top it up are told.
+    $admin = $owner || in_array(user_role_for_business($pdo, $bid, $uid), ['superAdmin', 'admin'], true);
+    if ($admin && array_intersect(['laundry', 'property'], $enabled)) $section(function () use ($one, &$alerts) {
+        $row = $one('SELECT w.balance FROM tbl_account_businesses b JOIN tbl_account_sms_wallets w ON w.account_id=b.account_id WHERE b.business_id=?');
+        $balance = (int) ($row['balance'] ?? 0);
+        if ($balance < 10) $alerts[] = ['type' => 'sms_low', 'count' => $balance, 'url' => 'billing', 'amount' => 0];
+    });
+
+    usort($items, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
+    respond(200, ['today' => $today, 'due' => $due, 'items' => array_slice($items, 0, 20), 'alerts' => $alerts]);
+} catch (Throwable $e) {
+    error_log('Dashboard: ' . $e->getMessage());
+    respond(500, ['message' => 'Could not load business updates.']);
+}
