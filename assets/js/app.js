@@ -3657,7 +3657,8 @@ const setupBillingPage = () => {
     const numbers = data.lipa_enabled ? data.lipa_numbers || [] : [];
     q("lipa-body").innerHTML = !numbers.length
       ? `<p class="bill-empty">${t("Lipa Namba payment is not available now. Contact Zipoo support.", "Malipo ya Lipa Namba hayapatikani kwa sasa. Wasiliana na Zipoo.")}</p>`
-      : `<p class="bill-note">${t("Pay", "Lipa")} <strong>${amount}</strong> ${t("in one payment to one of these numbers. A smaller amount waits for manual review.", "kwa malipo mamoja kwenye mojawapo ya namba hizi. Kiasi kidogo kitasubiri kukaguliwa.")}</p>
+      : `<section class="bill-hero"><small>${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${amount}</strong><p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p></section>
+      <p class="bill-note">${t("Pay this amount", "Lipa kiasi hiki")} ${t("in one payment to one of these numbers. A smaller amount waits for manual review.", "kwa malipo mamoja kwenye mojawapo ya namba hizi. Kiasi kidogo kitasubiri kukaguliwa.")}</p>
         ${numbers.map((item) => `<div class="bill-number">
           <strong>${esc(item.network)} · ${esc(item.number)}</strong>
           ${item.name ? `<p>${esc(item.name)}</p>` : ""}
