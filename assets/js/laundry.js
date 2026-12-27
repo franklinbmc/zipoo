@@ -133,9 +133,35 @@
     $("#page").textContent=`${offset+1}–${offset+state.orders.length}`;
   }
   const refresh=()=>load().catch(error);
+  // The order list is its own page (#orders), so the phone's back button returns to the overview.
+  let cameFromOverview=false;
+  const showPage=()=>{
+    const on=location.hash==="#orders";
+    $(".metrics").hidden=on;
+    $("#view-orders").hidden=on;
+    $(".board").hidden=!on;
+    $("#page-title").textContent=on?"Orders":"Laundry";
+    $("#home").setAttribute("aria-label",on?"Back to Laundry":"Back to dashboard");
+    window.scrollTo(0,0);
+  };
+  const openOrders=()=>{
+    if(location.hash==="#orders") return;
+    cameFromOverview=true;
+    location.hash="orders";
+    showPage();
+  };
+  window.addEventListener("hashchange",showPage);
+  showPage();
+  $("#home").onclick=e=>{
+    if(location.hash!=="#orders") return;
+    e.preventDefault();
+    if(cameFromOverview) history.back();
+    else { history.replaceState(null,"",location.pathname); showPage(); }
+  };
+  $("#view-orders").onclick=openOrders;
   document.querySelectorAll("[data-filter]").forEach(btn=>btn.onclick=()=>{
     filter=btn.dataset.filter; offset=0;
-    if (btn.closest(".metrics")) $("#search").value="";
+    if (btn.closest(".metrics")) { $("#search").value=""; openOrders(); }
     refresh();
   });
   $("#search").oninput=()=>{ clearTimeout(timer);offset=0;timer=setTimeout(refresh,250); };
@@ -988,6 +1014,14 @@
         <span><strong>${money(o.total,o.currency)}</strong><small>${+o.paid ? money(o.paid,o.currency)+" paid" : "Not paid"}</small></span></button>`).join("")}</div></div>`, true);
     content.querySelectorAll("[data-made]").forEach(b=>b.onclick=()=>detail(b.dataset.made).catch(error));
   }
+  // A yes-or-no question in the app's own pop-up.
+  function ask(title,message,yes,done){
+    const box=openPopup(title,`<div class="stack price-form"><p class="muted">${message}</p>
+      <div class="actions"><button type="button">Back</button><button type="button" class="primary">${yes}</button></div></div>`);
+    const [no,ok]=box.querySelectorAll(".actions button");
+    no.onclick=()=>popup.close();
+    ok.onclick=done;
+  }
   function collectForm(o){
     const requestKey=key();
     const box=openPopup(`Collect ${ticket(o)}`,`<form class="stack price-form">
@@ -1051,15 +1085,16 @@
     $("#receipt").onclick=()=>print(o,false);
     content.querySelectorAll("[data-sms]").forEach(btn=>btn.onclick=()=>{
       const n = o.sms.find(row=>String(row.id)===btn.dataset.sms);
-      if (confirm("Send the current status to " + (o.phone || "the customer") + " using 1 SMS credit?")) {
-        save({action:"retry_sms",id:o.id,sms_id:n.id,attempts:n.attempts});
-      }
+      ask("Send SMS?",`Send the current status of ${html(ticket(o))} to <strong>${html(o.phone || "the customer")}</strong>. This uses 1 SMS credit.`,"Send SMS",
+        ()=>save({action:"retry_sms",id:o.id,sms_id:n.id,attempts:n.attempts}));
     });
     if(!open)return;
     $("#edit").onclick=()=>editor(o);
     $("#tags").onclick=()=>{
       const count=o.items.reduce((sum,l)=>sum+(l.unit==="pc"?Number(l.qty):1),0);
-      if (count<=50 || confirm(`Print ${count} tags?`)) print(o,true);
+      if (count<=50) return print(o,true);
+      ask(`Print ${count} tags?`,`${html(ticket(o))} has ${count} pieces, so ${count} tags will be printed.`,"Print tags",
+        ()=>{ popup.close(); print(o,true); });
     };
     if($("#payment"))$("#payment").onclick=()=>payment(o,remaining).catch(error);
     const change=(action,more)=>save({action,...more,id:o.id,revision:o.revision,key:key()});

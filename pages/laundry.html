@@ -7,9 +7,9 @@
   <title>Dry Cleaning &amp; Laundry · Zipoo</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/assets/css/laundry.css?v=29">
+  <link rel="stylesheet" href="/assets/css/laundry.css?v=30">
   <script src="/assets/js/offline.js?v=6"></script>
-  <script defer src="/assets/js/laundry.js?v=40"></script>
+  <script defer src="/assets/js/laundry.js?v=42"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=5">
   <script src="/assets/js/theme.js?v=1"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
@@ -17,8 +17,8 @@
 <body>
   <main>
     <header>
-      <a class="back" href="/dashboard" aria-label="Back to dashboard"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></a>
-      <div class="identity"><h1>Laundry</h1><span id="business">Zipoo</span></div>
+      <a class="back" id="home" href="/dashboard" aria-label="Back to dashboard"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></a>
+      <div class="identity"><h1 id="page-title">Laundry</h1><span id="business">Zipoo</span></div>
       <button id="new" class="back" aria-label="New order" disabled><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       <button id="more" class="back" aria-label="More options" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M12 5h.01M12 12h.01M12 19h.01"/></svg></button>
       <div id="menu" hidden>
@@ -37,9 +37,9 @@
       <div><span>Payments today</span><strong id="received">–</strong></div>
       <button data-filter="unpaid"><span>Outstanding</span><strong id="balance">–</strong></button>
     </section>
-    <section class="board">
+    <button id="view-orders" class="primary">View orders</button>
+    <section class="board" hidden>
       <div class="toolbar">
-        <h2>Orders</h2>
         <input type="search" id="search" aria-label="Search orders" placeholder="Order, name, phone, rack or garment">
         <button id="refresh" aria-label="Refresh orders"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
       </div>
