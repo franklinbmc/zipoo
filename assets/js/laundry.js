@@ -150,7 +150,8 @@
         <small id="number-preview"></small>
       </section>
       <h2 class="set-title">Discount</h2><section class="set-card stack">
-        <label>Discount on every new order (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
+        <label>Usual discount (%)<input name="percent" type="number" min="0" max="99" step="0.01" inputmode="decimal" value="${set.discount||""}" placeholder="0"></label>
+        <small>Given only when you tap Add discount on an order.</small>
       </section>
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
         <div class="grid"><label>Ready after (days)<input name="days" type="number" min="0" max="90" inputmode="numeric" required value="${set.days}"></label>
@@ -549,8 +550,8 @@
         <input id="rack" name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></div>
       </section>
       <h2 class="set-title pay-part">Payment</h2><section class="set-card stack pay-part">
-      ${+o.discount || percent ? "" : '<button type="button" class="link add-extra" id="add-discount">＋ Add discount</button>'}
-      <label id="discount-field"${+o.discount || percent ? "" : " hidden"}>Discount (${html(o.currency||state.currency)}${percent ? `, ${percent}% applied` : ""})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
+      ${+o.discount ? "" : `<button type="button" class="link add-extra" id="add-discount">＋ Add ${percent ? percent+"% " : ""}discount</button>`}
+      <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)}${percent ? `, ${percent}%` : ""})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
       <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
       <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
@@ -573,6 +574,9 @@
     if($("#add-discount")) $("#add-discount").onclick=e=>{
       $("#discount-field").hidden=false;
       e.currentTarget.remove();
+      // The usual percentage is filled in only once a discount is asked for.
+      autoDiscount=percent>0;
+      calculate();
       form.elements.discount.select();
     };
     const dueText=form.elements.dueText, duePicker=$("#due-picker");
@@ -591,7 +595,7 @@
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     let drawShelf=()=>{};
     // Filled in from Quick setup until the user types their own value.
-    let autoDiscount=percent>0, autoDue=!order;
+    let autoDiscount=false, autoDue=!order;
     form.elements.discount.addEventListener("input",()=>{ autoDiscount=false; });
     const calculate=()=>{
       let subtotal=0;
