@@ -7,7 +7,6 @@ require_once dirname(__DIR__) . '/vendor/autoload.php';
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as MailException;
 
-session_start();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 

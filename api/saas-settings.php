@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 
-session_start();
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;

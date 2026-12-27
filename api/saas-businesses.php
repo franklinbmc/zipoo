@@ -2,109 +2,90 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/saas_admin_lib.php';
+require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/audit_lib.php';
 
-session_start();
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
-
-if (empty($_SESSION['saas_admin_id'])) {
-    http_response_code(401);
-    echo json_encode(['ok' => false, 'message' => 'Admin login required.']);
-    exit;
-}
-
-function respond(int $status, array $payload): void
-{
-    http_response_code($status);
-    echo json_encode($payload);
-    exit;
-}
-
-function business_snapshot(PDO $pdo, int $businessId): array
-{
-    $stmt = $pdo->prepare(
-        'SELECT b.id, b.business_name, b.business_type, b.plan_name, b.account_status, b.created_at,
-                u.full_name AS owner_name, u.phone, u.email, l.region_name, l.district_name
-         FROM tbl_businesses b
-         LEFT JOIN tbl_users u ON u.id = b.owner_user_id
-         LEFT JOIN tbl_tanzania_locations l ON l.region_code = b.region_code AND l.district_code = b.district_code
-         WHERE b.id = :id
-         LIMIT 1'
-    );
-    $stmt->execute([':id' => $businessId]);
-    $business = $stmt->fetch();
-    if (!$business) {
-        respond(404, ['ok' => false, 'message' => 'Business not found.']);
-    }
-
-    $count = static function (string $table, PDO $pdo, int $id): int {
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE business_id = :id");
-        $stmt->execute([':id' => $id]);
-        return (int) $stmt->fetchColumn();
-    };
-
-    $sales = $pdo->prepare('SELECT COALESCE(SUM(total_amount), 0) FROM tbl_sales WHERE business_id = :id');
-    $sales->execute([':id' => $businessId]);
-
-    return [
-        'business' => $business,
-        'stats' => [
-            'users' => $count('tbl_users', $pdo, $businessId),
-            'items' => $count('tbl_items', $pdo, $businessId),
-            'sales' => (float) $sales->fetchColumn(),
-        ],
-    ];
-}
+$adminId = saas_require_admin();
 
 try {
     $pdo = db();
+    ensure_billing_tables($pdo);
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $action = trim((string) ($_POST['action'] ?? ''));
         $businessId = (int) ($_POST['business_id'] ?? 0);
-        if ($businessId <= 0) {
-            respond(422, ['ok' => false, 'message' => 'Select a valid business.']);
+        if ($businessId <= 0 || saas_param($_POST, 'action') !== 'update_business') {
+            saas_respond(422, ['ok' => false, 'message' => 'Select a valid business.']);
+        }
+        $plan = saas_param($_POST, 'plan_name', 80);
+        $status = saas_param($_POST, 'account_status');
+        if ($plan === '' || !in_array($status, ['active', 'inactive'], true)) {
+            saas_respond(422, ['ok' => false, 'message' => 'Choose a plan and a status.']);
         }
 
-        if ($action === 'update_business') {
-            $plan = trim((string) ($_POST['plan_name'] ?? 'Starter'));
-            $status = trim((string) ($_POST['account_status'] ?? 'active'));
-            if ($plan === '') {
-                respond(422, ['ok' => false, 'message' => 'Plan name is required.']);
-            }
-            if (!in_array($status, ['active', 'inactive'], true)) {
-                respond(422, ['ok' => false, 'message' => 'Invalid account status.']);
-            }
-
-            $stmt = $pdo->prepare('UPDATE tbl_businesses SET plan_name = :plan, account_status = :status WHERE id = :id');
-            $stmt->execute([':plan' => $plan, ':status' => $status, ':id' => $businessId]);
-            respond(200, ['ok' => true, 'message' => 'Business updated.', 'snapshot' => business_snapshot($pdo, $businessId)]);
+        $current = $pdo->prepare('SELECT plan_name, account_status FROM tbl_businesses WHERE id = ?');
+        $current->execute([$businessId]);
+        $before = $current->fetch();
+        if (!$before) {
+            saas_respond(404, ['ok' => false, 'message' => 'Business not found.']);
         }
 
-        respond(422, ['ok' => false, 'message' => 'Unsupported business action.']);
+        $pdo->prepare('UPDATE tbl_businesses SET plan_name = ?, account_status = ? WHERE id = ?')
+            ->execute([$plan, $status, $businessId]);
+        ensure_audit_logs_table($pdo);
+        audit_log($pdo, $businessId, null, 'saas_business_updated', 'business', (string) $businessId, $before,
+            ['plan_name' => $plan, 'account_status' => $status, 'saas_admin_id' => $adminId,
+             'saas_admin_name' => $_SESSION['saas_admin_name'] ?? null]);
+        saas_respond(200, ['ok' => true, 'message' => 'Business updated.']);
     }
 
-    if (isset($_GET['id'])) {
-        respond(200, ['ok' => true] + business_snapshot($pdo, (int) $_GET['id']));
-    }
-
-    $query = trim((string) ($_GET['q'] ?? ''));
-    $sql = 'SELECT b.id, b.business_name, b.business_type, b.plan_name, b.account_status, b.created_at,
-                   u.full_name AS owner_name, u.phone, u.email, l.region_name, l.district_name
-            FROM tbl_businesses b
-            LEFT JOIN tbl_users u ON u.id = b.owner_user_id
-            LEFT JOIN tbl_tanzania_locations l ON l.region_code = b.region_code AND l.district_code = b.district_code';
+    $where = [];
     $params = [];
+    $query = saas_param($_GET, 'q', 80);
     if ($query !== '') {
-        $sql .= ' WHERE b.business_name LIKE :q OR u.full_name LIKE :q OR u.phone LIKE :q OR u.email LIKE :q';
-        $params[':q'] = '%' . $query . '%';
+        $where[] = '(b.business_name LIKE ? OR u.full_name LIKE ? OR u.phone LIKE ? OR u.email LIKE ? OR b.id = ?)';
+        array_push($params, saas_like($query), saas_like($query), saas_like($query), saas_like($query), (int) ltrim($query, '#'));
     }
-    $sql .= ' ORDER BY b.created_at DESC LIMIT 100';
-    $stmt = $pdo->prepare($sql);
+    $status = saas_param($_GET, 'status');
+    if (in_array($status, ['active', 'inactive'], true)) {
+        $where[] = 'b.account_status = ?';
+        $params[] = $status;
+    }
+    $billing = saas_param($_GET, 'billing');
+    if ($billing === 'overdue') {
+        $where[] = 's.status IN ("grace","suspended")';
+    } elseif (in_array($billing, ['trial', 'active', 'grace', 'suspended', 'cancelled'], true)) {
+        $where[] = 's.status = ?';
+        $params[] = $billing;
+    }
+
+    $from = ' FROM tbl_businesses b
+        LEFT JOIN tbl_users u ON u.id = b.owner_user_id
+        LEFT JOIN tbl_tanzania_locations l ON l.region_code = b.region_code AND l.district_code = b.district_code
+        LEFT JOIN tbl_account_businesses ab ON ab.business_id = b.id
+        LEFT JOIN tbl_account_subscriptions s ON s.account_id = ab.account_id'
+        . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
+
+    $total = $pdo->prepare('SELECT COUNT(DISTINCT b.id)' . $from);
+    $total->execute($params);
+    $total = (int) $total->fetchColumn();
+
+    $perPage = 25;
+    $page = max(1, min((int) ($_GET['page'] ?? 1), max(1, (int) ceil($total / $perPage))));
+    $order = ['newest' => 'b.created_at DESC', 'oldest' => 'b.created_at ASC', 'name' => 'b.business_name ASC',
+        'activity' => 'last_sale_at DESC'][saas_param($_GET, 'sort')] ?? 'b.created_at DESC';
+
+    $stmt = $pdo->prepare(
+        'SELECT b.id, b.business_name, b.business_type, b.plan_name, b.account_status, b.created_at,
+                u.full_name AS owner_name, u.phone, u.email, l.region_name, l.district_name,
+                s.status AS billing_status,
+                (SELECT MAX(x.created_at) FROM tbl_sales x WHERE x.business_id = b.id) AS last_sale_at'
+        . $from . ' GROUP BY b.id ORDER BY ' . $order . ', b.id DESC LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage)
+    );
     $stmt->execute($params);
 
-    echo json_encode(['ok' => true, 'businesses' => $stmt->fetchAll()]);
+    saas_respond(200, ['ok' => true, 'businesses' => $stmt->fetchAll(), 'total' => $total, 'page' => $page, 'perPage' => $perPage]);
 } catch (Throwable $error) {
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'message' => 'Unable to load businesses.']);
+    error_log('SaaS businesses: ' . $error->getMessage());
+    saas_respond(500, ['ok' => false, 'message' => 'Unable to load businesses.']);
 }

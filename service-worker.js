@@ -8,7 +8,7 @@
  *  - /api/ requests are NOT handled here: assets/js/offline.js caches API data
  *    in IndexedDB and queues offline writes.
  */
-const CACHE_NAME = "zipoo-offline-v103";
+const CACHE_NAME = "zipoo-offline-v104";
 
 const PAGES = [
   "./index.html",
@@ -38,6 +38,10 @@ const PAGES = [
   "./saas/users.html",
   "./saas/plans.html",
   "./saas/settings.html",
+  "./saas/billing.html",
+  "./saas/business.html",
+  "./saas/support.html",
+  "./saas/audit.html",
 ];
 
 const ASSETS = [
@@ -55,6 +59,9 @@ const ASSETS = [
   "./assets/js/offline.js",
   "./assets/js/print-settings.js",
   "./assets/js/saas.js",
+  "./assets/js/saas-shell.js",
+  "./assets/js/saas-pages.js",
+  "./assets/css/saas.css",
   "./sf-pro-display/SFPRODISPLAYREGULAR.OTF",
   "./sf-pro-display/SFPRODISPLAYMEDIUM.OTF",
   "./sf-pro-display/SFPRODISPLAYBOLD.OTF",
@@ -98,6 +105,10 @@ const ROUTES = [
   [/\/saas\/dashboard\/?$/, "./saas/dashboard.html"],
   [/\/saas\/businesses\/?$/, "./saas/businesses.html"],
   [/\/saas\/users\/?$/, "./saas/users.html"],
+  [/\/saas\/billing\/?$/, "./saas/billing.html"],
+  [/\/saas\/business\/?$/, "./saas/business.html"],
+  [/\/saas\/support\/?$/, "./saas/support.html"],
+  [/\/saas\/audit\/?$/, "./saas/audit.html"],
   [/\/saas\/plans\/?$/, "./saas/plans.html"],
   [/\/saas\/settings\/?$/, "./saas/settings.html"],
   [/\/saas\/login\/?$/, "./saas/login.html"],

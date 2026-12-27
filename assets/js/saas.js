@@ -277,27 +277,6 @@ const setupSaasPasswordReset = () => {
   }
 };
 
-const renderBusinesses = (businesses) => {
-  const list = document.querySelector("[data-business-list]");
-  if (!list) {
-    return;
-  }
-
-  list.replaceChildren(...businesses.map((business) => {
-    const row = document.createElement("article");
-    row.className = "saas-business-row";
-    row.innerHTML = `
-      <div>
-        <strong>${business.business_name}</strong>
-        <span>${business.owner_name || "No owner"} · ${business.phone || ""}</span>
-      </div>
-      <span>${business.plan_name}</span>
-      <b>${business.account_status}</b>
-    `;
-    return row;
-  }));
-};
-
 const money = (value) => new Intl.NumberFormat("en-TZ", {
   maximumFractionDigits: 2,
 }).format(Number(value || 0));
@@ -330,6 +309,12 @@ const applyPlatformBrand = (platform = {}) => {
       if (mark) {
         mark.innerHTML = "";
         const image = document.createElement("img");
+        // A missing logo file falls back to the letter mark and name.
+        image.onerror = () => {
+          mark.textContent = "Z";
+          mark.classList.remove("has-image", "wide-logo");
+          if (name) name.hidden = false;
+        };
         image.src = platform.platform_logo;
         image.alt = platform.platform_name || "Platform logo";
         mark.appendChild(image);
@@ -337,214 +322,6 @@ const applyPlatformBrand = (platform = {}) => {
       }
     });
   }
-};
-
-const setupSaasDashboard = async () => {
-  const metrics = document.querySelector("[data-saas-metrics]");
-  if (!metrics) {
-    return;
-  }
-
-  const response = await fetch(`${getBasePath()}api/saas-summary.php`);
-  if (response.status === 401) {
-    window.location.href = `${getBasePath()}saas/login`;
-    return;
-  }
-
-  const payload = await response.json();
-  if (!response.ok || !payload.ok) {
-    return;
-  }
-
-  Object.entries(payload.summary).forEach(([key, value]) => {
-    const node = document.querySelector(`[data-metric="${key}"]`);
-    if (node) {
-      node.textContent = value;
-    }
-  });
-
-  let businesses = payload.businesses || [];
-  renderBusinesses(businesses);
-
-  document.querySelector("[data-business-search]")?.addEventListener("input", (event) => {
-    const query = event.target.value.trim().toLowerCase();
-    renderBusinesses(businesses.filter((business) => {
-      return `${business.business_name} ${business.owner_name} ${business.phone}`.toLowerCase().includes(query);
-    }));
-  });
-};
-
-const renderAdminRows = (items, type) => {
-  const list = document.querySelector(type === "businesses" ? "[data-businesses-page-list]" : "[data-users-page-list]");
-  if (!list) {
-    return;
-  }
-
-  list.replaceChildren(...items.map((item) => {
-    const row = document.createElement("article");
-    row.className = "admin-data-row";
-    if (type === "businesses") {
-      row.dataset.businessRow = item.id;
-      row.innerHTML = `
-        <div><strong>${item.business_name}</strong><span>${item.business_type || "Business"} · ${item.region_name || ""} ${item.district_name || ""}</span></div>
-        <div><strong>${item.owner_name || "No owner"}</strong><span>${item.phone || ""} ${item.email || ""}</span></div>
-        <label><span>Plan</span><input name="plan_name" value="${item.plan_name || "Starter"}"></label>
-        <label><span>Status</span><select class="css-formatted-select" name="account_status"><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
-        <div class="admin-row-actions">
-          <button type="button" data-business-view="${item.id}">View</button>
-          <button type="button" data-business-save="${item.id}">Save</button>
-        </div>
-      `;
-      row.querySelector('[name="account_status"]').value = item.account_status || "active";
-    } else {
-      row.innerHTML = `
-        <div><strong>${item.full_name}</strong><span>${item.phone || ""} ${item.email || ""}</span></div>
-        <div><strong>${item.business_name || "No business"}</strong><span>${item.created_at || ""}</span></div>
-        <b>${item.deactivated_at ? "deactivated" : item.account_status || "active"}</b>
-        <div class="admin-row-actions">
-          ${item.deactivated_at
-            ? `<button type="button" data-reactivate-user="${item.id}">Reactivate</button>`
-            : `<button type="button" data-impersonate-user="${item.id}">Enter</button>`}
-        </div>
-      `;
-    }
-    return row;
-  }));
-};
-
-const setupAdminListPage = async () => {
-  const businessesList = document.querySelector("[data-businesses-page-list]");
-  const usersList = document.querySelector("[data-users-page-list]");
-  if (!businessesList && !usersList) {
-    return;
-  }
-
-  const type = businessesList ? "businesses" : "users";
-  const endpoint = `${getBasePath()}api/saas-${type}.php`;
-  const status = document.querySelector("[data-admin-list-status]");
-  const load = async (query = "") => {
-    const response = await fetch(`${endpoint}?q=${encodeURIComponent(query)}`);
-    if (response.status === 401) {
-      window.location.href = `${getBasePath()}saas/login`;
-      return;
-    }
-    const payload = await response.json();
-    if (response.ok && payload.ok) {
-      renderAdminRows(payload[type] || [], type);
-    }
-  };
-
-  await load();
-  document.querySelector("[data-admin-search]")?.addEventListener("input", (event) => {
-    load(event.target.value.trim());
-  });
-
-  usersList?.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-reactivate-user]");
-    if (!button) return;
-    button.disabled = true;
-    const form = new FormData();
-    form.set("action", "reactivate");
-    form.set("user_id", button.dataset.reactivateUser);
-    const response = await fetch(endpoint, { method: "POST", body: form }).catch(() => null);
-    if (response?.ok) {
-      await load(document.querySelector("[data-admin-search]")?.value.trim() || "");
-    } else {
-      button.disabled = false;
-    }
-  });
-
-  businessesList?.addEventListener("click", async (event) => {
-    const save = event.target.closest("[data-business-save]");
-    const view = event.target.closest("[data-business-view]");
-    const businessId = save?.dataset.businessSave || view?.dataset.businessView;
-    if (!businessId) return;
-
-    if (save) {
-      const row = save.closest("[data-business-row]");
-      const form = new FormData();
-      form.set("action", "update_business");
-      form.set("business_id", businessId);
-      form.set("plan_name", row.querySelector('[name="plan_name"]').value);
-      form.set("account_status", row.querySelector('[name="account_status"]').value);
-      const response = await fetch(endpoint, { method: "POST", body: form });
-      const payload = await response.json();
-      if (status) {
-        status.hidden = false;
-        status.classList.toggle("error", !response.ok || !payload.ok);
-        status.textContent = payload.message || (response.ok ? "Saved." : "Unable to save.");
-      }
-      if (response.ok && payload.ok) await load(document.querySelector("[data-admin-search]")?.value.trim() || "");
-      return;
-    }
-
-    const response = await fetch(`${endpoint}?id=${encodeURIComponent(businessId)}`);
-    const payload = await response.json();
-    if (response.ok && payload.ok) {
-      openBusinessSnapshot(payload);
-    }
-  });
-
-  usersList?.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-impersonate-user]");
-    if (!button) return;
-    const body = new FormData();
-    body.set("action", "start");
-    body.set("user_id", button.dataset.impersonateUser);
-    button.disabled = true;
-    const response = await fetch(`${getBasePath()}api/saas-impersonate.php`, { method: "POST", body });
-    const payload = await response.json();
-    button.disabled = false;
-
-    if (!response.ok || !payload.ok) {
-      if (status) {
-        status.hidden = false;
-        status.classList.add("error");
-        status.textContent = payload.message || "Unable to enter client account.";
-      } else {
-        window.alert(payload.message || "Unable to enter client account.");
-      }
-      return;
-    }
-
-    localStorage.setItem("zipoo.isLoggedIn", "true");
-    localStorage.setItem("zipoo.user", JSON.stringify(payload.user || {}));
-    localStorage.setItem("zipoo.businesses", JSON.stringify(payload.businesses || []));
-    if (payload.user?.business_id) {
-      localStorage.setItem("zipoo.currentBusinessId", String(payload.user.business_id));
-    }
-    if (payload.impersonation) {
-      localStorage.setItem("zipoo.impersonation", JSON.stringify(payload.impersonation));
-    }
-    window.location.href = payload.redirect || `${getBasePath()}dashboard`;
-  });
-};
-
-const openBusinessSnapshot = (payload) => {
-  const modal = document.querySelector("[data-business-modal]");
-  if (!modal) return;
-  const business = payload.business || {};
-  const stats = payload.stats || {};
-  modal.querySelector("[data-business-modal-title]").textContent = business.business_name || "Business";
-  modal.querySelector("[data-business-modal-body]").innerHTML = `
-    <div class="business-snapshot-grid">
-      <article><span>Owner</span><strong>${business.owner_name || "No owner"}</strong><small>${business.phone || ""} ${business.email || ""}</small></article>
-      <article><span>Plan</span><strong>${business.plan_name || "Starter"}</strong><small>${business.account_status || "active"}</small></article>
-      <article><span>Users</span><strong>${stats.users || 0}</strong><small>Registered staff</small></article>
-      <article><span>Items</span><strong>${stats.items || 0}</strong><small>Stock and services</small></article>
-      <article><span>Sales</span><strong>TZS ${money(stats.sales)}</strong><small>Recorded total</small></article>
-      <article><span>Location</span><strong>${business.region_name || "Unknown"}</strong><small>${business.district_name || ""}</small></article>
-    </div>
-  `;
-  modal.hidden = false;
-};
-
-const setupSaasModals = () => {
-  document.querySelectorAll("[data-modal-close]").forEach((button) => {
-    button.addEventListener("click", () => {
-      button.closest("[data-business-modal]")?.setAttribute("hidden", "");
-    });
-  });
 };
 
 const renderPlans = (plans) => {
@@ -1420,7 +1197,7 @@ const setupSaasBillingPage = async () => {
     }
     root.querySelector("[data-billing-metric='accounts']").textContent = accounts.length;
     root.querySelector("[data-billing-metric='open_invoices']").textContent = invoices.filter((invoice) => ["pending_payment", "pending_review"].includes(invoice.status)).length;
-    root.querySelector("[data-billing-metric='pending_lipa']").textContent = transactions.filter((item) => item.status === "pending").length;
+    root.querySelector("[data-billing-metric='pending_lipa']").textContent = transactions.filter((item) => ["unmatched", "review"].includes(item.status)).length;
     root.querySelector("[data-billing-metric='sms_balance']").textContent = money(accounts.reduce((total, item) => total + Number(item.sms_balance || 0), 0));
 
     accountsList.replaceChildren(...accounts.map((account) => {
@@ -1563,7 +1340,7 @@ const setupSaasBillingPage = async () => {
       row.querySelector("span").textContent = `${order.owner_name || order.account_name || "Account"} · ${order.sms_count} SMS`;
       row.querySelectorAll("strong")[1].textContent = `TZS ${money(order.amount)}`;
       row.querySelectorAll("span")[1].textContent = order.payment_reference || "No reference yet";
-      row.querySelector("b").textContent = order.status;
+      row.querySelector("b").replaceWith(Admin.pill(order.status));
       if (["pending_review", "pending_payment"].includes(order.status)) {
         for (const [label, key] of [["Confirm", "confirmSmsOrder"], ["Cancel", "cancelSmsOrder"]]) {
           const button = document.createElement("button");
@@ -1608,7 +1385,7 @@ const setupSaasBillingPage = async () => {
         }
         row.firstElementChild.append(details);
       }
-      row.querySelector("b").textContent = invoice.status || "pending";
+      row.querySelector("b").replaceWith(Admin.pill(invoice.status || "pending"));
       if (["pending_review","pending_payment"].includes(invoice.status)) {
         const button = document.createElement("button");
         button.type = "button";
@@ -1637,7 +1414,7 @@ const setupSaasBillingPage = async () => {
       row.querySelector("span").textContent = `${item.sender || ""} · ${item.received_at || ""}`;
       row.querySelectorAll("strong")[1].textContent = `TZS ${money(item.amount)}`;
       row.querySelectorAll("span")[1].textContent = item.body || item.note || "";
-      row.querySelector("b").textContent = item.status || "pending";
+      row.querySelector("b").replaceWith(Admin.pill(item.status || "pending"));
       if (!["matched", "ignored"].includes(item.status)) {
         const button = document.createElement("button");
         button.type = "button";
@@ -1661,7 +1438,7 @@ const setupSaasBillingPage = async () => {
       row.querySelector("span").textContent = device.device_uuid || "";
       row.querySelectorAll("strong")[1].textContent = device.last_seen_at ? `Last seen ${device.last_seen_at}` : "Not seen yet";
       row.querySelectorAll("span")[1].textContent = device.created_at || "";
-      row.querySelector("b").textContent = device.status || "active";
+      row.querySelector("b").replaceWith(Admin.pill(device.status || "active"));
       if (device.status !== "revoked") {
         const button = document.createElement("button");
         button.type = "button";
@@ -1688,6 +1465,11 @@ const setupSaasBillingPage = async () => {
     return;
   }
   const payload = await response.json();
+  // Links from other admin pages open a tab and prefill the account search.
+  const wanted = new URLSearchParams(location.search);
+  if (vendorSearch && wanted.get("q")) vendorSearch.value = wanted.get("q");
+  const tab = wanted.get("tab") || (month ? "revenue" : "");
+  if (tab) root.querySelector(`[data-tab-target="${CSS.escape(tab)}"]`)?.click();
   if (response.ok && payload.ok) render(payload);
   else setStatus(payload.message || "Unable to load billing settings.", true);
 
@@ -2061,9 +1843,6 @@ document.addEventListener("DOMContentLoaded", () => {
   setupPasswordToggles();
   setupSaasLogin();
   setupSaasPasswordReset();
-  setupSaasDashboard();
-  setupAdminListPage();
-  setupSaasModals();
   setupPlansPage();
   setupSaasBillingPage();
   setupSaasLogout();

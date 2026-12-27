@@ -23,41 +23,16 @@
   <meta name="msapplication-config" content="/browserconfig.xml">
   <meta name="theme-color" content="#ffffff">
   <title>Billing - Zipoo Admin</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=161">
-  <style>
-    /* Repeating rows span the form, with their fields side by side. */
-    [data-sms-bundles-form] > p, [data-lipa-settings-form] > p, [data-sms-bundle-rows], [data-lipa-number-rows] { grid-column: 1 / -1; }
-    [data-sms-bundle-rows], [data-lipa-number-rows] { display: grid; gap: 12px; }
-    [data-sms-bundle-rows] fieldset, [data-lipa-number-rows] fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; border: 1px solid var(--color-line); border-radius: 12px; padding: 12px; margin: 0; }
-    [data-sms-bundle-rows] .admin-row-actions, [data-lipa-number-rows] .admin-row-actions { grid-column: 1 / -1; }
-    [data-add-sms-bundle], [data-add-lipa-number] { border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface); color: var(--color-navy); font-weight: 900; min-height: 44px; cursor: pointer; }
-    [data-sms-bundle-rows] fieldset > label, [data-lipa-number-rows] fieldset > label { grid-column: auto !important; }
-    [data-sms-bundles-form] > [type="submit"], [data-lipa-settings-form] > [type="submit"] { border: 0; border-radius: 8px; background: var(--color-navy); color: #fff; font-weight: 900; min-height: 44px; cursor: pointer; }
-  </style>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=165">
+  <link rel="stylesheet" href="/assets/css/saas.css?v=203">
 </head>
-<body>
-  <div class="saas-admin-layout" data-saas-billing-page>
-    <aside class="saas-sidebar">
-      <div class="saas-sidebar-head">
-        <a class="brand" href="/saas/dashboard"><span class="brand-mark">Z</span><span class="brand-name">Zipoo Admin</span></a>
-        <button class="sidebar-toggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" data-sidebar-toggle><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg></button>
-      </div>
-      <nav class="saas-nav">
-        <a href="/saas/dashboard"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M80 220l176-140 176 140v212H304V304h-96v128H80z" /></svg><span>Dashboard</span></a>
-        <a href="/saas/businesses"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M96 144l160-64 160 64-160 64zM96 144v224l160 64 160-64V144M256 208v224" /></svg><span>Businesses</span></a>
-        <a href="/saas/users"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M176 240a72 72 0 1 0 0-144 72 72 0 0 0 0 144ZM64 432c16-80 72-128 112-128s96 48 112 128M352 224a56 56 0 1 0 0-112M320 304c48 8 84 48 96 112" /></svg><span>Users</span></a>
-        <a href="/saas/plans"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M96 160h320M128 96h256M128 224h256M160 288h192M192 352h128" /></svg><span>Plans</span></a>
-        <a class="active" href="/saas/billing"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M96 144h320v224H96zM96 208h320M160 304h80M304 304h48" /></svg><span>Billing</span></a>
-        <a href="/saas/settings"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 176a80 80 0 1 0 0 160 80 80 0 0 0 0-160ZM96 256h48M368 256h48M256 96v48M256 368v48M143 143l34 34M335 335l34 34M369 143l-34 34M177 335l-34 34" /></svg><span>System Settings</span></a>
-        <a href="#"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M128 96h256v320H128zM176 160h160M176 224h160M176 288h112" /></svg><span>Audit Logs</span></a>
-      </nav>
-    </aside>
+<body class="saas">
+  <div class="saas-admin-layout" data-page="billing" data-saas-billing-page>
     <main class="saas-content">
-      <header class="saas-content-header">
-        <div><span class="eyebrow">Platform</span><h1>Billing & Lipa Namba</h1></div>
-        <div class="admin-actions"><button class="admin-icon-action" type="button" aria-label="Toggle dark mode" data-theme-toggle><svg class="theme-sun" viewBox="0 0 512 512" aria-hidden="true"><path d="M256 112V48M256 464v-64M400 256h64M48 256h64M358 154l45-45M109 403l45-45M358 358l45 45M109 109l45 45" /><circle cx="256" cy="256" r="82" /></svg><svg class="theme-moon" viewBox="0 0 512 512" aria-hidden="true" hidden><path d="M336 448c-102 0-184-82-184-184 0-76 46-141 112-169-8 24-9 50-2 76 22 83 107 132 190 110-12 95-93 167-116 167Z" /></svg></button><div class="admin-user-menu" data-admin-menu><button class="admin-avatar" type="button" aria-label="Open admin menu" aria-expanded="false" data-admin-menu-toggle>ZA</button><div class="admin-menu-panel" hidden data-admin-menu-panel><a href="#">My Profile</a><a href="#">Change Password</a><a href="/saas/settings">Settings</a><button type="button" data-saas-logout>Logout</button></div></div></div>
-      </header>
-
+      <div class="page-head">
+        <div><h1>Billing &amp; Lipa Namba</h1><p>Confirm payments, manage accounts and see what is coming in.</p></div>
+        
+      </div>
       <section class="saas-metrics-grid">
         <article class="saas-metric"><span>Accounts</span><strong data-billing-metric="accounts">0</strong></article>
         <article class="saas-metric"><span>Open invoices</span><strong data-billing-metric="open_invoices">0</strong></article>
@@ -65,36 +40,7 @@
         <article class="saas-metric"><span>SMS balance</span><strong data-billing-metric="sms_balance">0</strong></article>
       </section>
 
-      <section class="saas-table-wrap monthly-revenue collections-report" data-collections hidden>
-        <div class="saas-section-head">
-          <h2>Monthly collections · TZS</h2>
-          <form method="get"><label>Month <input type="month" name="month" required></label> <button type="submit">View</button></form>
-        </div>
-        <div class="saas-metrics-grid">
-          <article class="saas-metric"><span>Expected</span><strong data-expected></strong></article>
-          <article class="saas-metric"><span>Collected</span><strong data-collected></strong></article>
-          <article class="saas-metric"><span>Outstanding through month</span><strong data-outstanding></strong></article>
-        </div>
-        <p class="settings-subcard-desc" data-forecast-note></p>
-        <div class="collection-scroll" data-source-totals></div>
-        <p class="settings-subcard-desc">Collected counts confirmed subscription payments in the selected month, including late payments. Still due and Earlier debt show amounts unpaid today on invoices due that month and before it. Pending reviews remain unpaid. Unallocated means the original breakdown is missing or inconsistent.</p>
-        <details><summary>Breakdown by vendor</summary>
-          <input type="search" placeholder="Search account, owner or phone" aria-label="Search collection records">
-          <div class="collection-scroll" data-vendor-totals></div>
-        </details>
-      </section>
-      <section class="saas-table-wrap monthly-revenue" data-monthly-revenue hidden>
-        <div class="saas-section-head"><h2>Current monthly forecast · TZS</h2></div>
-        <table aria-label="Monthly revenue by module and fee in TZS">
-          <thead><tr><th scope="col">Source</th><th scope="col">All vendors</th><th scope="col">Expected</th></tr></thead>
-          <tbody></tbody>
-          <tfoot></tfoot>
-        </table>
-        <p class="settings-subcard-desc" data-revenue-counts></p>
-        <p class="settings-subcard-desc">All vendors includes every available monthly estimate. Expected includes active and grace-period subscriptions with billing on and no administrative hold. Both use current prices and exclude SMS purchases. Actual collections may differ.</p>
-      </section>
-
-      <section class="saas-table-wrap" aria-label="Billing enforcement">
+      <section class="saas-table-wrap enforcement-card" aria-label="Billing enforcement">
         <div class="saas-section-head" style="flex-wrap:wrap">
           <div style="flex:1 1 280px">
             <h2>Platform billing <span data-enforcement-state></span></h2>
@@ -113,6 +59,7 @@
           <button type="button" data-tab-target="lipa">Lipa Settings</button>
           <button type="button" data-tab-target="devices">Devices</button>
           <button type="button" data-tab-target="transactions">Transactions</button>
+          <button type="button" data-tab-target="revenue">Revenue</button>
         </div>
 
         <section class="saas-table-wrap active" data-tab-panel="accounts">
@@ -195,9 +142,42 @@
           <div class="saas-section-head"><h2>Lipa Transactions</h2></div>
           <div class="admin-data-list" data-lipa-transactions-list></div>
         </section>
+
+        <div hidden data-tab-panel="revenue">
+      <section class="saas-table-wrap monthly-revenue collections-report" data-collections hidden>
+        <div class="saas-section-head">
+          <h2>Monthly collections · TZS</h2>
+          <form method="get"><label>Month <input type="month" name="month" required></label> <button type="submit">View</button></form>
+        </div>
+        <div class="saas-metrics-grid">
+          <article class="saas-metric"><span>Expected</span><strong data-expected></strong></article>
+          <article class="saas-metric"><span>Collected</span><strong data-collected></strong></article>
+          <article class="saas-metric"><span>Outstanding through month</span><strong data-outstanding></strong></article>
+        </div>
+        <p class="settings-subcard-desc" data-forecast-note></p>
+        <div class="collection-scroll" data-source-totals></div>
+        <p class="settings-subcard-desc">Collected counts confirmed subscription payments in the selected month, including late payments. Still due and Earlier debt show amounts unpaid today on invoices due that month and before it. Pending reviews remain unpaid. Unallocated means the original breakdown is missing or inconsistent.</p>
+        <details><summary>Breakdown by vendor</summary>
+          <input type="search" placeholder="Search account, owner or phone" aria-label="Search collection records">
+          <div class="collection-scroll" data-vendor-totals></div>
+        </details>
+      </section>
+      <section class="saas-table-wrap monthly-revenue" data-monthly-revenue hidden>
+        <div class="saas-section-head"><h2>Current monthly forecast · TZS</h2></div>
+        <table aria-label="Monthly revenue by module and fee in TZS">
+          <thead><tr><th scope="col">Source</th><th scope="col">All vendors</th><th scope="col">Expected</th></tr></thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+        <p class="settings-subcard-desc" data-revenue-counts></p>
+        <p class="settings-subcard-desc">All vendors includes every available monthly estimate. Expected includes active and grace-period subscriptions with billing on and no administrative hold. Both use current prices and exclude SMS purchases. Actual collections may differ.</p>
+      </section>
+        </div>
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=42" defer></script>
+  <script src="/assets/js/saas-shell.js?v=203" defer></script>
+  <script src="/assets/js/saas-pages.js?v=203" defer></script>
+  <script src="/assets/js/saas.js?v=203" defer></script>
 </body>
 </html>

@@ -1,0 +1,232 @@
+/* SaaS admin design system. Loaded after styles.css. */
+body.saas {
+  --color-bg: #f4f6fb;
+  --color-line: #e3e8f2;
+  --side-bg: #0b1a36;
+  --side-text: #a9b8d4;
+  --soft: #f7f9fd;
+  --good: #067a5b; --good-bg: #e2f6ef;
+  --info: #1157c2; --info-bg: #e5efff;
+  --warn: #92560a; --warn-bg: #fdf0d8;
+  --bad: #b42318; --bad-bg: #fde8e6;
+  --chart-bar: #2a78d6;
+  --radius: 10px;
+  font-size: 15px;
+}
+html[data-theme="dark"] body.saas {
+  --color-bg: #0a101c;
+  --color-line: #23324a;
+  --side-bg: #070d19;
+  --soft: #0e1727;
+  --good: #63d9b5; --good-bg: #10342b;
+  --info: #8ab8ff; --info-bg: #142a4d;
+  --warn: #f2c063; --warn-bg: #3a2b0e;
+  --bad: #ff9a91; --bad-bg: #421a18;
+  --chart-bar: #3987e5;
+}
+body.saas a { color: inherit; text-decoration: none; }
+body.saas :focus-visible { outline: 3px solid rgba(20, 119, 255, .5); outline-offset: 2px; }
+
+/* Shell */
+body.saas .saas-admin-layout { grid-template-columns: 236px minmax(0, 1fr); height: 100dvh; min-height: 0; }
+body.saas .saas-admin-layout.sidebar-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+body.saas .saas-sidebar { gap: 18px; border: 0; padding: 16px 12px; background: var(--side-bg); color: var(--side-text); overflow-y: auto; }
+body.saas .saas-sidebar .brand, body.saas .saas-sidebar .brand-name { color: #fff; }
+body.saas :is(.brand-mark, .admin-avatar) { background: #1d5fd0; color: #fff; }
+body.saas .saas-sidebar .brand-mark.wide-logo { background: #fff; }
+body.saas .sidebar-toggle { border-color: rgba(255, 255, 255, .16); background: transparent; color: var(--side-text); }
+body.saas .saas-nav { gap: 14px; }
+body.saas .nav-group { display: grid; gap: 2px; }
+body.saas .nav-group p { margin: 0 0 4px; padding: 0 10px; font-size: .7rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+body.saas .saas-nav a { min-height: 40px; padding: 9px 10px; color: var(--side-text); font-weight: 700; }
+body.saas .saas-nav a:hover { color: #fff; background: rgba(255, 255, 255, .07); }
+body.saas .saas-nav a.active { color: #fff; background: #1d5fd0; }
+body.saas .saas-nav a em { margin-left: auto; min-width: 22px; border-radius: 99px; padding: 1px 7px; background: #e5484d; color: #fff; font-size: .72rem; font-style: normal; font-weight: 900; text-align: center; }
+@media (min-width: 901px) {
+  body.saas .sidebar-collapsed .saas-sidebar { padding-inline: 12px; overflow: visible; }
+  body.saas .sidebar-collapsed .sidebar-toggle { background: var(--side-bg); z-index: 5; }
+  body.saas .sidebar-collapsed .nav-group p { display: none; }
+  body.saas .sidebar-collapsed .saas-nav a em { position: absolute; margin: -20px 0 0 22px; min-width: 16px; padding: 0 4px; }
+  body.saas .menu-button, body.saas .drawer-scrim { display: none; }
+}
+body.saas .saas-content { gap: 18px; padding: 0 clamp(14px, 2.4vw, 32px) 40px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+body.saas .saas-content > * { width: 100%; max-width: 1360px; justify-self: center; }
+body.saas .admin-topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; max-width: none; padding: 12px 0; background: var(--color-bg); border-bottom: 1px solid var(--color-line); }
+body.saas .search-trigger { display: flex; flex: 1; align-items: center; gap: 10px; max-width: 520px; min-width: 0; height: 42px; border: 1px solid var(--color-line); border-radius: 99px; padding: 0 14px; background: var(--color-surface); color: var(--color-muted); font: inherit; cursor: pointer; text-align: left; }
+body.saas .search-trigger svg { flex: 0 0 18px; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 40px; stroke-linecap: round; }
+body.saas .search-trigger span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.saas kbd { border: 1px solid var(--color-line); border-radius: 6px; padding: 1px 6px; font-size: .72rem; }
+body.saas .admin-actions { margin-left: auto; flex: 0 0 auto; }
+body.saas .notification-panel { width: min(290px, 80vw); }
+body.saas .notification-panel a { display: flex; justify-content: space-between; gap: 10px; border-radius: 8px; padding: 9px 6px; }
+body.saas .notification-panel a:hover { background: var(--soft); }
+body.saas .admin-menu-panel strong { padding: 6px 10px 10px; border-bottom: 1px solid var(--color-line); }
+body.saas .admin-menu-panel button { font: inherit; font-weight: 800; }
+
+/* Page structure */
+body.saas .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+body.saas .page-head h1 { margin: 0 0 4px; font-size: clamp(1.4rem, 2.4vw, 1.8rem); color: var(--color-navy); overflow-wrap: anywhere; }
+body.saas .page-head p { margin: 0; color: var(--color-muted); }
+body.saas .back-link { color: var(--color-muted); font-size: .85rem; font-weight: 700; }
+body.saas .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+body.saas .stack { display: grid; align-content: start; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+body.saas .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+body.saas .halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+body.saas .card, body.saas .saas-table-wrap, body.saas .settings-shell { border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); box-shadow: 0 1px 2px rgba(15, 35, 75, .05); }
+body.saas .card { display: grid; gap: 12px; padding: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+body.saas .card > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+body.saas .card h2 { margin: 0; font-size: 1.02rem; color: var(--color-navy); }
+body.saas .saas-table-wrap { min-width: 0; }
+body.saas .muted, body.saas small { color: var(--color-muted); }
+body.saas .empty { margin: 0; padding: 22px 10px; color: var(--color-muted); text-align: center; }
+
+/* Controls */
+body.saas .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; border: 1px solid var(--color-line); border-radius: 9px; padding: 0 14px; background: var(--color-surface); color: var(--color-navy); font: inherit; font-size: .9rem; font-weight: 800; white-space: nowrap; cursor: pointer; }
+body.saas .button:hover { border-color: #9db8e8; }
+body.saas .button.primary { border-color: #1d5fd0; background: #1d5fd0; color: #fff; }
+body.saas .button:disabled { opacity: .5; cursor: default; }
+body.saas .filters { display: flex; flex-wrap: wrap; gap: 10px; }
+body.saas .filters input { flex: 1 1 240px; }
+body.saas .filters select { flex: 0 1 190px; }
+body.saas :is(.filters, .sheet-form, .note-form, .palette) :is(input, select, textarea) { min-height: 42px; width: 100%; min-width: 0; border: 1px solid var(--color-line); border-radius: 9px; padding: 9px 12px; background: var(--color-surface); color: var(--color-text); font: inherit; }
+body.saas .filters select { width: auto; }
+body.saas textarea { resize: vertical; }
+body.saas .segmented { display: flex; flex-wrap: wrap; gap: 4px; }
+body.saas .segmented button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; border: 1px solid var(--color-line); border-radius: 99px; padding: 0 14px; background: var(--color-surface); color: var(--color-muted); font: inherit; font-weight: 800; cursor: pointer; }
+body.saas .segmented button[aria-pressed="true"] { border-color: #1d5fd0; background: #1d5fd0; color: #fff; }
+body.saas .segmented em { font-style: normal; font-size: .78rem; opacity: .8; }
+
+/* Tables */
+body.saas .table-scroll { overflow-x: auto; }
+body.saas .data-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+body.saas .data-table th { padding: 8px 10px; border-bottom: 1px solid var(--color-line); color: var(--color-muted); font-size: .72rem; letter-spacing: .05em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+body.saas .data-table td { padding: 11px 10px; border-bottom: 1px solid var(--color-line); vertical-align: middle; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+body.saas .data-table tbody tr:last-child td { border-bottom: 0; }
+body.saas .data-table tbody tr:hover { background: var(--soft); }
+body.saas td small, body.saas .queue small { display: block; font-size: .8rem; }
+body.saas .row-link { border: 0; padding: 0; background: none; color: var(--info); font: inherit; font-weight: 800; text-align: left; cursor: pointer; }
+body.saas a.row-link { color: var(--info); }
+body.saas .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 12px; color: var(--color-muted); font-size: .85rem; }
+body.saas .pager > span:first-child { margin-right: auto; }
+body.saas .pill { display: inline-block; border-radius: 99px; padding: 3px 9px; font-size: .76rem; font-weight: 900; white-space: nowrap; }
+body.saas .pill.good { color: var(--good); background: var(--good-bg); }
+body.saas .pill.info { color: var(--info); background: var(--info-bg); }
+body.saas .pill.warn { color: var(--warn); background: var(--warn-bg); }
+body.saas .pill.bad { color: var(--bad); background: var(--bad-bg); }
+body.saas .pill.plain { color: var(--color-muted); background: var(--soft); border: 1px solid var(--color-line); }
+
+/* Dashboard */
+body.saas .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+body.saas .stat { display: grid; gap: 4px; border: 1px solid var(--color-line); border-radius: 14px; padding: 16px; background: var(--color-surface); }
+body.saas .stat:hover { border-color: #9db8e8; }
+body.saas .stat > span { color: var(--color-muted); font-size: .8rem; font-weight: 800; }
+body.saas .stat strong { font-size: 1.75rem; color: var(--color-navy); line-height: 1.15; overflow-wrap: anywhere; }
+body.saas .queue { display: flex; align-items: center; gap: 12px; border: 1px solid var(--color-line); border-radius: 10px; padding: 11px 12px; }
+body.saas .queue:hover { background: var(--soft); border-color: #9db8e8; }
+body.saas .queue b { min-width: 34px; border-radius: 8px; padding: 4px 6px; background: var(--warn-bg); color: var(--warn); text-align: center; }
+body.saas .queue > span:not(.pill) { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+body.saas .queue i { color: var(--info); font-size: .82rem; font-style: normal; font-weight: 800; white-space: nowrap; }
+body.saas .bar-chart { display: grid; gap: 8px; margin: 0; grid-template-columns: minmax(0, 1fr); }
+body.saas .bar-chart figcaption { color: var(--color-muted); font-size: .85rem; }
+body.saas .bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--color-line); }
+body.saas .bars span { position: relative; display: flex; flex: 1; align-items: flex-end; justify-content: center; height: 100%; }
+body.saas .bars i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--chart-bar); }
+body.saas .bars span:hover, body.saas .bars span:focus-visible { background: var(--soft); }
+body.saas .bars span:is(:hover, :focus)::after { content: attr(data-tip); position: absolute; bottom: 100%; left: 50%; z-index: 4; transform: translateX(-50%); border-radius: 6px; padding: 4px 8px; background: #0b1a36; color: #fff; font-size: .75rem; white-space: nowrap; pointer-events: none; }
+body.saas .bars span:nth-child(-n+4)::after { transform: none; left: 0; }
+body.saas .bars span:nth-last-child(-n+4)::after { transform: none; left: auto; right: 0; }
+body.saas .bar-axis { display: flex; justify-content: space-between; color: var(--color-muted); font-size: .75rem; }
+body.saas .bar-chart summary { cursor: pointer; color: var(--info); font-size: .85rem; font-weight: 800; }
+
+/* Business profile */
+body.saas .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 0; font-size: .9rem; }
+body.saas .facts dt { color: var(--color-muted); }
+body.saas .facts dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+body.saas .facts dd a { display: block; }
+body.saas .note-form { display: flex; gap: 8px; align-items: flex-end; }
+body.saas .timeline { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+body.saas .timeline li { border-left: 3px solid var(--color-line); padding: 2px 0 2px 12px; }
+body.saas .timeline p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+body.saas .changes { margin: 6px 0 0; padding-left: 16px; }
+
+/* Dialogs, search and toasts */
+body.saas dialog.sheet { width: min(600px, 94vw); max-height: 90dvh; border: 1px solid var(--color-line); border-radius: 16px; padding: 18px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 30px 80px rgba(5, 15, 35, .35); }
+body.saas dialog.sheet::backdrop { background: rgba(5, 14, 32, .55); }
+body.saas dialog.sheet > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+body.saas dialog.sheet h2 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+body.saas .sheet-close { border: 0; background: none; color: var(--color-muted); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+body.saas dialog.drawer { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(520px, 100vw); border-radius: 16px 0 0 16px; }
+body.saas .sheet-form { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+body.saas .sheet-form p { margin: 0; }
+body.saas .sheet-form label { display: grid; gap: 5px; min-width: 0; font-size: .85rem; font-weight: 800; }
+body.saas .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+body.saas .picker { display: grid; gap: 4px; }
+body.saas .picker:empty { display: none; }
+body.saas .picker button { display: flex; justify-content: space-between; gap: 10px; border: 1px solid var(--color-line); border-radius: 8px; padding: 9px; background: var(--soft); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+body.saas dialog.palette { width: min(640px, 94vw); margin-top: 10vh; }
+body.saas dialog.palette > header { display: none; }
+body.saas .palette-results { display: grid; gap: 2px; max-height: 56vh; overflow-y: auto; margin-top: 10px; }
+body.saas .palette-results a { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 0 10px; border-radius: 9px; padding: 8px 10px; }
+body.saas .palette-results a small { grid-row: span 2; align-self: center; font-size: .72rem; font-weight: 900; text-transform: uppercase; }
+body.saas .palette-results a span { color: var(--color-muted); font-size: .82rem; overflow-wrap: anywhere; }
+body.saas .palette-results a:is(.selected, :hover) { background: var(--info-bg); }
+body.saas .toast-stack { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; gap: 8px; max-width: min(360px, 90vw); }
+body.saas .toast { border-radius: 10px; padding: 12px 16px; background: #0b1a36; color: #fff; font-weight: 700; box-shadow: 0 10px 30px rgba(5, 15, 35, .3); }
+body.saas .toast.error { background: #a51f16; }
+
+/* Existing billing, plan and settings screens */
+body.saas .saas-table-wrap { padding: 16px; }
+body.saas :is(.admin-data-row, .plan-row, .definition-row) { background: var(--color-surface); border-radius: 12px; }
+body.saas .admin-data-row:hover { border-color: #9db8e8; }
+body.saas .admin-data-row .admin-row-actions { display: flex; flex-wrap: wrap; }
+body.saas .admin-row-actions button:last-child { background: #1d5fd0; border-color: #1d5fd0; color: #fff; }
+body.saas .admin-data-list:empty::before { content: "Nothing here yet."; display: block; padding: 20px; color: var(--color-muted); text-align: center; }
+body.saas .saas-billing-tabs .tab-list { background: var(--color-surface); }
+body.saas .saas-billing-tabs > [data-tab-panel="revenue"] { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+body.saas .enforcement-card p { margin: 0; }
+body.saas .collections-report form { display: flex; align-items: flex-end; gap: 8px; }
+body.saas .collections-report form label { display: grid; gap: 4px; }
+body.saas .collections-report form button { min-height: 42px; }
+body.saas [data-billing-accounts-list] .admin-data-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 185px auto; }
+body.saas [data-sms-bundles-form] > p, body.saas [data-lipa-settings-form] > p, body.saas [data-sms-bundle-rows], body.saas [data-lipa-number-rows] { grid-column: 1 / -1; }
+body.saas [data-sms-bundle-rows], body.saas [data-lipa-number-rows] { display: grid; gap: 12px; }
+body.saas [data-sms-bundle-rows] fieldset, body.saas [data-lipa-number-rows] fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; border: 1px solid var(--color-line); border-radius: 12px; padding: 12px; margin: 0; }
+body.saas :is([data-sms-bundle-rows], [data-lipa-number-rows]) .admin-row-actions { grid-column: 1 / -1; }
+body.saas :is([data-sms-bundle-rows], [data-lipa-number-rows]) fieldset > label { grid-column: auto !important; }
+body.saas :is([data-add-sms-bundle], [data-add-lipa-number]) { border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface); color: var(--color-navy); font-weight: 900; min-height: 44px; cursor: pointer; }
+body.saas :is([data-sms-bundles-form], [data-lipa-settings-form]) > [type="submit"] { border: 0; border-radius: 8px; background: #1d5fd0; color: #fff; font-weight: 900; min-height: 44px; cursor: pointer; }
+
+/* Sign-in pages */
+body.saas .saas-shell { display: grid; grid-template-rows: auto 1fr; min-height: 100dvh; overflow: auto; background: radial-gradient(circle at 50% 0, #1b3a72, #0b1a36 60%); }
+body.saas .saas-shell .brand-name { color: #fff; }
+body.saas .saas-login-card { border: 1px solid var(--color-line); border-radius: 18px; padding: 28px; background: var(--color-surface); box-shadow: 0 30px 70px rgba(3, 10, 25, .4); }
+body.saas .auth-secondary-link { color: var(--info); text-align: center; font-weight: 800; }
+
+@media (max-width: 1100px) {
+  body.saas .split, body.saas .halves { grid-template-columns: minmax(0, 1fr); }
+  body.saas [data-billing-accounts-list] .admin-data-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  body.saas .saas-admin-layout, body.saas .saas-admin-layout.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  body.saas .saas-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 30; width: 264px; align-content: start; visibility: hidden; transform: translateX(-100%); transition: transform .2s, visibility .2s; }
+  body.saas .drawer-open .saas-sidebar { visibility: visible; transform: none; }
+  body.saas .drawer-open .drawer-scrim { position: fixed; inset: 0; z-index: 25; background: rgba(5, 14, 32, .5); }
+  body.saas .sidebar-toggle { display: none; }
+  body.saas .saas-nav { grid-template-columns: minmax(0, 1fr); }
+  body.saas .sidebar-collapsed .brand-name, body.saas .sidebar-collapsed .saas-nav a span { width: auto; }
+  body.saas .search-trigger kbd { display: none; }
+  body.saas .admin-actions { gap: 6px; }
+  body.saas .admin-icon-action, body.saas .admin-avatar { width: 38px; height: 38px; }
+  body.saas .notification-panel { right: -48px; }
+}
+@media (max-width: 700px) {
+  body.saas .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  body.saas .data-table, body.saas .data-table tbody, body.saas .data-table tr, body.saas .data-table td { display: block; width: 100%; }
+  body.saas .data-table tr { border: 1px solid var(--color-line); border-radius: 12px; padding: 4px 12px; margin-bottom: 10px; }
+  body.saas .data-table td { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 8px 0; text-align: right; }
+  body.saas .data-table td::before { content: attr(data-label); flex: 0 0 auto; color: var(--color-muted); font-size: .72rem; font-weight: 900; text-transform: uppercase; text-align: left; }
+  body.saas .note-form { display: grid; }
+  body.saas [data-billing-accounts-list] .admin-data-row { grid-template-columns: minmax(0, 1fr); }
+  body.saas dialog.drawer { border-radius: 0; }
+}
+@media (prefers-reduced-motion: reduce) { body.saas * { transition: none !important; } }
