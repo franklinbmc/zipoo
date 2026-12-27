@@ -236,15 +236,87 @@ function laundry_order(PDO $pdo, int $bid, int $id, bool $lock = false): array
     return $order;
 }
 
-function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $currency, ?callable $send = null): int
+/** Shares one discount over several orders, in proportion to their subtotals (all in cents). */
+function laundry_share_discount(array $subtotals, int $discount, string $currency): array
+{
+    $total = array_sum($subtotals);
+    if ($discount >= $total) throw new DomainException('Check the total and discount.');
+    $step = in_array($currency, ['TZS','UGX','RWF','BIF'], true) ? 100 : 1;
+    $shares = array_map(fn($subtotal) => intdiv(intdiv($discount * $subtotal, $total), $step) * $step, $subtotals);
+    // Hand out what rounding left over, without discounting any order to nothing.
+    for ($left = $discount - array_sum($shares), $moved = true; $left > 0 && $moved;) {
+        $moved = false;
+        foreach ($shares as $n => $share) {
+            $extra = min($step, $left);
+            if ($extra > 0 && $share + $extra < $subtotals[$n]) {
+                $shares[$n] += $extra;
+                $left -= $extra;
+                $moved = true;
+            }
+        }
+    }
+    return $shares;
+}
+
+/**
+ * One order form, several orders: one per service when their pickup dates differ.
+ * All are saved together or not at all. A deposit goes to the earliest pickup first.
+ */
+function laundry_split_orders(PDO $pdo, int $bid, int $uid, array $data, string $currency, ?callable $send = null): array
+{
+    $key = $data['key'] ?? '';
+    $parts = $data['parts'] ?? null;
+    if (!is_string($key) || !preg_match('/^[A-Za-z0-9-]{16,58}$/D', $key)) throw new DomainException('Please refresh the page.');
+    if (!is_array($parts) || count($parts) < 2 || count($parts) > 20) throw new DomainException('Check the services on this order.');
+    $parts = array_values($parts);
+    $subtotals = [];
+    foreach ($parts as $part) {
+        if (!is_array($part)) throw new DomainException('Check the services on this order.');
+        $subtotals[] = billing_cents(laundry_items(['items' => $part['items'] ?? []])[2]);
+    }
+    $discount = laundry_number($data['discount'] ?? '0');
+    $find = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
+    $find->execute([$bid]);
+    $percent = (float) (json_decode((string) $find->fetchColumn(), true)['discount'] ?? 0);
+    // The limit applies to the order as the customer sees it, before it is shared out.
+    if ($percent > 0 && $discount > laundry_discount_limit(array_sum($subtotals), $percent, $currency)) {
+        throw new DomainException("The highest discount allowed is $percent% of the order.");
+    }
+    $shares = laundry_share_discount($subtotals, $discount, $currency);
+    $deposit = laundry_number($data['amount'] ?? '0');
+    if ($deposit > array_sum($subtotals) - $discount) throw new DomainException('The deposit is more than the order total.');
+    $earliest = array_keys($parts);
+    usort($earliest, fn($a, $b) => [$parts[$a]['due'] ?? '', $parts[$a]['time'] ?? ''] <=> [$parts[$b]['due'] ?? '', $parts[$b]['time'] ?? '']);
+    $paid = [];
+    foreach ($earliest as $n) {
+        $paid[$n] = min($deposit, $subtotals[$n] - $shares[$n]);
+        $deposit -= $paid[$n];
+    }
+    $pdo->beginTransaction();
+    $ids = $queued = [];
+    foreach ($parts as $n => $part) {
+        $ids[] = laundry_ticket($pdo, $bid, $uid, array_replace($data, [
+            'action' => 'create', 'key' => "$key-p$n", 'items' => $part['items'] ?? [], 'due' => $part['due'] ?? '',
+            'time' => $part['time'] ?? '', 'discount' => billing_money($shares[$n]), 'amount' => billing_money($paid[$n]),
+        ]), $currency, $send, false, $queued);
+    }
+    $pdo->commit();
+    foreach ($queued as $smsId) laundry_sms_dispatch($pdo, $bid, $smsId, null, $send);
+    return $ids;
+}
+
+/** Inside a caller's transaction, text messages are added to $queued for the caller to send after committing. */
+function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $currency, ?callable $send = null,
+    bool $capDiscount = true, array &$queued = []): int
 {
     $key = $data['key'] ?? '';
     if (!is_string($key) || !preg_match('/^[A-Za-z0-9-]{16,64}$/D', $key)) throw new DomainException('Please refresh the page.');
-    $pdo->beginTransaction();
+    $own = !$pdo->inTransaction();
+    if ($own) $pdo->beginTransaction();
     $stmt = $pdo->prepare('SELECT order_id FROM tbl_laundry_events WHERE business_id=? AND request_key=? AND user_id=?');
     $stmt->execute([$bid, $key, $uid]);
     if ($existing = $stmt->fetchColumn()) {
-        $pdo->commit();
+        if ($own) $pdo->commit();
         return (int) $existing;
     }
     $action = $data['action'];
@@ -272,7 +344,7 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
         $subtotal = billing_cents($total) + $given;
         $kept = $action === 'edit' && $given <= billing_cents($order['discount'])
             && $subtotal >= billing_cents($order['total']) + billing_cents($order['discount']);
-        if ($percent > 0 && !$kept && $given > laundry_discount_limit($subtotal, $percent, $action === 'edit' ? $order['currency'] : $currency)) {
+        if ($capDiscount && $percent > 0 && !$kept && $given > laundry_discount_limit($subtotal, $percent, $action === 'edit' ? $order['currency'] : $currency)) {
             throw new DomainException("The highest discount allowed is $percent% of the order.");
         }
         $customer = laundry_text($data['customer'] ?? '', 120, true);
@@ -356,6 +428,10 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
         $pdo->prepare('INSERT INTO tbl_laundry_sms (business_id,order_id,event_id,milestone,status)
             VALUES (?,?,?,?,?)')->execute([$bid,$id,$eventId,$stage,$notify ? 'queued' : 'opted_out']);
         if ($notify) $smsId = (int) $pdo->lastInsertId();
+    }
+    if (!$own) {
+        if ($smsId !== null) $queued[] = $smsId;
+        return $id;
     }
     $pdo->commit();
     if ($smsId !== null) laundry_sms_dispatch($pdo,$bid,$smsId,null,$send);

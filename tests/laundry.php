@@ -62,4 +62,8 @@ foreach (['<b>', 'ABCDEFGHIJK', 'a%b'] as $bad) {
 if (laundry_discount_limit(1500_00, 7.5, 'TZS') !== 113_00 || laundry_discount_limit(1500_00, 7.5, 'USD') !== 112_50) {
     throw new RuntimeException('Incorrect discount limit.');
 }
+$shares = laundry_share_discount([10000_00, 1500_00], 1000_00, 'TZS');
+if (array_sum($shares) !== 1000_00 || $shares !== [870_00, 130_00]) throw new RuntimeException('Incorrect discount sharing: ' . json_encode($shares));
+if (laundry_share_discount([100_00, 100_00, 100_00], 0, 'TZS') !== [0, 0, 0]) throw new RuntimeException('A discount appeared.');
+if (array_sum(laundry_share_discount([3_33, 3_33, 3_34], 1_00, 'USD')) !== 1_00) throw new RuntimeException('Cents were lost.');
 echo "Laundry pricing and validation passed.\n";

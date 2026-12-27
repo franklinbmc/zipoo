@@ -110,6 +110,10 @@ try {
         }
         if (!in_array($action, ['create','edit','pay','advance','cancel'], true)) throw new DomainException('Unknown action.');
         if ($action === 'cancel' && !$admin) respond(403, ['message' => 'Only an admin can cancel an order.']);
+        if ($action === 'create' && isset($data['parts'])) {
+            $ids = laundry_split_orders($pdo, $bid, $uid, $data, $currency);
+            respond(200, ['id' => $ids[0], 'ids' => $ids]);
+        }
         $id = laundry_ticket($pdo, $bid, $uid, $data, $currency);
         respond(200, ['id' => $id]);
     }

@@ -177,7 +177,7 @@ nav.rate-filter button[aria-pressed=true]{background:var(--soft);border-color:va
 #sms-help{font-size:13px;margin:-6px 0 0}
 .date-field{display:block;position:relative}
 .date-field>input:first-child{padding-right:52px}
-.date-field #due-picker{position:absolute;top:0;right:0;width:46px;height:100%;opacity:0;cursor:pointer;padding:0}
+.date-field input[type=datetime-local]{position:absolute;top:0;right:0;width:46px;height:100%;opacity:0;cursor:pointer;padding:0}
 .date-field svg{position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted)}
 .line .qty{max-width:140px}
 .line summary{cursor:pointer;color:var(--blue);font-size:14px;font-weight:600}

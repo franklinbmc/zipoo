@@ -71,6 +71,7 @@
       if (popup.open) popup.close();
       if (data.action === "setup") sheet.close();
       else if (data.action === "add_customer") await directory();
+      else if (result.ids) await created(result.ids);
       else if (result.id) await detail(result.id);
       else prices();
     } catch (err) { error(err); }
@@ -161,7 +162,7 @@
       <h2 class="set-title">Days for each service</h2><section class="set-card stack">
         ${[...names].sort((x,y)=>x[1].localeCompare(y[1])).map(([id,name])=>`<label class="day-row"><span>${html(name)}</span><input type="number" min="0" max="90" inputmode="numeric" data-service-days="${html(id)}" value="${set.services[id] ?? ""}" placeholder="${set.days}"></label>`).join("")
           || '<p class="muted">Add prices to the price list to set days for each service.</p>'}
-        <small>Leave empty to use the days above. An order with several services takes the longest.</small>
+        <small>Leave empty to use the days above. Services with different days on one order become separate orders.</small>
       </section>
       <h2 class="set-title">Payment and messages</h2><section class="set-card stack">
         <label>Receive money into<select name="account">${accountOptions()}</select></label>
@@ -170,7 +171,11 @@
       <div class="actions sticky"><button class="primary">Save setup</button></div></form>`, true);
     const form=$("#setup-form");
     const preview=()=>{ $("#number-preview").textContent=`Next order: ${form.elements.prefix.value.trim()}${String(form.elements.next.value||1).padStart(5,"0")}. Numbers are counted for this business only.`; };
-    form.oninput=preview;
+    // Services left empty follow the days above, so show them as they are typed.
+    form.oninput=()=>{
+      preview();
+      form.querySelectorAll("[data-service-days]").forEach(i=>i.placeholder=form.elements.days.value);
+    };
     preview();
     form.onsubmit=e=>{
       e.preventDefault();
@@ -430,6 +435,27 @@
     if (!m || !isoDate(m[1]) || +m[2] > 23 || +m[3] > 59) return null;
     return {due:isoDate(m[1]), time:`${m[2].padStart(2,"0")}:${m[3]}`};
   };
+  const CALENDAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg>';
+  function wireDate(input, picker, edited){
+    input.oninput=e=>{
+      edited();
+      // Add the separators while digits are typed.
+      if(e?.inputType?.startsWith("insert")) input.value=input.value
+        .replace(/^(\d{2})(\d)$/,"$1/$2").replace(/^(\d{2}\/\d{2})(\d)$/,"$1/$2")
+        .replace(/^(\d{2}\/\d{2}\/\d{4})(\d)$/,"$1 $2").replace(/^(\d{2}\/\d{2}\/\d{4} \d{2})(\d)$/,"$1:$2");
+      const at=pickupAt(input.value);
+      picker.value=at ? `${at.due}T${at.time}` : "";
+      input.setCustomValidity("");
+    };
+    picker.onclick=()=>{ try{ picker.showPicker(); }catch{} };
+    picker.onchange=()=>{
+      if(!picker.value) return;
+      const [date,time]=picker.value.split("T");
+      input.value=`${dmy(date)} ${time.slice(0,5)}`;
+      input.setCustomValidity("");
+      edited();
+    };
+  }
   function openPopup(title, markup){
     $("#prompt-title").textContent=title;
     $("#prompt-warning").hidden=true;
@@ -541,10 +567,11 @@
       </section>
       </div><div class="editor-col">
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
-      <label>Pickup date and time<span class="date-field">
+      <div id="due-single"><label>Pickup date and time<span class="date-field">
         <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(dueDate)} ${dueTime}">
         <input type="datetime-local" id="due-picker" aria-label="Choose pickup date and time" value="${dueDate}T${dueTime}">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg></span></label>
+        ${CALENDAR}</span></label></div>
+      <div id="due-split" class="stack" hidden></div>
       <div class="with-help"><div class="help-line"><label for="rack">Rack or bag number</label>
         <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="rack-help">?</button></div>
         <p class="muted help-text" id="rack-help" hidden>The label on the bag, shelf or rail where you keep these clothes, so you can find them at pickup. Optional.</p>
@@ -555,6 +582,7 @@
       <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"><small id="discount-limit"></small></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
       <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
+      <p class="muted" id="split-note" hidden></p>
       <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
       <div class="actions sticky pay-part"><button class="primary">${order?"Save changes":"Receive order"}</button></div></div>
       <aside class="editor-col" id="shelf" aria-label="Price list"></aside></form>`, true);
@@ -581,20 +609,40 @@
       form.elements.discount.select();
     };
     const dueText=form.elements.dueText, duePicker=$("#due-picker");
-    dueText.oninput=e=>{
-      autoDue=false;
-      // Add the separators while digits are typed.
-      if(e?.inputType?.startsWith("insert")) dueText.value=dueText.value
-        .replace(/^(\d{2})(\d)$/,"$1/$2").replace(/^(\d{2}\/\d{2})(\d)$/,"$1/$2")
-        .replace(/^(\d{2}\/\d{2}\/\d{4})(\d)$/,"$1 $2").replace(/^(\d{2}\/\d{2}\/\d{4} \d{2})(\d)$/,"$1:$2");
-      const at=pickupAt(dueText.value);
-      duePicker.value=at ? `${at.due}T${at.time}` : "";
-      dueText.setCustomValidity("");
-    };
-    duePicker.onclick=()=>{ try{ duePicker.showPicker(); }catch{} };
-    duePicker.onchange=()=>{ if(duePicker.value){ autoDue=false; const [date,time]=duePicker.value.split("T"); dueText.value=`${dmy(date)} ${time.slice(0,5)}`; dueText.setCustomValidity(""); } };
+    wireDate(dueText, duePicker, ()=>{ autoDue=false; });
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
     let drawShelf=()=>{};
+    // Services with different pickup days become separate orders, one per service.
+    let split=null, splitKey="";
+    const typed=new Map(); // pickup dates the user changed, by service
+    const daysFor=id=>Number(set.services[id] ?? set.days);
+    const splitOrders=()=>{
+      const groups=new Map();
+      for(const row of lines.children){
+        const line=itemValues(row), id=serviceId(line);
+        if(!groups.has(id)) groups.set(id,{id,name:line.service.trim()||"Other",rows:[]});
+        groups.get(id).rows.push(row);
+      }
+      split=!order && new Set([...groups.keys()].map(daysFor)).size>1 ? [...groups.values()] : null;
+      $("#due-single").hidden=Boolean(split);
+      dueText.disabled=Boolean(split);
+      $("#split-note").hidden=!split;
+      $(".actions.sticky button",form).textContent=order?"Save changes":split?`Receive ${split.length} orders`:"Receive order";
+      const box=$("#due-split");
+      box.hidden=!split;
+      if(!split){ splitKey=""; box.innerHTML=""; return; }
+      $("#split-note").textContent=`${split.length} orders will be created, one per service. A discount is shared between them, and a deposit goes to the earliest pickup first.`;
+      const signature=JSON.stringify(split.map(g=>[g.id,g.name]));
+      if(signature===splitKey) return;
+      splitKey=signature;
+      box.innerHTML=split.map(g=>{
+        const value=typed.get(g.id) ?? `${dmy(pickupDate(daysFor(g.id)))} ${set.time}`, at=pickupAt(value);
+        return `<label>${html(g.name)} pickup<span class="date-field">
+          <input data-due="${html(g.id)}" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${html(value)}">
+          <input type="datetime-local" class="due-picker" aria-label="Choose ${html(g.name)} pickup" value="${at ? `${at.due}T${at.time}` : ""}">${CALENDAR}</span></label>`;
+      }).join("");
+      box.querySelectorAll("[data-due]").forEach(input=>wireDate(input, input.nextElementSibling, ()=>setTimeout(()=>typed.set(input.dataset.due,input.value))));
+    };
     // Filled in from Quick setup until the user types their own value.
     let autoDiscount=false, autoDue=!order;
     form.elements.discount.addEventListener("input",()=>{ autoDiscount=false; });
@@ -633,6 +681,7 @@
       $("#total").innerHTML=pair("Total",money(total/100,o.currency));
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
       $("#due").className=due<0?"danger":"";
+      splitOrders();
       drawShelf();
     };
     const addLine=(item={}, rate="")=>{
@@ -668,13 +717,23 @@
     form.onsubmit=e=>{
       e.preventDefault();
       const data=values(form);
-      Object.assign(data, pickupAt(data.dueText));
-      delete data.dueText;
+      if(!split){ Object.assign(data, pickupAt(data.dueText)); delete data.dueText; }
       if(!data.customer) return error(new Error("Choose a customer."));
       if(!lines.children.length) return error(new Error("Add at least one garment."));
-      if(!data.due){ dueText.setCustomValidity("Enter the date and time as dd/mm/yyyy hh:mm."); dueText.reportValidity(); return; }
       data.sms_enabled = form.elements.sms_enabled.checked;
-      save({...data,action:order?"edit":"create",id:o.id,revision:o.revision,key:requestKey,items:[...lines.children].map(itemValues)});
+      const invalid=input=>{ input.setCustomValidity("Enter the date and time as dd/mm/yyyy hh:mm."); input.reportValidity(); };
+      const whole={...data,action:order?"edit":"create",id:o.id,revision:o.revision,key:requestKey};
+      if(!split){
+        if(!data.due) return invalid(dueText);
+        return save({...whole,items:[...lines.children].map(itemValues)});
+      }
+      const parts=[];
+      for(const group of split){
+        const input=[...form.querySelectorAll("[data-due]")].find(i=>i.dataset.due===group.id), at=pickupAt(input.value);
+        if(!at) return invalid(input);
+        parts.push({...at, items:group.rows.map(itemValues)});
+      }
+      save({...whole,parts});
     };
   }
 
@@ -751,6 +810,16 @@
       </div>`;
     }).join("");
     return rows ? '<section class="box"><h3>Customer SMS</h3>'+rows+'</section>' : "";
+  }
+  // After one form made several orders: each with its own number, date and balance.
+  async function created(ids){
+    const orders=[];
+    for(const id of ids) orders.push((await api({id})).order);
+    show(`${orders.length} orders received`,`<div class="stack"><p class="muted">Each service has its own number and pickup date. Tap one to print its receipt or tags.</p>
+      <div class="rate-card">${orders.map(o=>`<button type="button" class="person" data-made="${o.id}">
+        <span><strong>${html(ticket(o))} · ${html(o.items.map(i=>i.service)[0])}</strong><small>${pickup(o)}</small></span>
+        <span><strong>${money(o.total,o.currency)}</strong><small>${+o.paid ? money(o.paid,o.currency)+" paid" : "Not paid"}</small></span></button>`).join("")}</div></div>`, true);
+    content.querySelectorAll("[data-made]").forEach(b=>b.onclick=()=>detail(b.dataset.made).catch(error));
   }
   async function detail(id){
     const {order:o}=await api({id});
