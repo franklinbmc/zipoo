@@ -3,6 +3,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const sheet = $("#sheet"), content = $("#content");
   const stages = ["Received", "Cleaning", "Ready", "Collected", "Cancelled"];
+  let back = null; // where closing the sheet returns to
   let state, filter = "open", offset = 0, loading = 0, busy = false, timer;
   const html = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
@@ -37,15 +38,19 @@
   }
   function show(title, markup, full = false) {
     sheet.classList.toggle("full", full);
+    back = null;
     $("#title").textContent = title;
     $("#warning").hidden = true;
     content.innerHTML = markup;
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
   }
-  $("#close").onclick = () => sheet.close();
+  $("#close").onclick = () => back ? back() : sheet.close();
   $("#warning").onclick = () => $("#warning").hidden = true;
-  sheet.oncancel = e => { if (busy) e.preventDefault(); };
+  sheet.oncancel = e => {
+    if (busy || back) e.preventDefault();
+    if (!busy && back) back();
+  };
   // A small pop-up that sits over the sheet, used for adding and editing prices.
   const popup = $("#prompt");
   $("#prompt-close").onclick = () => { if (!busy) popup.close(); };
@@ -310,10 +315,9 @@
       <button class="primary" id="person-order">New order</button>
       ${+c.orders ? '<button id="person-orders">View orders</button>' : ""}
       ${c.phone ? `<a class="action-link" href="tel:${html(c.phone)}">Call</a>` : ""}
-      <button id="person-back">Back to customers</button>
     </div>`, true);
     $("#person-order").onclick=()=>editor(null,{customer:c.customer,phone:c.phone});
-    $("#person-back").onclick=()=>directory().catch(error);
+    back = () => directory().catch(error);
     if($("#person-orders")) $("#person-orders").onclick=()=>{
       sheet.close(); filter="all"; offset=0;
       $("#search").value=c.phone||c.customer;
