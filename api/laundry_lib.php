@@ -66,6 +66,45 @@ function laundry_schema(PDO $pdo): void
         UNIQUE KEY request_once (business_id,request_key), KEY history (business_id,order_id),
         KEY activity (business_id,created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    // Money a customer left with the business: plus when they overpay, minus when it pays an order.
+    // txn_id is set only where cash actually changed hands.
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_wallet (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id BIGINT UNSIGNED NOT NULL,
+        customer_id BIGINT UNSIGNED NOT NULL, order_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL,
+        amount DECIMAL(14,2) NOT NULL, currency VARCHAR(10) NOT NULL, description VARCHAR(160) NOT NULL,
+        txn_id BIGINT UNSIGNED NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY balance (business_id,customer_id,currency), KEY by_order (business_id,order_id), KEY activity (business_id,created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+}
+
+/** What is in a customer's wallet, in cents. */
+function laundry_wallet_balance(PDO $pdo, int $bid, int $customerId, string $currency): int
+{
+    $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM tbl_laundry_wallet WHERE business_id=? AND customer_id=? AND currency=?');
+    $stmt->execute([$bid, $customerId, $currency]);
+    return (int) round((float) $stmt->fetchColumn() * 100);
+}
+
+function laundry_wallet_add(PDO $pdo, int $bid, int $uid, int $customerId, int $orderId, int $cents, string $currency,
+    string $description, ?int $txn = null): void
+{
+    $pdo->prepare('INSERT INTO tbl_laundry_wallet (business_id,customer_id,order_id,user_id,amount,currency,description,txn_id)
+        VALUES (?,?,?,?,?,?,?,?)')->execute([$bid, $customerId, $orderId, $uid,
+        ($cents < 0 ? '-' : '') . billing_money(abs($cents)), $currency, mb_substr($description, 0, 160), $txn]);
+}
+
+/** A customer's wallet as shown on screen: the balance and the latest movements. */
+function laundry_wallet(PDO $pdo, int $bid, string $phone, string $currency): array
+{
+    $stmt = $pdo->prepare('SELECT id FROM tbl_customers WHERE business_id=? AND phone=? LIMIT 1');
+    $stmt->execute([$bid, $phone]);
+    $customerId = $phone === '' ? 0 : (int) $stmt->fetchColumn();
+    if (!$customerId) return ['balance' => '0.00', 'currency' => $currency, 'history' => []];
+    $stmt = $pdo->prepare('SELECT order_id, amount, description, created_at FROM tbl_laundry_wallet
+        WHERE business_id=? AND customer_id=? AND currency=? ORDER BY id DESC LIMIT 50');
+    $stmt->execute([$bid, $customerId, $currency]);
+    return ['balance' => number_format(laundry_wallet_balance($pdo, $bid, $customerId, $currency) / 100, 2, '.', ''),
+        'currency' => $currency, 'history' => $stmt->fetchAll(PDO::FETCH_ASSOC)];
 }
 
 function laundry_text($input, int $limit, bool $required = false): string
@@ -284,7 +323,6 @@ function laundry_split_orders(PDO $pdo, int $bid, int $uid, array $data, string 
     }
     $shares = laundry_share_discount($subtotals, $discount, $currency);
     $deposit = laundry_number($data['amount'] ?? '0');
-    if ($deposit > array_sum($subtotals) - $discount) throw new DomainException('The deposit is more than the order total.');
     $earliest = array_keys($parts);
     usort($earliest, fn($a, $b) => [$parts[$a]['due'] ?? '', $parts[$a]['time'] ?? ''] <=> [$parts[$b]['due'] ?? '', $parts[$b]['time'] ?? '']);
     $paid = [];
@@ -292,6 +330,7 @@ function laundry_split_orders(PDO $pdo, int $bid, int $uid, array $data, string 
         $paid[$n] = min($deposit, $subtotals[$n] - $shares[$n]);
         $deposit -= $paid[$n];
     }
+    $paid[$earliest[0]] += $deposit;
     $pdo->beginTransaction();
     $ids = $queued = [];
     foreach ($parts as $n => $part) {
@@ -321,7 +360,7 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
     }
     $action = $data['action'];
     $id = (int) ($data['id'] ?? 0);
-    $amount = 0;
+    $amount = $extra = $fromWallet = $walletCustomer = 0;
     $txn = null;
     $stage = 0;
     $paid = 0;
@@ -378,15 +417,20 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
             $id = (int) $pdo->lastInsertId();
             $amount = laundry_number($data['amount'] ?? '0');
             $event = 'Order received';
+            $owing = billing_cents($total);
+            $orderCurrency = $currency;
+            $walletCustomer = (int) $customerId;
         } else {
             $pdo->prepare("UPDATE tbl_laundry_orders SET $set WHERE business_id=? AND id=?")->execute([...$fields,$bid,$id]);
             $event = 'Order updated from ' . $order['total'] . ' to ' . $total;
         }
-        if ($paid + $amount > billing_cents($total)) throw new DomainException('Total cannot be lower than payments.');
+        if ($action === 'edit' && $paid > billing_cents($total)) throw new DomainException('Total cannot be lower than payments.');
     } elseif ($action === 'pay') {
-        $amount = laundry_number($data['amount'] ?? '', true);
-        if ($paid + $amount > billing_cents($order['total'])) throw new DomainException('Payment exceeds the outstanding balance.');
+        $amount = laundry_number($data['amount'] ?? '0');
         $event = 'Payment received';
+        $owing = billing_cents($order['total']) - $paid;
+        $orderCurrency = $order['currency'];
+        $walletCustomer = (int) $order['customer_id'];
     } elseif ($action === 'advance') {
         if ($stage === 2 && $paid !== billing_cents($order['total'])) throw new DomainException('Settle the balance before collection.');
         ++$stage;
@@ -402,18 +446,55 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
                 WHERE e.business_id=? AND e.order_id=? GROUP BY t.account_id HAVING SUM(e.amount)>0');
             $find->execute([$bid, $id]);
             $refunds = $find->fetchAll(PDO::FETCH_ASSOC);
-            if (array_sum(array_map(fn($row) => billing_cents($row['amount']), $refunds)) !== $paid) {
+            $find = $pdo->prepare('SELECT customer_id, currency, -SUM(amount) AS amount FROM tbl_laundry_wallet
+                WHERE business_id=? AND order_id=? AND txn_id IS NULL GROUP BY customer_id, currency HAVING SUM(amount)<0');
+            $find->execute([$bid, $id]);
+            $returns = $find->fetchAll(PDO::FETCH_ASSOC);
+            if (array_sum(array_map(fn($row) => billing_cents($row['amount']), [...$refunds, ...$returns])) !== $paid) {
                 throw new DomainException('The payments on this order do not match the accounts. It cannot be cancelled here.');
             }
         }
     } else {
         throw new DomainException('Unknown order action.');
     }
+    if (isset($owing)) {
+        // Money beyond what is owed is kept for the customer. The wallet covers only what cash does not.
+        $extra = max(0, $amount - $owing);
+        $amount -= $extra;
+        if ($extra && !$walletCustomer) throw new DomainException('Add the phone number of the customer to keep the extra money in their wallet.');
+        if ($walletCustomer && ($extra || !empty($data['wallet']))) {
+            // One change to a wallet at a time, so it can never be spent twice.
+            $pdo->prepare('SELECT id FROM tbl_customers WHERE business_id=? AND id=? FOR UPDATE')->execute([$bid, $walletCustomer]);
+            if (!empty($data['wallet'])) $fromWallet = max(0, min(laundry_wallet_balance($pdo, $bid, $walletCustomer, $orderCurrency), $owing - $amount));
+        }
+        if ($action === 'pay' && !$amount && !$extra && !$fromWallet) throw new DomainException('Enter the amount received.');
+    }
     if ($amount) $txn = laundry_payment($pdo, $bid, $uid, $id, $amount, $data);
     $pdo->prepare('UPDATE tbl_laundry_orders SET paid=?, stage=?, revision=revision+1 WHERE business_id=? AND id=?')
-        ->execute([billing_money(isset($refunds) ? 0 : $paid + $amount), $stage, $bid, $id]);
+        ->execute([billing_money(isset($refunds) ? 0 : $paid + $amount + $fromWallet), $stage, $bid, $id]);
+    if ($extra) $event .= ' · ' . $orderCurrency . ' ' . number_format($extra / 100, 2) . ' kept in wallet';
     $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
         VALUES (?,?,?,?,?,?,?)')->execute([$bid,$id,$uid,$key,$event,billing_money($amount),$txn]);
+    $eventId = (int) $pdo->lastInsertId();
+    if ($extra) {
+        $top = laundry_payment($pdo, $bid, $uid, $id, $extra, $data);
+        laundry_wallet_add($pdo, $bid, $uid, $walletCustomer, $id, $extra, $orderCurrency,
+            'Overpaid on ' . laundry_ref($pdo, $bid, $id), $top);
+        // Listed among laundry customers even if this order is later cancelled.
+        $pdo->prepare('INSERT IGNORE INTO tbl_laundry_customers (business_id,customer_id) VALUES (?,?)')->execute([$bid,$walletCustomer]);
+    }
+    if ($fromWallet) {
+        laundry_wallet_add($pdo, $bid, $uid, $walletCustomer, $id, -$fromWallet, $orderCurrency, 'Used for ' . laundry_ref($pdo, $bid, $id));
+        $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
+            VALUES (?,?,?,?,?,?,NULL)')->execute([$bid,$id,$uid,substr(hash('sha256', $key), 0, 56) . '-w','Paid from wallet',billing_money($fromWallet)]);
+    }
+    foreach ($returns ?? [] as $n => $return) {
+        $back = billing_cents($return['amount']);
+        laundry_wallet_add($pdo, $bid, $uid, (int) $return['customer_id'], $id, $back, $return['currency'],
+            'Returned from cancelled ' . laundry_ref($pdo, $bid, $id));
+        $pdo->prepare('INSERT INTO tbl_laundry_events (business_id, order_id, user_id, request_key, description, amount, txn_id)
+            VALUES (?,?,?,?,?,?,NULL)')->execute([$bid,$id,$uid,substr(hash('sha256', $key), 0, 56) . "-v$n",'Returned to wallet','-' . billing_money($back)]);
+    }
     foreach ($refunds ?? [] as $n => $refund) {
         $back = billing_cents($refund['amount']);
         $out = post_account_txn($pdo, $bid, (int) $refund['account_id'], 'out', 'adjustment', $back / 100, 'LAUNDRY',
@@ -423,7 +504,6 @@ function laundry_ticket(PDO $pdo, int $bid, int $uid, array $data, string $curre
     }
     $smsId = null;
     if ($action === 'create' || ($action === 'advance' && in_array($stage, [2,3], true))) {
-        $eventId = (int) $pdo->lastInsertId();
         $notify = (bool) ($smsEnabled ?? $order['sms_enabled']);
         $pdo->prepare('INSERT INTO tbl_laundry_sms (business_id,order_id,event_id,milestone,status)
             VALUES (?,?,?,?,?)')->execute([$bid,$id,$eventId,$stage,$notify ? 'queued' : 'opted_out']);

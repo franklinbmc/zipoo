@@ -128,6 +128,8 @@ try {
         respond(200, ['customers' => $stmt->fetchAll()]);
     }
 
+    if (isset($_GET['wallet'])) respond(200, laundry_wallet($pdo, $bid, trim((string) $_GET['wallet']), $currency));
+
     if (isset($_GET['directory'])) {
         $q = '%' . trim((string) $_GET['directory']) . '%';
         // Customers as they appear on laundry orders, so the module keeps its own directory.
@@ -150,7 +152,13 @@ try {
         $ordered = array_flip(array_filter($stmt->fetchAll(PDO::FETCH_COLUMN)));
         $added = array_values(array_filter($added, fn($row) => !isset($ordered[$row['phone']])));
         $added = array_map(fn($row) => $row + ['orders' => 0, 'open_orders' => 0, 'balance' => 0, 'paid' => 0, 'last_visit' => null], $added);
-        respond(200, ['customers' => [...$added, ...$customers], 'currency' => $currency]);
+        $stmt = $pdo->prepare('SELECT c.phone, SUM(w.amount) AS wallet FROM tbl_laundry_wallet w
+            JOIN tbl_customers c ON c.id=w.customer_id AND c.business_id=w.business_id
+            WHERE w.business_id=? AND w.currency=? GROUP BY c.phone');
+        $stmt->execute([$bid, $currency]);
+        $wallets = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        $customers = array_map(fn($row) => $row + ['wallet' => $wallets[$row['phone']] ?? 0], [...$added, ...$customers]);
+        respond(200, ['customers' => $customers, 'currency' => $currency]);
     }
     if (isset($_GET['report'])) {
         $date = function (string $key, string $fallback): string {
@@ -174,11 +182,13 @@ try {
             }
         }
         arsort($services);
-        $stmt = $pdo->prepare('SELECT COALESCE(a.name,"Other") AS name, SUM(e.amount) AS amount FROM tbl_laundry_events e
-            LEFT JOIN tbl_account_transactions t ON t.id=e.txn_id AND t.business_id=e.business_id
+        $stmt = $pdo->prepare('SELECT COALESCE(a.name,"Other") AS name, SUM(m.amount) AS amount FROM (
+                SELECT business_id, txn_id, amount, created_at FROM tbl_laundry_events WHERE business_id=? AND created_at BETWEEN ? AND ?
+                UNION ALL SELECT business_id, txn_id, amount, created_at FROM tbl_laundry_wallet WHERE business_id=? AND created_at BETWEEN ? AND ?
+            ) m LEFT JOIN tbl_account_transactions t ON t.id=m.txn_id AND t.business_id=m.business_id
             LEFT JOIN tbl_accounts a ON a.id=t.account_id
-            WHERE e.business_id=? AND e.amount<>0 AND e.created_at BETWEEN ? AND ? GROUP BY a.name ORDER BY amount DESC');
-        $stmt->execute($range);
+            WHERE m.txn_id IS NOT NULL AND m.amount<>0 GROUP BY a.name ORDER BY amount DESC');
+        $stmt->execute([...$range, ...$range]);
         $accounts = $stmt->fetchAll();
         $lines = [];
         foreach ($services as $name => $amount) $lines[] = ['name' => (string) $name, 'amount' => $amount];
@@ -198,8 +208,10 @@ try {
         FROM tbl_laundry_orders WHERE business_id=? AND stage<3");
     $stmt->execute([$bid]);
     $stats = $stmt->fetch();
-    $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM tbl_laundry_events WHERE business_id=? AND created_at>=CURDATE()');
-    $stmt->execute([$bid]);
+    $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM (
+        SELECT amount FROM tbl_laundry_events WHERE business_id=? AND txn_id IS NOT NULL AND created_at>=CURDATE()
+        UNION ALL SELECT amount FROM tbl_laundry_wallet WHERE business_id=? AND txn_id IS NOT NULL AND created_at>=CURDATE()) m');
+    $stmt->execute([$bid, $bid]);
     $stats['received'] = $stmt->fetchColumn();
     $filters = ['open'=>'stage<3', 'received'=>'stage=0', 'cleaning'=>'stage=1', 'ready'=>'stage=2',
         'late'=>$late, 'unpaid'=>'stage<3 AND paid<total', 'collected'=>'stage=3', 'cancelled'=>'stage=4', 'all'=>'1=1'];

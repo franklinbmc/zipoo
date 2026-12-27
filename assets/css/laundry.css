@@ -238,3 +238,7 @@ dialog.full:has(#setup-form){background:var(--base)}
 #editor .summary-row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--ink);text-align:left}
 #editor .summary-row span{font-weight:600;white-space:pre-line}
 #editor .summary-row strong{color:var(--blue);flex:none}
+.wallet-use{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+#editor .wallet-use input,.wallet-use input{width:20px;height:20px;min-height:0;flex:none}
+#editor .wallet-use[hidden]{display:none}
+#editor .set-card.pay-part .wallet-use{grid-column:1/-1}

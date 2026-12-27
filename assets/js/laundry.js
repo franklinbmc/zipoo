@@ -372,7 +372,7 @@
       content.querySelectorAll("[data-owing]").forEach(b=>b.setAttribute("aria-pressed",String(Boolean(b.dataset.owing)===owingOnly)));
       const rows=found.filter(c=>!owingOnly || +c.balance);
       list.innerHTML=rows.length ? `<div class="rate-card">${rows.map(c=>`<button class="person" data-person="${found.indexOf(c)}">
-        <span><strong>${html(c.customer)}</strong><small>${html(c.phone||"No phone")} · ${+c.orders ? `${Number(c.orders)} order${+c.orders===1?"":"s"}` : "No orders yet"}</small></span>
+        <span><strong>${html(c.customer)}</strong><small>${html(c.phone||"No phone")} · ${+c.orders ? `${Number(c.orders)} order${+c.orders===1?"":"s"}` : "No orders yet"}${+c.wallet ? ` · Wallet ${money(c.wallet,currency)}` : ""}</small></span>
         <span>${+c.balance ? `<strong class="danger">${money(c.balance,currency)}</strong><small>owing</small>` : +c.paid ? `<strong>${money(c.paid,currency)}</strong><small>paid</small>` : ""}</span>
       </button>`).join("")}</div>` : `<p class="muted">${owingOnly ? "Nobody owes anything." : input.value ? "No matching customers." : "No laundry customers yet. Tap + to add one."}</p>`;
       list.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>person(found[b.dataset.person],currency));
@@ -392,13 +392,21 @@
     show(c.customer,`<div class="stack">
       <div class="box stack">
         ${pair("Phone",html(c.phone||"Not saved"))}${pair("Orders",Number(c.orders))}${pair("Open orders",Number(c.open_orders))}
-        ${pair("Paid",money(c.paid,currency))}${pair("Owing",money(c.balance,currency))}
+        ${pair("Paid",money(c.paid,currency))}${pair("Owing",money(c.balance,currency))}${pair("Wallet",money(c.wallet,currency))}
         ${c.last_visit ? pair("Last visit",day(c.last_visit)) : ""}
       </div>
       <button class="primary" id="person-order">New order</button>
       ${+c.orders ? '<button id="person-orders">View orders</button>' : ""}
       ${c.phone ? `<a class="action-link" href="tel:${html(c.phone)}">Call</a>` : ""}
+      <h3>Wallet</h3>
+      <div id="wallet-history"><p class="muted">${c.phone ? "Loading…" : "A wallet needs a phone number."}</p></div>
     </div>`, true);
+    const history=$("#wallet-history");
+    if(c.phone) api({wallet:c.phone}).then(result=>{
+      history.innerHTML=result.history.length ? result.history.map(m=>`<div class="row">
+        ${pair(html(m.description),`${+m.amount>0?"+":""}${money(m.amount,result.currency)}`)}<small>${html(m.created_at)}</small></div>`).join("")
+        : '<p class="muted">Nothing yet. Money paid above an order total is kept here.</p>';
+    }).catch(error);
     $("#person-order").onclick=()=>editor(null,{customer:c.customer,phone:c.phone});
     back = () => directory().catch(error);
     if($("#person-orders")) $("#person-orders").onclick=()=>{
@@ -612,18 +620,32 @@
       ${+o.discount ? "" : `<button type="button" class="link add-extra" id="add-discount">＋ Add discount${limit ? ` (up to ${limit}%)` : ""}</button>`}
       <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"><small id="discount-limit"></small></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
+      <label class="wallet-use" id="wallet-line" hidden><input type="checkbox" name="wallet" value="1"> <span></span></label>
       <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
       <p class="muted" id="split-note" hidden></p>
-      <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
+      <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="wallet-sums"></div><div id="due"></div></div></section>
       <div class="actions sticky pay-part"><button class="primary">${order?"Save changes":"Receive order"}</button></div></div>
       <aside class="editor-col" id="shelf" aria-label="Price list"></aside></form>`, true);
     const form=$("#editor"), lines=$("#lines");
+    // What the chosen customer already has in their wallet, in cents.
+    let wallet=0, walletPhone=null;
+    const loadWallet=async phone=>{
+      if(order || phone===walletPhone) return;
+      walletPhone=phone; wallet=0;
+      const result=phone ? await api({wallet:phone}) : {balance:0};
+      if(phone!==walletPhone || !form.isConnected) return;
+      wallet=cents(result.balance);
+      $("#wallet-line").hidden=!wallet;
+      form.elements.wallet.checked=false;
+      $("#wallet-line span").innerHTML=`Use wallet balance (${money(wallet/100,o.currency)})`;
+      calculate();
+    };
     const who=()=>{
       const name=form.elements.customer.value, phone=form.elements.phone.value;
       $("#who").innerHTML=name
         ? `<div class="chosen"><span><strong>${html(name)}</strong><small>${html(phone||"No phone number")}</small></span><button type="button" class="link" id="choose">Change</button></div>`
         : '<button type="button" id="choose" class="choose">＋ Choose customer</button>';
-      $("#choose").onclick=()=>pickCustomer(c=>{ form.elements.customer.value=c.customer; form.elements.phone.value=c.phone; who(); });
+      $("#choose").onclick=()=>pickCustomer(c=>{ form.elements.customer.value=c.customer; form.elements.phone.value=c.phone; who(); calculate(); loadWallet(c.phone).catch(error); });
     };
     who();
     form.querySelectorAll(".help").forEach(button=>button.onclick=()=>{
@@ -721,7 +743,16 @@
         $("#due-picker").value=`${pickupDate(days)}T${set.time}`;
       }
       const total=subtotal-cents(plain(form.elements.discount.value));
-      const due=total-cents(o.paid||plain(form.elements.amount?.value));
+      // A new order: cash first, then the wallet; cash beyond the total is kept for the customer.
+      const received=order ? 0 : cents(plain(form.elements.amount.value));
+      const extra=order ? 0 : Math.max(0,received-Math.max(0,total));
+      const used=!order && form.elements.wallet.checked ? Math.max(0,Math.min(wallet,total-received)) : 0;
+      const due=order ? total-cents(o.paid) : total-(received-extra)-used;
+      if(!order){
+        const needsPhone=extra>0 && !form.elements.phone.value;
+        form.elements.amount.setCustomValidity(needsPhone ? "Choose a customer with a phone number to keep the extra money." : "");
+        $("#wallet-sums").innerHTML=(used ? pair("From wallet",money(used/100,o.currency)) : "")+(extra ? pair("Kept in wallet",money(extra/100,o.currency)) : "");
+      }
       if($("#pay-into")) $("#pay-into").hidden=!cents(plain(form.elements.amount.value));
       $("#subtotal").innerHTML=pair("Subtotal",money(subtotal/100,o.currency));
       $("#total").innerHTML=pair("Total",money(total/100,o.currency));
@@ -758,6 +789,7 @@
     (o.items||[]).forEach(item=>addLine(item, state.rates.find(r=>r.garment===item.garment && r.service===item.service && r.unit===item.unit && +r.price===+item.price)?.id));
     drawShelf=priceShelf($("#shelf"), ...picker);
     calculate();
+    loadWallet(form.elements.phone.value).catch(error);
     form.oninput=calculate;
     // A missing value inside a closed line has to be shown before the browser can point at it.
     form.addEventListener("invalid",e=>{
@@ -815,22 +847,41 @@
         <p>${html(line.details)}</p><p>${pickup(o)} · ${html(o.rack)}</p></div>`).join("");
     }).join("") : `<h2>${html(state.name)}</h2><h3>Laundry · ${ticket(o)}</h3>
       <p>Received ${html(o.created_at)}</p>${receipt(o)}
-      ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(e.created_at)} · ${html(e.account)} · ${money(e.amount,o.currency)}</p>`).join("")}
+      ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(e.created_at)} · ${html(e.account||"Wallet")} · ${money(e.amount,o.currency)}</p>`).join("")}
       <div class="tag">Bring this ticket when collecting your order.</div>`;
     sheet.close();
     window.print();
     sheet.showModal();
   }
-  function payment(o,remaining){
+  async function payment(o,remaining){
     const requestKey=key();
+    const wallet=cents((o.phone ? await api({wallet:o.phone}) : {balance:0}).balance);
     show(`Payment · ${ticket(o)}`,`<form class="stack">
       <h3>${html(o.customer)}</h3>${pair("Outstanding",money(remaining,o.currency))}
+      ${wallet ? `<label class="wallet-use"><input type="checkbox" name="wallet" value="1"> <span>Use wallet balance (${money(wallet/100,o.currency)})</span></label>` : ""}
       ${paymentFields(remaining)}
+      <div id="wallet-sums"></div>
       <small>Record only payments you have received. This posts to Bank &amp; Cash.</small>
       <div class="actions"><button type="button">Back</button><button class="primary">Record payment</button></div>
     </form>`);
     const form=$("form",content);
     $("button",form).onclick=()=>detail(o.id).catch(error);
+    const owing=cents(remaining), amount=form.elements.amount;
+    const sums=()=>{
+      const received=cents(plain(amount.value)), use=form.elements.wallet?.checked;
+      const used=use ? Math.max(0,Math.min(wallet,owing-received)) : 0;
+      const extra=Math.max(0,received-owing);
+      amount.setCustomValidity(extra && !o.phone ? "Add the customer's phone number to this order to keep the extra money." : "");
+      $("#wallet-sums").innerHTML=(used ? pair("From wallet",money(used/100,o.currency)) : "")
+        +(extra ? pair("Kept in wallet",money(extra/100,o.currency)) : "")
+        +(used+received<owing ? pair("Still owing",money((owing-used-received)/100,o.currency)) : "");
+    };
+    // Ticking the wallet leaves only the rest to take in cash.
+    if(form.elements.wallet) form.elements.wallet.onchange=()=>{
+      amount.value=shown((form.elements.wallet.checked ? Math.max(0,owing-wallet) : owing)/100);
+      sums();
+    };
+    form.oninput=sums;
     form.onsubmit=e=>{
       e.preventDefault();
       save({...values(form),action:"pay",key:requestKey,id:o.id,revision:o.revision});
@@ -891,7 +942,7 @@
       ${notifications(o)}
       <h3>Order history</h3>
       ${o.events.map(e=>`<div class="row"><strong>${html(e.description)}</strong>
-        ${+e.amount ? `${pair(html(e.account),money(e.amount,o.currency))}<small>${html(e.reference)}</small>`:""}
+        ${+e.amount ? `${pair(html(e.account||"Wallet"),money(e.amount,o.currency))}<small>${html(e.reference||"")}</small>`:""}
         <small>${html(e.created_at)} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(o.created_at)}</small>`}
       ${open && state.admin?`<button class="danger" id="cancel">Cancel order</button>`:""}
     </div>`, true);
@@ -908,7 +959,7 @@
       const count=o.items.reduce((sum,l)=>sum+(l.unit==="pc"?Number(l.qty):1),0);
       if (count<=50 || confirm(`Print ${count} tags?`)) print(o,true);
     };
-    if($("#payment"))$("#payment").onclick=()=>payment(o,remaining);
+    if($("#payment"))$("#payment").onclick=()=>payment(o,remaining).catch(error);
     const change=(action,more)=>save({action,...more,id:o.id,revision:o.revision,key:key()});
     if($("#advance"))$("#advance").onclick=()=>{
       const collector=stage===2 ? prompt("Confirm collection. Who received the garments?",o.customer) : null;
