@@ -14,6 +14,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Dark mode": "Mandhari meusi",
   "Account": "Akaunti",
   "Finance": "Fedha",
+  "Laundry": "Dobi",
   "Preferences": "Mapendeleo",
   "Team": "Timu",
   "Profile": "Wasifu",
@@ -12236,27 +12237,6 @@ const setupBusinessModules = async () => {
     if (!state.enabled.length) bar.append(element("p", "No modules are enabled for this business."));
     if (!state.enabled.includes("trade")) {
       main.querySelector(".dashboard-sales-panel")?.style.setProperty("display", "none");
-    }
-    if (state.canLaundry && state.enabled.includes("laundry")) {
-      const banner = element("section", "");
-      banner.className = "dashboard-pos-banner";
-      const queue = element("a", "");
-      queue.href = getBasePath() + "laundry";
-      queue.className = "pos-banner-info";
-      queue.style.cssText = "color:inherit;text-decoration:none;flex:1";
-      const summary = element("small", "View the pickup queue");
-      queue.append(element("strong", "Laundry orders"), summary);
-      const create = element("a", "New order →");
-      create.href = queue.href + "?new=1";
-      create.className = "pos-banner-btn";
-      create.style.textDecoration = "none";
-      banner.append(queue, create);
-      bar.after(banner);
-      const response = await fetch(getBasePath() + "api/laundry.php?summary=1&business=" + state.bid);
-      if (response.ok) {
-        const stats = await response.json();
-        summary.textContent = stats.pending + " open · " + stats.ready + " ready · " + stats.late + " overdue";
-      }
     }
   } catch (err) { showError(err); }
 };
