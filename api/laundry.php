@@ -84,6 +84,50 @@ try {
         respond(200, ['customers' => $stmt->fetchAll()]);
     }
 
+    if (isset($_GET['directory'])) {
+        $q = '%' . trim((string) $_GET['directory']) . '%';
+        // Customers as they appear on laundry orders, so the module keeps its own directory.
+        $stmt = $pdo->prepare('SELECT customer, COALESCE(phone,"") AS phone, COUNT(*) AS orders, SUM(stage<3) AS open_orders,
+            SUM(IF(stage<3,total-paid,0)) AS balance, SUM(paid) AS paid, DATE(MAX(created_at)) AS last_visit
+            FROM tbl_laundry_orders WHERE business_id=? AND stage<4 AND (customer LIKE ? OR phone LIKE ?)
+            GROUP BY customer, COALESCE(phone,"") ORDER BY MAX(created_at) DESC LIMIT 200');
+        $stmt->execute([$bid,$q,$q]);
+        respond(200, ['customers' => $stmt->fetchAll(), 'currency' => $currency]);
+    }
+    if (isset($_GET['report'])) {
+        $date = function (string $key, string $fallback): string {
+            $value = (string) ($_GET[$key] ?? '');
+            return preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value) ? $value : $fallback;
+        };
+        $from = $date('from', $now->format('Y-m-01'));
+        $to = $date('to', $now->format('Y-m-d'));
+        $range = [$bid, "$from 00:00:00", "$to 23:59:59"];
+        $stmt = $pdo->prepare('SELECT items, total, stage FROM tbl_laundry_orders WHERE business_id=? AND created_at BETWEEN ? AND ?');
+        $stmt->execute($range);
+        $count = $cancelled = 0;
+        $value = 0.0;
+        $services = [];
+        foreach ($stmt->fetchAll() as $row) {
+            if ((int) $row['stage'] === 4) { $cancelled++; continue; }
+            $count++;
+            $value += (float) $row['total'];
+            foreach (json_decode((string) $row['items'], true) ?: [] as $line) {
+                $services[$line['service']] = ($services[$line['service']] ?? 0) + (float) $line['amount'];
+            }
+        }
+        arsort($services);
+        $stmt = $pdo->prepare('SELECT COALESCE(a.name,"Other") AS name, SUM(e.amount) AS amount FROM tbl_laundry_events e
+            LEFT JOIN tbl_account_transactions t ON t.id=e.txn_id AND t.business_id=e.business_id
+            LEFT JOIN tbl_accounts a ON a.id=t.account_id
+            WHERE e.business_id=? AND e.amount<>0 AND e.created_at BETWEEN ? AND ? GROUP BY a.name ORDER BY amount DESC');
+        $stmt->execute($range);
+        $accounts = $stmt->fetchAll();
+        $lines = [];
+        foreach ($services as $name => $amount) $lines[] = ['name' => (string) $name, 'amount' => $amount];
+        respond(200, ['from' => $from, 'to' => $to, 'currency' => $currency, 'orders' => $count, 'cancelled' => $cancelled,
+            'value' => $value, 'collected' => array_sum(array_column($accounts, 'amount')), 'accounts' => $accounts, 'services' => $lines]);
+    }
+
     $stmt = $pdo->prepare('SELECT id, name, type FROM tbl_accounts WHERE business_id=? AND status="active" ORDER BY is_default DESC,name');
     $stmt->execute([$bid]);
     $accounts = $stmt->fetchAll();

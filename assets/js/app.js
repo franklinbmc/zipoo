@@ -12211,11 +12211,14 @@ const setupBusinessModules = async () => {
       bar.append(reminder);
     }
     for (const [key, mod] of Object.entries(state.catalog)) {
-      if (!state.enabled.includes(key)) {
-        document.querySelectorAll("a[href]").forEach(link => {
-          if (mod.routes.includes(link.pathname.split("/").pop())) link.style.setProperty("display", "none", "important");
-        });
-      } else if (settings && (key !== "laundry" || state.canLaundry)) {
+      // Laundry also needs the staff permission.
+      const available = state.enabled.includes(key) && (key !== "laundry" || state.canLaundry);
+      document.querySelectorAll("a[href]").forEach(link => {
+        if (!mod.routes.includes(link.pathname.split("/").pop())) return;
+        if (!available) link.style.setProperty("display", "none", "important");
+        else if (key === "laundry") link.style.removeProperty("display");
+      });
+      if (available && settings) {
         bar.append(button(mod.label, () => location.assign(getBasePath() + mod.routes[0])));
       }
     }

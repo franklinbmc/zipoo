@@ -70,7 +70,7 @@
     wallet.textContent = "SMS wallet · " + Number(state.sms_balance || 0).toLocaleString() +
       " credits" + (Number(state.sms_balance) < 1 ? " · Top up to send customer updates." : "");
     wallet.classList.toggle("danger", Number(state.sms_balance) < 1);
-    $("#new").disabled = $("#rates").disabled = false;
+    for (const id of ["new","rates","customers","report"]) $("#"+id).disabled = false;
     const stats=state.stats;
     $("#open").textContent=stats.open_count;
     $("#ready").textContent=stats.ready_count;
@@ -109,6 +109,8 @@
   };
   $("#rates").onclick=()=>prices();
   $("#new").onclick=()=>editor();
+  $("#customers").onclick=()=>directory().catch(error);
+  $("#report").onclick=()=>report().catch(error);
   const units = unit => `<label>Unit<select name="unit"><option value="pc">Piece</option><option value="kg" ${unit==="kg"?"selected":""}>kg</option></select></label>`;
   const services = `<datalist id="services">${["Dry clean","Wash & fold","Wash & iron","Iron only","Stain removal","Steam press","Bedding"].map(s=>`<option value="${html(s)}"></option>`).join("")}</datalist>`;
   function basicFields(item){
@@ -137,6 +139,46 @@
     content.querySelectorAll("[data-archive]").forEach(b=>b.onclick=()=>{
       if (confirm("Remove this rate from future orders?")) save({action:"archive",id:b.dataset.archive});
     });
+  }
+  async function directory(){
+    show("Laundry customers",`<div class="stack"><input type="search" aria-label="Search customers" placeholder="Name or phone"><div class="stack" id="people"><p class="muted">Loading…</p></div></div>`);
+    const input=$("input",content), list=$("#people");
+    let timer, seq=0;
+    const fill=async()=>{
+      const run=++seq;
+      const {customers,currency}=await api({directory:input.value.trim()});
+      if(run!==seq || !list.isConnected) return;
+      list.innerHTML=customers.map((c,i)=>`<button class="person" data-person="${i}">
+        <span><strong>${html(c.customer)}</strong><small>${html(c.phone||"No phone")} · ${Number(c.orders)} order${+c.orders===1?"":"s"} · last ${day(c.last_visit)}</small></span>
+        <span>${+c.balance ? `<strong class="danger">${money(c.balance,currency)}</strong><small>owing</small>` : `<strong>${money(c.paid,currency)}</strong><small>paid</small>`}</span>
+      </button>`).join("") || '<p class="muted">No laundry customers yet.</p>';
+      list.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>{
+        const c=customers[b.dataset.person];
+        sheet.close(); filter="all"; offset=0;
+        $("#search").value=c.phone||c.customer;
+        refresh();
+      });
+    };
+    input.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>fill().catch(error),250);};
+    await fill();
+  }
+  async function report(range={}){
+    const r=await api({report:1,...range});
+    const fmt=n=>money(n,r.currency);
+    const rows=list=>list.map(x=>`<div class="row">${pair(html(x.name),fmt(x.amount))}</div>`).join("")||'<p class="muted">Nothing in these dates.</p>';
+    show("Laundry report",`<div class="stack">
+      <form class="grid"><label>From<input type="date" name="from" value="${r.from}" required></label>
+      <label>To<input type="date" name="to" value="${r.to}" required></label></form>
+      <div class="box stack">
+        ${pair("Orders received",Number(r.orders))}${pair("Order value",fmt(r.value))}
+        ${pair("Payments collected",fmt(r.collected))}${pair("Cancelled orders",Number(r.cancelled))}
+      </div>
+      <h3>Payments by account</h3>${rows(r.accounts)}
+      <h3>Order value by service</h3>${rows(r.services)}
+      ${r.services.length?"<small>Service amounts are before order discounts.</small>":""}
+    </div>`);
+    const form=$("form",content);
+    form.onchange=()=>{ if(form.reportValidity()) report(values(form)).catch(error); };
   }
   function paymentFields(balance){
     return `<div class="grid"><label>${balance ? "Amount received" : "Deposit received"}<input type="number" min="${balance?"0.01":"0"}" step="0.01" name="amount" value="${balance||0}" required inputmode="decimal"></label>
