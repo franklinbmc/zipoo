@@ -33,6 +33,11 @@ function laundry_schema(PDO $pdo): void
         if (!in_array($key, $columns, true)) $changes[] = "ADD COLUMN $key $definition";
     }
     if ($changes) $pdo->exec('ALTER TABLE tbl_laundry_orders ' . implode(', ', $changes));
+    // Customers added from the laundry screen, so they are listed before their first order.
+    $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_customers (
+        business_id BIGINT UNSIGNED NOT NULL, customer_id BIGINT UNSIGNED NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (business_id, customer_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $pdo->exec('CREATE TABLE IF NOT EXISTS tbl_laundry_rates (
         id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, business_id BIGINT UNSIGNED NOT NULL,
         garment VARCHAR(80) NOT NULL, service VARCHAR(80) NOT NULL, unit VARCHAR(8) NOT NULL,

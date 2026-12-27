@@ -64,7 +64,8 @@
       }
       await load();
       if (popup.open) popup.close();
-      if (result.id) await detail(result.id);
+      if (data.action === "add_customer") await directory();
+      else if (result.id) await detail(result.id);
       else prices();
     } catch (err) { error(err); }
     finally { busy=false; controls.forEach(b => b.disabled=false); }
@@ -127,7 +128,7 @@
   // Choosing an item, tapping elsewhere or pressing Escape closes the menu.
   document.addEventListener("click",e=>{ if(!more.contains(e.target)) openMenu(false); });
   document.addEventListener("keydown",e=>{ if(e.key==="Escape") openMenu(false); });
-  $("#customers").onclick=()=>directory().catch(error);
+  $("#customers").onclick=()=>{ owingOnly=false; directory().catch(error); };
   $("#report").onclick=()=>report().catch(error);
   const units = unit => `<label>Unit<select name="unit"><option value="pc">Piece</option><option value="kg" ${unit==="kg"?"selected":""}>kg</option></select></label>`;
   const SERVICES = ["Dry clean","Wash & fold","Wash & iron","Wash only","Iron only","Steam press","Hand wash","Stain removal","Starching",
@@ -270,27 +271,69 @@
       save({action:"rate",...data});
     };
   }
-  async function directory(){
-    show("Laundry customers",`<div class="stack"><input type="search" aria-label="Search customers" placeholder="Name or phone"><div class="stack" id="people"><p class="muted">Loading…</p></div></div>`);
-    const input=$("input",content), list=$("#people");
-    let timer, seq=0;
+  let owingOnly = false;
+  async function directory(query=""){
+    show("Laundry customers",`<div class="stack">
+      <input type="search" id="person-search" aria-label="Search customers" placeholder="Search name or phone" value="${html(query)}">
+      <nav class="rate-filter" aria-label="Filter customers"><button type="button" data-owing="">All</button><button type="button" data-owing="1">Owing</button></nav>
+      <div id="people"><p class="muted">Loading…</p></div>
+      <button class="primary fab" id="add-person" aria-label="Add new customer" title="Add new customer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>`, true);
+    const input=$("#person-search"), list=$("#people");
+    let timer, seq=0, found=[], currency=state.currency;
+    const draw=()=>{
+      content.querySelectorAll("[data-owing]").forEach(b=>b.setAttribute("aria-pressed",String(Boolean(b.dataset.owing)===owingOnly)));
+      const rows=found.filter(c=>!owingOnly || +c.balance);
+      list.innerHTML=rows.length ? `<div class="rate-card">${rows.map(c=>`<button class="person" data-person="${found.indexOf(c)}">
+        <span><strong>${html(c.customer)}</strong><small>${html(c.phone||"No phone")} · ${+c.orders ? `${Number(c.orders)} order${+c.orders===1?"":"s"}` : "No orders yet"}</small></span>
+        <span>${+c.balance ? `<strong class="danger">${money(c.balance,currency)}</strong><small>owing</small>` : +c.paid ? `<strong>${money(c.paid,currency)}</strong><small>paid</small>` : ""}</span>
+      </button>`).join("")}</div>` : `<p class="muted">${owingOnly ? "Nobody owes anything." : input.value ? "No matching customers." : "No laundry customers yet. Tap + to add one."}</p>`;
+      list.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>person(found[b.dataset.person],currency));
+    };
     const fill=async()=>{
       const run=++seq;
-      const {customers,currency}=await api({directory:input.value.trim()});
+      const result=await api({directory:input.value.trim()});
       if(run!==seq || !list.isConnected) return;
-      list.innerHTML=customers.map((c,i)=>`<button class="person" data-person="${i}">
-        <span><strong>${html(c.customer)}</strong><small>${html(c.phone||"No phone")} · ${Number(c.orders)} order${+c.orders===1?"":"s"} · last ${day(c.last_visit)}</small></span>
-        <span>${+c.balance ? `<strong class="danger">${money(c.balance,currency)}</strong><small>owing</small>` : `<strong>${money(c.paid,currency)}</strong><small>paid</small>`}</span>
-      </button>`).join("") || '<p class="muted">No laundry customers yet.</p>';
-      list.querySelectorAll("[data-person]").forEach(b=>b.onclick=()=>{
-        const c=customers[b.dataset.person];
-        sheet.close(); filter="all"; offset=0;
-        $("#search").value=c.phone||c.customer;
-        refresh();
-      });
+      found=result.customers; currency=result.currency; draw();
     };
     input.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>fill().catch(error),250);};
+    content.querySelectorAll("[data-owing]").forEach(b=>b.onclick=()=>{ owingOnly=Boolean(b.dataset.owing); draw(); });
+    $("#add-person").onclick=()=>personForm();
     await fill();
+  }
+  function person(c,currency){
+    show(c.customer,`<div class="stack">
+      <div class="box stack">
+        ${pair("Phone",html(c.phone||"Not saved"))}${pair("Orders",Number(c.orders))}${pair("Open orders",Number(c.open_orders))}
+        ${pair("Paid",money(c.paid,currency))}${pair("Owing",money(c.balance,currency))}
+        ${c.last_visit ? pair("Last visit",day(c.last_visit)) : ""}
+      </div>
+      <button class="primary" id="person-order">New order</button>
+      ${+c.orders ? '<button id="person-orders">View orders</button>' : ""}
+      ${c.phone ? `<a class="action-link" href="tel:${html(c.phone)}">Call</a>` : ""}
+      <button id="person-back">Back to customers</button>
+    </div>`, true);
+    $("#person-order").onclick=()=>editor(null,{customer:c.customer,phone:c.phone});
+    $("#person-back").onclick=()=>directory().catch(error);
+    if($("#person-orders")) $("#person-orders").onclick=()=>{
+      sheet.close(); filter="all"; offset=0;
+      $("#search").value=c.phone||c.customer;
+      refresh();
+    };
+  }
+  function personForm(){
+    $("#prompt-title").textContent="New customer";
+    $("#prompt-warning").hidden=true;
+    const box=$("#prompt-content");
+    box.innerHTML=`<form class="stack price-form">
+      <label>Name<input name="customer" required maxlength="120" autocomplete="off" placeholder="Customer name"></label>
+      <label>Phone<input name="phone" type="tel" required maxlength="30" autocomplete="off" placeholder="+255…"></label>
+      <small>Also saved to your Customers list. A phone number already there is reused.</small>
+      <div class="actions"><button type="button">Cancel</button><button class="primary">Save customer</button></div>
+    </form>`;
+    popup.showModal();
+    const form=$("form",box);
+    $('.actions button[type="button"]',form).onclick=()=>popup.close();
+    form.onsubmit=e=>{ e.preventDefault(); owingOnly=false; save({action:"add_customer",...values(form)}); };
   }
   async function report(range={}){
     const r=await api({report:1,...range});
@@ -315,8 +358,8 @@
       <label>Receive into<select name="account">${state.accounts.map(a=>`<option value="${a.id}">${html(a.name)} · ${html(a.type)}</option>`).join("")}</select></label></div>
       <label>Payment reference (optional)<input name="reference" maxlength="100" placeholder="Cash or transaction reference"></label>`;
   }
-  function editor(order=null){
-    const requestKey=key(), o=order||{};
+  function editor(order=null, start={}){
+    const requestKey=key(), o=order||start;
     show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
       <h3>Customer</h3>
       <div class="grid"><label>Name<input name="customer" autocomplete="off" value="${html(o.customer)}" required maxlength="120" placeholder="Find or add"></label>

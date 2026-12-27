@@ -54,6 +54,24 @@ try {
             laundry_sms_dispatch($pdo,$bid,$smsId,(int) ($data['attempts'] ?? -1));
             respond(200, ['id'=>$id]);
         }
+        if ($action === 'add_customer') {
+            $name = laundry_text($data['customer'] ?? '', 120, true);
+            $phone = laundry_text($data['phone'] ?? '', 50, true);
+            if (!preg_match('/^\+?[0-9 ()-]{6,30}$/D', $phone)) throw new DomainException('Check the phone number.');
+            // Customers are shared with the rest of the business and matched by phone.
+            $find = $pdo->prepare('SELECT id, full_name FROM tbl_customers WHERE business_id=? AND phone=? LIMIT 1');
+            $find->execute([$bid, $phone]);
+            $existing = $find->fetch();
+            if ($existing) {
+                $customerId = $existing['id'];
+                $name = $existing['full_name'];
+            } else {
+                $pdo->prepare('INSERT INTO tbl_customers (business_id,full_name,phone) VALUES (?,?,?)')->execute([$bid,$name,$phone]);
+                $customerId = $pdo->lastInsertId();
+            }
+            $pdo->prepare('INSERT IGNORE INTO tbl_laundry_customers (business_id,customer_id) VALUES (?,?)')->execute([$bid,$customerId]);
+            respond(200, ['customer' => $name]);
+        }
         if (in_array($action, ['rate','archive'], true)) {
             if (!$owner) respond(403, ['message' => 'Only the owner can change the price list.']);
             if ($action === 'archive') {
@@ -92,7 +110,21 @@ try {
             FROM tbl_laundry_orders WHERE business_id=? AND stage<4 AND (customer LIKE ? OR phone LIKE ?)
             GROUP BY customer, COALESCE(phone,"") ORDER BY MAX(created_at) DESC LIMIT 200');
         $stmt->execute([$bid,$q,$q]);
-        respond(200, ['customers' => $stmt->fetchAll(), 'currency' => $currency]);
+        $customers = $stmt->fetchAll();
+        // Added from this screen but with no order yet: list them first.
+        $stmt = $pdo->prepare('SELECT c.full_name AS customer, COALESCE(c.phone,"") AS phone FROM tbl_laundry_customers l
+            JOIN tbl_customers c ON c.id=l.customer_id AND c.business_id=l.business_id
+            WHERE l.business_id=? AND (c.full_name LIKE ? OR c.phone LIKE ?)
+            ORDER BY l.created_at DESC, c.id DESC LIMIT 200');
+        $stmt->execute([$bid,$q,$q]);
+        $added = $stmt->fetchAll();
+        // Compared here rather than in SQL: the two tables can use different collations.
+        $stmt = $pdo->prepare('SELECT DISTINCT phone FROM tbl_laundry_orders WHERE business_id=? AND stage<4');
+        $stmt->execute([$bid]);
+        $ordered = array_flip(array_filter($stmt->fetchAll(PDO::FETCH_COLUMN)));
+        $added = array_values(array_filter($added, fn($row) => !isset($ordered[$row['phone']])));
+        $added = array_map(fn($row) => $row + ['orders' => 0, 'open_orders' => 0, 'balance' => 0, 'paid' => 0, 'last_visit' => null], $added);
+        respond(200, ['customers' => [...$added, ...$customers], 'currency' => $currency]);
     }
     if (isset($_GET['report'])) {
         $date = function (string $key, string $fallback): string {
