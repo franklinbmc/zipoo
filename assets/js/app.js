@@ -3471,6 +3471,8 @@ const setupBillingPage = () => {
           : "";
 
   const renderHero = (sub, state, period, bills) => {
+    q("billing-paybar").innerHTML = bills.some((row) => row.status === "pending_payment" && !row.payment_reference)
+      ? `<button type="button" class="btn btn-primary full" data-lipa-open>${t("Pay", "Lipa")}</button>` : "";
     const alert = holdMessage(sub, state);
     const invoice = bills.find(isOpen);
     const elsewhere = (data.invoices || []).find(isOpen);
@@ -3483,8 +3485,7 @@ const setupBillingPage = () => {
         <p>${t("Wrong reference? Contact Zipoo support.", "Umekosea namba? Wasiliana na Zipoo.")}</p>`;
     } else if (invoice) {
       html = `<small>${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${money(invoice.amount)}</strong>
-        <p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p>
-        ${invoice.status === "pending_payment" ? `<button type="button" class="btn btn-primary full" data-lipa-open>${t("Pay", "Lipa")}</button>` : ""}`;
+        <p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p>`;
     } else if (paid.length) {
       html = `<strong>${t("Paid", "Imelipwa")}</strong><p>${money(paid.reduce((sum, row) => sum + Number(row.amount), 0))}</p>`;
     } else {
@@ -3650,7 +3651,7 @@ const setupBillingPage = () => {
   const qrViewer = q("qr-viewer");
   // The full-screen Pay view for a subscription bill: every Lipa number, then the reference.
   const openLipaSheet = () => {
-    const invoice = (data.invoices || []).find((row) => row.status === "pending_payment" && !row.payment_reference);
+    const invoice = (data.invoices || []).find((row) => periodOf(row) === monthInUrl() && row.status === "pending_payment" && !row.payment_reference);
     if (!invoice) return;
     const amount = money(Math.ceil(Number(invoice.amount)));
     const numbers = data.lipa_enabled ? data.lipa_numbers || [] : [];
