@@ -3397,12 +3397,13 @@ const setupBillingPage = () => {
   const page = document.querySelector("[data-billing-page]");
   if (!page) return;
 
-  const hero = page.querySelector("[data-billing-hero]");
-  const pay = page.querySelector("[data-billing-pay]");
-  const stats = page.querySelector("[data-billing-stats]");
-  const plansEl = page.querySelector("[data-billing-plans]");
-  const invoicesEl = page.querySelector("[data-billing-invoices]");
-  const pageError = page.querySelector("[data-billing-error]");
+  const q = (name) => page.querySelector(`[data-${name}]`);
+  const hero = q("billing-hero");
+  const pay = q("billing-pay");
+  const smsPay = q("sms-pay");
+  const plansEl = q("billing-plans");
+  const monthsEl = q("billing-months");
+  const pageError = q("billing-error");
   const t = (en, sw) => getSavedLanguage() === "sw" ? sw : en;
   const money = (value) => `TZS ${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -3416,8 +3417,15 @@ const setupBillingPage = () => {
     failed: ["Failed", "Imeshindikana", "rejected"],
     draft: ["Draft", "Rasimu", "pending"],
   };
+  const MONTHS = {
+    en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    sw: ["Januari", "Februari", "Machi", "Aprili", "Mei", "Juni", "Julai", "Agosti", "Septemba", "Oktoba", "Novemba", "Desemba"],
+  };
   let data = null;
   let network = 0;
+  let tab = location.hash === "#sms" ? "sms" : "plan";
+  let year = 0;
+  const openMonths = new Set();
 
   const isOpen = (invoice) => ["pending_payment", "pending_review"].includes(invoice.status);
   const breakdown = (quote) => {
@@ -3477,9 +3485,16 @@ const setupBillingPage = () => {
     hero.innerHTML = html + (alert ? `<p class="bill-alert" role="alert">${alert}</p>` : "");
   };
 
-  const renderPay = (invoice) => {
+  const openOrder = () => (data.sms_orders || []).find(isOpen);
+  const badge = (status) => {
+    const [en, sw, cls] = STATUS[status] || [status, status, "pending"];
+    return `<span class="badge-status ${cls}">${esc(t(en, sw))}</span>`;
+  };
+
+  // One payment block for both kinds of bill; `idField` tells the server which was paid.
+  const renderPay = (pay, invoice, idField) => {
     const numbers = data.lipa_numbers || [];
-    const show = invoice && !invoice.payment_reference;
+    const show = invoice && !invoice.payment_reference && invoice.status === "pending_payment";
     pay.hidden = !show;
     if (!show) {
       pay.innerHTML = "";
@@ -3509,7 +3524,7 @@ const setupBillingPage = () => {
       </div></div>
       <form class="bill-step" data-billing-reference-form><b>3</b><div>
         <h2>${t("Enter the transaction ID", "Weka namba ya muamala")}</h2>
-        <input type="hidden" name="invoice_id" value="${esc(invoice.id)}">
+        <input type="hidden" name="${idField}" value="${esc(invoice.id)}">
         <input class="bill-ref" type="text" name="reference" maxlength="80" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-label="${t("Transaction ID", "Namba ya muamala")}" placeholder="${t("From your payment SMS", "Kutoka kwenye SMS ya malipo")}">
         <p class="inline-error" hidden data-billing-reference-error></p>
         <button class="btn btn-primary full" type="submit">${t("I have paid", "Nimelipa")}</button>
@@ -3517,24 +3532,91 @@ const setupBillingPage = () => {
     pay.querySelector("[name='reference']").value = typed;
   };
 
+  const renderMonths = () => {
+    const invoices = data.invoices || [];
+    const [nowYear, nowMonth] = String(data.today).split("-").map(Number);
+    const periodOf = (row) => String(row.due_date || row.created_at || "").slice(0, 7);
+    const billYears = invoices.map((row) => Number(periodOf(row).slice(0, 4))).filter(Boolean);
+    const first = Math.min(nowYear, ...billYears);
+    const last = Math.max(nowYear, ...billYears);
+    if (!year) year = nowYear;
+    const years = [];
+    for (let y = last; y >= first; y--) years.push(y);
+
+    // Passed months of the year, plus any later month that already has a bill.
+    const billMonths = invoices.filter((row) => periodOf(row).startsWith(`${year}-`)).map((row) => Number(periodOf(row).slice(5)));
+    const top = Math.max(year < nowYear ? 12 : year === nowYear ? nowMonth : 0, ...billMonths);
+    let html = "";
+    for (let month = top; month >= 1; month--) {
+      const period = `${year}-${String(month).padStart(2, "0")}`;
+      const bills = invoices.filter((row) => periodOf(row) === period);
+      const live = bills.filter((row) => !["cancelled", "failed"].includes(row.status));
+      const total = live.reduce((sum, row) => sum + Number(row.amount), 0);
+      const state = live.find(isOpen) || live[0];
+      const summary = live.length ? `<span><strong>${money(total)}</strong>${badge(state.status)}</span>` : `<span><small>${t("No bill", "Hakuna ankara")}</small></span>`;
+      const rows = bills.map((row) => {
+        let charges = "";
+        if (row.price_snapshot) {
+          try {
+            charges = `<details><summary>${t("Charges", "Gharama")}</summary>${breakdown(JSON.parse(row.price_snapshot))}</details>`;
+          } catch { /* older invoice without a readable snapshot */ }
+        }
+        const action = row.status === "pending_payment" && !row.payment_reference ? `<button type="button" class="btn btn-primary btn-sm" data-pay-now>${t("Pay", "Lipa")}</button>` : "";
+        return `<div class="bill-row"><span><strong>${esc(row.invoice_number || "#" + row.id)}</strong><small>${t("Due", "Mwisho")} ${esc(row.due_date || "-")}${row.payment_reference ? " · " + esc(row.payment_reference) : ""}</small>${charges}</span><div><strong>${money(row.amount)}</strong>${badge(row.status)}${action}</div></div>`;
+      }).join("") || `<p class="bill-empty">${t("No bill for this month.", "Hakuna ankara mwezi huu.")}</p>`;
+      html += `<details class="bill-month" data-month="${period}"${openMonths.has(period) ? " open" : ""}><summary><b>${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][month - 1]}</b>${summary}</summary><div class="bill-list">${rows}</div></details>`;
+    }
+    monthsEl.innerHTML = `<div class="bill-head"><h2>${t("Bills", "Ankara")}</h2><select data-year aria-label="${t("Year", "Mwaka")}">${years.map((y) => `<option value="${y}"${y === year ? " selected" : ""}>${y}</option>`).join("")}</select></div>${html}`;
+  };
+
+  const renderSms = () => {
+    const order = openOrder();
+    const balance = Number(data.sms_balance || 0).toLocaleString("en-US");
+    let html = `<small>${t("SMS balance", "Salio la SMS")}</small><strong>${balance} SMS</strong>`;
+    if (order && order.payment_reference) {
+      html += `<p>${t("We are confirming reference", "Tunathibitisha kumbukumbu namba")} <b>${esc(order.payment_reference)}</b> · ${money(order.amount)}. ${t("You do not need to pay again.", "Huhitaji kulipa tena.")}</p>
+        <button type="button" class="btn btn-primary full" data-billing-refresh>${t("Check again", "Angalia tena")}</button>`;
+    } else if (order) {
+      html += `<p>${t("To pay", "Kulipa")}: <b>${money(order.amount)}</b> · ${Number(order.sms_count).toLocaleString("en-US")} SMS · ${esc(order.order_number)}</p>
+        <button type="button" class="btn btn-outline full" data-cancel-order="${esc(order.id)}">${t("Cancel order", "Ghairi oda")}</button>`;
+    } else {
+      html += `<p>${Number(data.sms_balance) > 0 ? t("Used for customer messages.", "Hutumika kutuma ujumbe kwa wateja.") : t("Buy SMS to keep sending customer messages.", "Nunua SMS ili uendelee kutuma ujumbe kwa wateja.")}</p>`;
+    }
+    q("sms-hero").innerHTML = html;
+    renderPay(smsPay, order, "order_id");
+
+    const bundles = q("sms-bundles");
+    bundles.hidden = Boolean(order);
+    bundles.innerHTML = `<h2>${t("Buy SMS", "Nunua SMS")}</h2><div class="bill-list">${(data.sms_bundles || []).map((bundle) => `<div class="bill-row"><span><strong>${Number(bundle.sms_count).toLocaleString("en-US")} SMS</strong><small>${esc(bundle.name)}</small></span><div><strong>${money(bundle.price)}</strong>${data.lipa_enabled ? `<button type="button" class="btn btn-primary btn-sm" data-bundle="${esc(bundle.id)}" data-total="${esc(bundle.price)}">${t("Buy", "Nunua")}</button>` : ""}</div></div>`).join("") || `<p class="bill-empty">${t("No SMS bundles are available yet.", "Hakuna vifurushi vya SMS bado.")}</p>`}</div>`;
+
+    q("sms-orders").innerHTML = `<h2>${t("SMS purchases", "Manunuzi ya SMS")}</h2><div class="bill-list">${(data.sms_orders || []).map((row) => `<div class="bill-row"><span><strong>${Number(row.sms_count).toLocaleString("en-US")} SMS</strong><small>${esc(String(row.created_at).slice(0, 10))} · ${esc(row.order_number)}</small></span><div><strong>${money(row.amount)}</strong>${badge(row.status)}</div></div>`).join("") || `<p class="bill-empty">${t("No SMS purchases yet.", "Bado hujanunua SMS.")}</p>`}</div>`;
+  };
+
+  const renderTabs = () => {
+    q("billing-tabs").innerHTML = [["plan", t("Subscription", "Usajili")], ["sms", `SMS · ${Number(data.sms_balance || 0).toLocaleString("en-US")}`]]
+      .map(([key, label]) => `<button type="button" role="tab" data-tab="${key}" aria-selected="${key === tab}">${label}</button>`).join("");
+    page.querySelectorAll("[data-billing-panel]").forEach((panel) => { panel.hidden = panel.dataset.billingPanel !== tab; });
+  };
+
   const render = () => {
     const sub = data.subscription || {};
     const state = sub.billing_state || sub.status;
-    const invoices = data.invoices || [];
-    const invoice = invoices.find(isOpen);
+    const invoice = (data.invoices || []).find(isOpen);
+    renderTabs();
     renderHero(sub, state, invoice);
-    renderPay(invoice);
+    renderPay(pay, invoice, "invoice_id");
+    renderMonths();
+    renderSms();
 
-    stats.innerHTML = [
-      [t("SMS left", "SMS zilizobaki"), Number(data.sms_balance || 0).toLocaleString("en-US")],
+    q("billing-stats").innerHTML = [
       [t("Businesses", "Biashara"), data.business_count || 0],
       [t("Users", "Watumiaji"), data.quote?.users ?? "-"],
     ].map(([label, value]) => `<div><small>${label}</small><strong>${esc(value)}</strong></div>`).join("");
 
-    page.querySelector("[data-billing-breakdown]").innerHTML = breakdown(data.quote);
+    q("billing-breakdown").innerHTML = breakdown(data.quote);
 
     // A plan cannot change while an invoice is open.
-    page.querySelector("[data-billing-fold='plans']").hidden = Boolean(invoice);
+    q("billing-fold='plans'").hidden = Boolean(invoice);
     plansEl.innerHTML = (data.plans || []).map((plan) => {
       const current = String(plan.id) === String(sub.plan_id || "");
       const free = Number(plan.estimate) === 0;
@@ -3543,17 +3625,6 @@ const setupBillingPage = () => {
           : `<button type="button" class="btn btn-primary btn-sm" data-plan="${esc(plan.id)}" data-total="${esc(plan.estimate)}">${t("Choose", "Chagua")}</button>`;
       return `<div class="bill-row"><span><strong>${esc(plan.plan_name)}</strong><small>${t("Businesses", "Biashara")} ${Number(plan.business_limit)} · ${t("Users", "Watumiaji")} ${Number(plan.user_limit)} · SMS ${Number(plan.included_sms || 0).toLocaleString("en-US")}</small></span><div><strong>${money(plan.estimate)}</strong>${action}</div></div>`;
     }).join("") || `<p>${t("No plans are available yet.", "Hakuna vifurushi bado.")}</p>`;
-
-    invoicesEl.innerHTML = invoices.map((row) => {
-      const [en, sw, badge] = STATUS[row.status] || [row.status, row.status, "pending"];
-      let charges = "";
-      if (row.price_snapshot) {
-        try {
-          charges = `<details><summary>${t("Charges", "Gharama")}</summary>${breakdown(JSON.parse(row.price_snapshot))}</details>`;
-        } catch { /* older invoice without a readable snapshot */ }
-      }
-      return `<div class="bill-row"><span><strong>${esc(row.invoice_number || "#" + row.id)}</strong><small>${t("Due", "Mwisho")} ${esc(row.due_date || "-")}</small>${charges}</span><div><strong>${money(row.amount)}</strong><span class="badge-status ${badge}">${esc(t(en, sw))}</span></div></div>`;
-    }).join("") || `<p>${t("No payments yet.", "Bado hakuna malipo.")}</p>`;
   };
 
   const request = async (body) => {
@@ -3578,7 +3649,36 @@ const setupBillingPage = () => {
     if (button.dataset.copy !== undefined) return copy(button.dataset.copy, button);
     if (button.dataset.network !== undefined) {
       network = Number(button.dataset.network);
-      return renderPay((data.invoices || []).find(isOpen));
+      renderPay(pay, (data.invoices || []).find(isOpen), "invoice_id");
+      return renderPay(smsPay, openOrder(), "order_id");
+    }
+    if (button.dataset.tab !== undefined) {
+      tab = button.dataset.tab;
+      history.replaceState(null, "", tab === "sms" ? "#sms" : location.pathname);
+      return renderTabs();
+    }
+    if (button.dataset.payNow !== undefined) return pay.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (button.dataset.bundle !== undefined || button.dataset.cancelOrder !== undefined) {
+      const buying = button.dataset.bundle !== undefined;
+      if (!buying && !(await showConfirmModal({
+        title: t("Cancel order?", "Ghairi oda?"),
+        message: t("Cancel only if you have not paid.", "Ghairi tu kama hujalipa."),
+        confirmLabel: t("Cancel order", "Ghairi oda"),
+        cancelLabel: t("Back", "Rudi"),
+      }))) return;
+      const body = new FormData();
+      body.set("action", buying ? "buy_sms" : "cancel_sms_order");
+      if (buying) {
+        body.set("bundle_id", button.dataset.bundle);
+        body.set("expected_total", button.dataset.total);
+      } else {
+        body.set("order_id", button.dataset.cancelOrder);
+      }
+      button.disabled = true;
+      return request(body).then(() => page.scrollTo({ top: 0, behavior: "smooth" })).catch((err) => {
+        button.disabled = false;
+        showError(err);
+      });
     }
     if (button.dataset.billingRefresh !== undefined) {
       button.disabled = true;
@@ -3606,13 +3706,24 @@ const setupBillingPage = () => {
     }
   });
 
+  page.addEventListener("change", (event) => {
+    if (event.target.dataset.year === undefined) return;
+    year = Number(event.target.value);
+    renderMonths();
+  });
+  // `toggle` does not bubble, so listen on the way down.
+  page.addEventListener("toggle", (event) => {
+    const period = event.target.dataset?.month;
+    if (period) openMonths[event.target.open ? "add" : "delete"](period);
+  }, true);
+
   page.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target;
     const error = form.querySelector("[data-billing-reference-error]");
     const submit = form.querySelector("[type='submit']");
     const body = new FormData(form);
-    body.set("action", "submit_lipa_reference");
+    body.set("action", body.has("order_id") ? "submit_sms_reference" : "submit_lipa_reference");
     error.hidden = true;
     submit.disabled = true;
     try {

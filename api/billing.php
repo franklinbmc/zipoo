@@ -84,8 +84,7 @@ function billing_payload(PDO $pdo, int $accountId): array
     $invoiceStmt = $pdo->prepare(
         'SELECT * FROM tbl_account_subscription_invoices
          WHERE account_id = :aid
-         ORDER BY status IN ("pending_payment","pending_review") DESC, id DESC
-         LIMIT 12'
+         ORDER BY status IN ("pending_payment","pending_review") DESC, id DESC'
     );
     $invoiceStmt->execute([':aid' => $accountId]);
     $invoices = $invoiceStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -94,7 +93,11 @@ function billing_payload(PDO $pdo, int $accountId): array
     $walletStmt->execute([':aid' => $accountId]);
     $smsBalance = (int) ($walletStmt->fetchColumn() ?: 0);
 
-    $bundles = $pdo->query('SELECT id, name, sms_count, price FROM tbl_sms_bundles WHERE status = "active" ORDER BY price ASC, sms_count ASC')->fetchAll(PDO::FETCH_ASSOC);
+    $orderStmt = $pdo->prepare('SELECT * FROM tbl_sms_orders WHERE account_id = ?
+        ORDER BY status IN ("pending_payment","pending_review") DESC, id DESC LIMIT 30');
+    $orderStmt->execute([$accountId]);
+
+    $bundles = $pdo->query('SELECT id, name, sms_count, price FROM tbl_sms_bundles WHERE status = "active" AND price > 0 ORDER BY price ASC, sms_count ASC')->fetchAll(PDO::FETCH_ASSOC);
     $plans = $pdo->query(
         'SELECT id, plan_name, monthly_price, user_limit, business_limit, extra_business_price, extra_user_price, included_sms, notes
          FROM tbl_saas_plans
@@ -119,6 +122,8 @@ function billing_payload(PDO $pdo, int $accountId): array
         'invoices' => $invoices,
         'sms_balance' => $smsBalance,
         'sms_bundles' => $bundles,
+        'sms_orders' => $orderStmt->fetchAll(PDO::FETCH_ASSOC),
+        'today' => $pdo->query('SELECT CURDATE()')->fetchColumn(),
         'lipa_enabled' => saas_setting($pdo, 'lipa', 'lipa_payment_enabled', '1') === '1',
         'lipa_numbers' => lipa_numbers($pdo),
     ];
@@ -163,6 +168,29 @@ try {
         respond(200, ['ok' => true, 'message' => 'Invoice issued. Plan activates after payment.'] + billing_payload($pdo, $accountId));
     }
 
+    $lipaEnabled = saas_setting($pdo, 'lipa', 'lipa_payment_enabled', '1') === '1';
+    if ($action === 'buy_sms') {
+        if (!$lipaEnabled) throw new DomainException('Lipa payments are not available now.');
+        sms_order_create($pdo, $accountId, (int) ($_POST['bundle_id'] ?? 0), $_POST['expected_total'] ?? null);
+        respond(200, ['ok' => true, 'message' => 'Order created. Pay it to receive your SMS.'] + billing_payload($pdo, $accountId));
+    }
+
+    if ($action === 'cancel_sms_order') {
+        sms_order_cancel($pdo, (int) ($_POST['order_id'] ?? 0), $accountId);
+        respond(200, ['ok' => true, 'message' => 'SMS order cancelled.'] + billing_payload($pdo, $accountId));
+    }
+
+    if ($action === 'submit_sms_reference') {
+        $orderId = (int) ($_POST['order_id'] ?? 0);
+        $reference = lipa_normalize_reference((string) ($_POST['reference'] ?? ''));
+        if ($orderId <= 0 || $reference === '' || strlen($reference) > 80 || !$lipaEnabled) {
+            throw new DomainException('Check the reference and Lipa payment availability.');
+        }
+        sms_order_submit_reference($pdo, $accountId, $orderId, $reference);
+        $outcome = lipa_reconcile_reference($pdo, $reference);
+        respond(200, ['ok' => true, 'message' => $outcome['message'], 'outcome' => $outcome] + billing_payload($pdo, $accountId));
+    }
+
     if ($action === 'submit_lipa_reference') {
         $invoiceId = (int) ($_POST['invoice_id'] ?? 0);
         $reference = lipa_normalize_reference((string) ($_POST['reference'] ?? ''));
@@ -182,6 +210,9 @@ try {
         }
         $check = $pdo->prepare('SELECT id FROM tbl_account_subscription_invoices WHERE payment_reference = ? AND id <> ? AND status <> "cancelled"');
         $check->execute([$reference, $invoiceId]);
+        if ($check->fetchColumn()) throw new DomainException('Reference already claimed.');
+        $check = $pdo->prepare('SELECT id FROM tbl_sms_orders WHERE payment_reference = ? AND status <> "cancelled"');
+        $check->execute([$reference]);
         if ($check->fetchColumn()) throw new DomainException('Reference already claimed.');
         $pdo->prepare('INSERT INTO tbl_billing_claims VALUES (?, ?) ON DUPLICATE KEY UPDATE invoice_id = invoice_id')
             ->execute([$reference, $invoiceId]);

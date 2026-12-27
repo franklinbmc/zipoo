@@ -81,3 +81,11 @@ The Customer SMS section on the ticket shows each attempt's latest status. Gatew
 If MegaSMS does not give a definite result, one credit remains reserved. Under SaaS Billing > Accounts, check the provider log against the number, time, order and request ID before confirming acceptance or refunding the credit. Interrupted submissions appear there after five minutes. Retrying an uncertain submission is blocked until a reviewer confirms rejection.
 
 Run `php tests/laundry_sms.php` for formatting and gateway checks. With ZIPOO_TEST_MARIADB_PORT set to the port of a disposable local MariaDB test instance, the same command creates a fresh test database and exercises orders, wallet debits, refunds and replay protection through a simulated gateway.
+
+## Bills by month and SMS purchases
+
+The vendor Billing page has two tabs. **Subscription** lists the months of the selected year by invoice due date, newest first; open a month to see its bills. **SMS** shows the wallet balance, the bundles on sale and past purchases.
+
+SMS purchases are separate orders (`tbl_sms_orders`). An unpaid SMS order never blocks a plan change, suspends an account or renews a subscription. Payment uses the same Lipa numbers and automatic matching as subscriptions, and one transaction reference can pay only one of the two. Manage prices and confirm or cancel orders under SaaS Billing > Invoices. SMS purchases are not counted in the subscription collections report.
+
+Run `php tests/sms_orders.php` with `ZIPOO_TEST_MARIADB_PORT` set to a disposable local MariaDB instance.

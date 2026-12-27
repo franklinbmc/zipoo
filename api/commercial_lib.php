@@ -250,9 +250,14 @@ function billing_credit_included_sms(PDO $pdo, array $invoice): void
     $quote = json_decode($invoice['price_snapshot'] ?? '', true);
     $count = (int) ($quote['included_sms'] ?? 0);
     if (!$count) return;
+    billing_credit_sms($pdo, (int) $invoice['account_id'], $count, $invoice['invoice_number']);
+}
+
+function billing_credit_sms(PDO $pdo, int $accountId, int $count, string $reference): void
+{
     $pdo->prepare('INSERT INTO tbl_account_sms_wallets (account_id, balance) VALUES (?, ?)
-        ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)')->execute([$invoice['account_id'], $count]);
+        ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)')->execute([$accountId, $count]);
     $pdo->prepare('INSERT INTO tbl_account_sms_transactions (account_id, type, sms_count, balance_after, reference)
         SELECT account_id, "purchase", ?, balance, ? FROM tbl_account_sms_wallets WHERE account_id = ?')
-        ->execute([$count, $invoice['invoice_number'], $invoice['account_id']]);
+        ->execute([$count, $reference, $accountId]);
 }

@@ -45,3 +45,26 @@
 .bill-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: .84rem; overflow-wrap: anywhere; }
 .bill-line strong { white-space: nowrap; }
 .bill-line:last-child { border-top: 1px solid var(--color-line); font-weight: 800; }
+.bill-col, .bill-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; min-width: 0; }
+.bill-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 14px; }
+.bill-tabs button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--color-text); font-weight: 800; }
+.bill-tabs button[aria-selected="true"] { background: #1477ff; color: #fff; }
+.bill-card > h2 { margin: 0 0 10px; font-size: 1rem; color: var(--color-text); }
+.bill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.bill-head h2 { margin: 0; font-size: 1rem; color: var(--color-text); }
+.bill-head select { width: auto; min-height: 42px; padding: 6px 34px 6px 12px; border: 1px solid var(--color-line); border-radius: 10px; font-weight: 800; }
+.bill-month { border-top: 1px solid var(--color-line); }
+.bill-month summary { cursor: pointer; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; }
+.bill-month summary::-webkit-details-marker { display: none; }
+.bill-month summary > b { font-size: .95rem; }
+.bill-month summary > span { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; font-size: .86rem; }
+.bill-month summary > span small { color: var(--color-muted); }
+.bill-month summary::after { content: "\203A"; font-size: 1.3rem; color: var(--color-muted); }
+.bill-month summary > b { flex: 1; }
+.bill-month[open] summary::after { transform: rotate(90deg); }
+.bill-month .bill-list { padding-bottom: 12px; }
+.bill-empty { margin: 0; color: var(--color-muted); font-size: .86rem; }
+@media (min-width: 900px) {
+  .billing-page-shell .billing-main { width: min(1100px, 95%); }
+  .bill-panel { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+}

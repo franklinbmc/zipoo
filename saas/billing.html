@@ -142,6 +142,13 @@
         <section class="saas-table-wrap" hidden data-tab-panel="invoices">
           <div class="saas-section-head"><h2>Invoices</h2></div>
           <div class="admin-data-list" data-billing-invoices-list></div>
+          <div class="saas-section-head"><h2>SMS orders</h2></div>
+          <div class="admin-data-list" data-sms-orders-list></div>
+          <div class="saas-section-head"><h2>SMS bundles</h2></div>
+          <form class="settings-form" data-sms-bundles-form>
+            <label><span>One per line: Name | SMS count | Price</span><textarea name="bundles" rows="4" placeholder="Starter SMS | 500 | 15000"></textarea></label>
+            <button type="submit">Save SMS bundles</button>
+          </form>
         </section>
 
         <section class="saas-table-wrap" hidden data-tab-panel="lipa">
@@ -173,6 +180,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas.js?v=38" defer></script>
+  <script src="/assets/js/saas.js?v=39" defer></script>
 </body>
 </html>

@@ -128,6 +128,11 @@ function load_billing_admin(PDO $pdo): array
         'collections' => revenue_report($pdo, $accounts, $month, $current),
         'modules' => $catalog,
         'invoices' => $invoices,
+        'sms_orders' => $pdo->query('SELECT o.*, a.account_name, u.full_name AS owner_name
+            FROM tbl_sms_orders o LEFT JOIN tbl_billing_accounts a ON a.id = o.account_id
+            LEFT JOIN tbl_users u ON u.id = a.owner_user_id
+            ORDER BY o.status IN ("pending_payment","pending_review") DESC, o.id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC),
+        'sms_bundles' => $pdo->query('SELECT name, sms_count, price FROM tbl_sms_bundles WHERE status = "active" ORDER BY price, sms_count')->fetchAll(PDO::FETCH_ASSOC),
         'lipa_transactions' => $transactions,
         'lipa_settings' => $settings,
         'lipa_devices' => $devices,
@@ -373,6 +378,21 @@ try {
         $pdo->prepare('UPDATE tbl_account_subscription_invoices SET status = "cancelled" WHERE id = ?')->execute([$invoiceId]);
         $pdo->commit();
         respond(200, ['ok' => true, 'message' => 'Invoice cancelled.'] + load_billing_admin($pdo));
+    }
+
+    if ($action === 'confirm_sms_order') {
+        sms_order_confirm($pdo, (int) ($_POST['order_id'] ?? 0), (int) $_SESSION['saas_admin_id']);
+        respond(200, ['ok' => true, 'message' => 'SMS added to the wallet.'] + load_billing_admin($pdo));
+    }
+
+    if ($action === 'cancel_sms_order') {
+        sms_order_cancel($pdo, (int) ($_POST['order_id'] ?? 0));
+        respond(200, ['ok' => true, 'message' => 'SMS order cancelled.'] + load_billing_admin($pdo));
+    }
+
+    if ($action === 'save_sms_bundles') {
+        sms_bundles_save($pdo, (string) ($_POST['bundles'] ?? ''));
+        respond(200, ['ok' => true, 'message' => 'SMS bundles saved.'] + load_billing_admin($pdo));
     }
 
     if ($action === 'adjust_sms') {

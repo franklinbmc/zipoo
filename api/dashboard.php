@@ -136,7 +136,7 @@ try {
     if ($admin && array_intersect(['laundry', 'property'], $enabled)) $section(function () use ($one, &$alerts) {
         $row = $one('SELECT w.balance FROM tbl_account_businesses b JOIN tbl_account_sms_wallets w ON w.account_id=b.account_id WHERE b.business_id=?');
         $balance = (int) ($row['balance'] ?? 0);
-        if ($balance < 10) $alerts[] = ['type' => 'sms_low', 'count' => $balance, 'url' => 'billing', 'amount' => 0];
+        if ($balance < 10) $alerts[] = ['type' => 'sms_low', 'count' => $balance, 'url' => 'billing#sms', 'amount' => 0];
     });
 
     usort($items, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));

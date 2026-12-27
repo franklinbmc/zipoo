@@ -1471,6 +1471,36 @@ const setupSaasBillingPage = async () => {
     }));
 
     filterVendors();
+    const ordersList = root.querySelector("[data-sms-orders-list]");
+    ordersList?.replaceChildren(...(payload.sms_orders || []).map((order) => {
+      const row = document.createElement("article");
+      row.className = "admin-data-row";
+      row.innerHTML = `
+        <div><strong></strong><span></span></div>
+        <div><strong></strong><span></span></div>
+        <b></b>
+        <div class="admin-row-actions"></div>
+      `;
+      row.querySelector("strong").textContent = order.order_number;
+      row.querySelector("span").textContent = `${order.owner_name || order.account_name || "Account"} · ${order.sms_count} SMS`;
+      row.querySelectorAll("strong")[1].textContent = `TZS ${money(order.amount)}`;
+      row.querySelectorAll("span")[1].textContent = order.payment_reference || "No reference yet";
+      row.querySelector("b").textContent = order.status;
+      if (["pending_review", "pending_payment"].includes(order.status)) {
+        for (const [label, key] of [["Confirm", "confirmSmsOrder"], ["Cancel", "cancelSmsOrder"]]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset[key] = order.id;
+          button.textContent = label;
+          row.querySelector(".admin-row-actions").appendChild(button);
+        }
+      }
+      return row;
+    }));
+    const bundlesForm = root.querySelector("[data-sms-bundles-form]");
+    if (bundlesForm) {
+      bundlesForm.bundles.value = (payload.sms_bundles || []).map((b) => `${b.name} | ${b.sms_count} | ${Number(b.price)}`).join("\n");
+    }
     invoicesList.replaceChildren(...invoices.map((invoice) => {
       const row = document.createElement("article");
       row.className = "admin-data-row";
@@ -1597,7 +1627,16 @@ const setupSaasBillingPage = async () => {
     const revoke = event.target.closest("[data-revoke-lipa-device]");
     const ignore = event.target.closest("[data-ignore-lipa-transaction]");
     const body = new FormData();
+    const smsConfirm = event.target.closest("[data-confirm-sms-order]");
+    const smsCancel = event.target.closest("[data-cancel-sms-order]");
 
+    if (smsConfirm || smsCancel) {
+      if (!window.confirm(smsConfirm ? "Confirm the payment arrived and add the SMS?" : "Cancel this SMS order?")) return;
+      body.set("action", smsConfirm ? "confirm_sms_order" : "cancel_sms_order");
+      body.set("order_id", smsConfirm ? smsConfirm.dataset.confirmSmsOrder : smsCancel.dataset.cancelSmsOrder);
+      await postAction(body);
+      return;
+    }
     if (invoice) {
       body.set("action", "create_invoice");
       body.set("account_id", invoice.dataset.createInvoice);
@@ -1639,6 +1678,13 @@ const setupSaasBillingPage = async () => {
       body.set("transaction_id", ignore.dataset.ignoreLipaTransaction);
       await postAction(body);
     }
+  });
+
+  root.querySelector("[data-sms-bundles-form]")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const body = new FormData(event.currentTarget);
+    body.set("action", "save_sms_bundles");
+    await postAction(body);
   });
 
   root.querySelector("[data-lipa-settings-form]")?.addEventListener("submit", async (event) => {

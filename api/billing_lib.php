@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lipa_sms_parser_lib.php';
 require_once __DIR__ . '/modules_lib.php';
 require_once __DIR__ . '/commercial_lib.php';
+require_once __DIR__ . '/sms_orders_lib.php';
 
 function ensure_billing_tables(PDO $pdo): void
 {
@@ -266,6 +267,7 @@ function ensure_billing_tables(PDO $pdo): void
         payment_reference VARCHAR(80) PRIMARY KEY, invoice_id BIGINT UNSIGNED NOT NULL UNIQUE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
     ensure_module_tables($pdo);
+    ensure_sms_order_tables($pdo);
     foreach ([
         'tbl_saas_plans' => 'extra_user_price DECIMAL(14,2) NOT NULL DEFAULT 0',
         'tbl_account_subscription_invoices' => 'price_snapshot LONGTEXT NULL',
@@ -422,6 +424,13 @@ function lipa_reconcile_reference(PDO $pdo, string $reference): array
         );
         $invoiceStmt->execute([':ref' => $reference]);
         $invoice = $invoiceStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $order = null;
+        if (!$invoice) {
+            $orderStmt = $pdo->prepare('SELECT * FROM tbl_sms_orders WHERE payment_reference = ?
+                AND status IN ("pending_payment","pending_review") ORDER BY id LIMIT 1 FOR UPDATE');
+            $orderStmt->execute([$reference]);
+            $order = $orderStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
 
         if ($txn && !in_array($txn['status'], ['unmatched', 'review'], true)) {
             $pdo->commit();
@@ -431,17 +440,18 @@ function lipa_reconcile_reference(PDO $pdo, string $reference): array
             $pdo->commit();
             return ['outcome' => 'awaiting_sms', 'message' => 'Reference saved. Zipoo will confirm it automatically once the Lipa Namba SMS arrives, or SaaS can approve it manually.'];
         }
-        if (!$invoice) {
+        if (!$invoice && !$order) {
             $pdo->commit();
             return ['outcome' => 'awaiting_claim', 'message' => 'Payment SMS received, but no Zipoo invoice has claimed this reference yet.'];
         }
 
-        $claims = $pdo->prepare('SELECT COUNT(*) FROM tbl_account_subscription_invoices WHERE payment_reference = ? AND status IN ("paid","pending_payment","pending_review")');
-        $claims->execute([$reference]);
+        $claims = $pdo->prepare('SELECT (SELECT COUNT(*) FROM tbl_account_subscription_invoices WHERE payment_reference = ? AND status IN ("paid","pending_payment","pending_review"))
+            + (SELECT COUNT(*) FROM tbl_sms_orders WHERE payment_reference = ? AND status <> "cancelled")');
+        $claims->execute([$reference, $reference]);
         if ((int) $claims->fetchColumn() !== 1) {
             throw new DomainException('Multiple invoices have this reference. Contact support.');
         }
-        $due = (float) $invoice['amount'];
+        $due = (float) ($order ?? $invoice)['amount'];
         $paid = (float) $txn['amount'];
         $autoApprove = saas_setting($pdo, 'lipa', 'lipa_auto_approve', '1') === '1';
         $maxAuto = (float) saas_setting($pdo, 'lipa', 'lipa_auto_approve_max', '0');
@@ -452,6 +462,20 @@ function lipa_reconcile_reference(PDO $pdo, string $reference): array
             $review = 'Lipa Namba auto validation is off.';
         } elseif ($maxAuto > 0 && $due > $maxAuto) {
             $review = 'Invoice total exceeds auto approval limit.';
+        }
+
+        if ($order) {
+            $pdo->prepare('UPDATE tbl_lipa_transactions SET status = ?, note = ?, matched_at = IF(? = "matched", NOW(), matched_at), updated_at = NOW() WHERE id = ?')
+                ->execute([$review ? 'review' : 'matched', $review ? $order['order_number'] . ': ' . $review : null,
+                    $review ? 'review' : 'matched', $txn['id']]);
+            if ($review !== null) {
+                $pdo->prepare('UPDATE tbl_sms_orders SET status = "pending_review" WHERE id = ?')->execute([$order['id']]);
+                $pdo->commit();
+                return ['outcome' => 'review', 'message' => 'Payment received and sent to SaaS for review.'];
+            }
+            sms_order_credit($pdo, $order, $paid);
+            $pdo->commit();
+            return ['outcome' => 'approved', 'message' => 'Payment confirmed. Your SMS balance is updated.'];
         }
 
         if ($review !== null) {
