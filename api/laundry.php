@@ -132,6 +132,17 @@ try {
         respond(200, ['customers' => $stmt->fetchAll()]);
     }
 
+    if (isset($_GET['stats'])) {
+        respond(200, laundry_customer_stats($pdo, $bid, trim((string) ($_GET['name'] ?? '')), trim((string) $_GET['stats']), $currency));
+    }
+    if (isset($_GET['history'])) {
+        // One customer's orders, found the same way as their stats: by phone, or by name without one.
+        $phone = trim((string) $_GET['history']);
+        $stmt = $pdo->prepare('SELECT id,ref,garments,stage,due_date,pickup_time,total,paid,currency FROM tbl_laundry_orders
+            WHERE business_id=? AND ' . ($phone !== '' ? 'phone=?' : 'customer=? AND COALESCE(phone,"")=""') . ' ORDER BY created_at DESC,id DESC LIMIT 200');
+        $stmt->execute([$bid, $phone !== '' ? $phone : trim((string) ($_GET['name'] ?? ''))]);
+        respond(200, ['orders' => $stmt->fetchAll()]);
+    }
     if (isset($_GET['wallet'])) respond(200, laundry_wallet($pdo, $bid, trim((string) $_GET['wallet']), $currency));
 
     if (isset($_GET['directory'])) {

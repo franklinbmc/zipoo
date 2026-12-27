@@ -97,6 +97,51 @@ function laundry_wallet_add(PDO $pdo, int $bid, int $uid, int $customerId, int $
         ($cents < 0 ? '-' : '') . billing_money(abs($cents)), $currency, mb_substr($description, 0, 160), $txn, $key]);
 }
 
+/** How much business one customer has done. Found by phone; without one, by name. */
+function laundry_customer_stats(PDO $pdo, int $bid, string $name, string $phone, string $currency): array
+{
+    $stmt = $pdo->prepare('SELECT stage, total, paid, items, DATE(created_at) AS day FROM tbl_laundry_orders
+        WHERE business_id=? AND currency=? AND ' . ($phone !== '' ? 'phone=?' : 'customer=? AND COALESCE(phone,"")=""') . ' ORDER BY created_at, id');
+    $stmt->execute([$bid, $currency, $phone !== '' ? $phone : $name]);
+    $orders = $open = $cancelled = $value = $paid = $owing = 0;
+    $first = $last = null;
+    $services = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if ((int) $row['stage'] === 4) { $cancelled++; continue; }
+        $orders++;
+        $value += billing_cents($row['total']);
+        $paid += billing_cents($row['paid']);
+        if ((int) $row['stage'] < 3) {
+            $open++;
+            $owing += billing_cents($row['total']) - billing_cents($row['paid']);
+        }
+        $first ??= $row['day'];
+        $last = $row['day'];
+        foreach (json_decode((string) $row['items'], true) ?: [] as $line) {
+            $services[$line['service']] = ($services[$line['service']] ?? 0) + billing_cents($line['amount']);
+        }
+    }
+    arsort($services);
+    $added = $used = $balance = 0;
+    if ($phone !== '') {
+        $stmt = $pdo->prepare('SELECT COALESCE(SUM(IF(w.txn_id IS NULL,0,w.amount)),0) AS added,
+            COALESCE(-SUM(IF(w.txn_id IS NULL,w.amount,0)),0) AS used FROM tbl_laundry_wallet w
+            JOIN tbl_customers c ON c.id=w.customer_id AND c.business_id=w.business_id
+            WHERE w.business_id=? AND w.currency=? AND c.phone=?');
+        $stmt->execute([$bid, $currency, $phone]);
+        $wallet = $stmt->fetch(PDO::FETCH_ASSOC);
+        $added = (int) round((float) $wallet['added'] * 100);
+        $used = (int) round((float) $wallet['used'] * 100);
+        $balance = $added - $used;
+    }
+    $top = [];
+    foreach (array_slice($services, 0, 3, true) as $service => $amount) $top[] = ['name' => (string) $service, 'amount' => $amount / 100];
+    return ['currency' => $currency, 'orders' => $orders, 'open' => $open, 'cancelled' => $cancelled,
+        'value' => $value / 100, 'paid' => $paid / 100, 'owing' => $owing / 100, 'average' => $orders ? round($value / $orders) / 100 : 0,
+        'first' => $first, 'last' => $last, 'services' => $top,
+        'wallet' => $balance / 100, 'walletAdded' => $added / 100, 'walletUsed' => $used / 100];
+}
+
 /** An admin can switch the customer wallet off in Quick setup. It is on until then. */
 function laundry_wallet_on(PDO $pdo, int $bid): bool
 {

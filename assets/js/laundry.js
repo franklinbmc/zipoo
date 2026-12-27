@@ -4,6 +4,7 @@
   const sheet = $("#sheet"), content = $("#content");
   const stages = ["Received", "Cleaning", "Ready", "Collected", "Cancelled"];
   let back = null; // where closing the sheet returns to
+  let returnTo = null; // where closing an order returns to, while browsing a customer's orders
   let state, filter = "open", offset = 0, loading = 0, busy = false, timer;
   const html = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
@@ -46,6 +47,7 @@
     sheet.scrollTop = 0;
   }
   $("#close").onclick = () => back ? back() : sheet.close();
+  sheet.addEventListener("close", () => { if (!sheet.open) returnTo = null; });
   $("#warning").onclick = () => $("#warning").hidden = true;
   sheet.oncancel = e => {
     if (busy || back) e.preventDefault();
@@ -396,11 +398,8 @@
   }
   function person(c,currency){
     show(c.customer,`<div class="stack">
-      <div class="box stack">
-        ${pair("Phone",html(c.phone||"Not saved"))}${pair("Orders",Number(c.orders))}${pair("Open orders",Number(c.open_orders))}
-        ${pair("Paid",money(c.paid,currency))}${pair("Owing",money(c.balance,currency))}${walletOn() || +c.wallet ? pair("Wallet",money(c.wallet,currency)) : ""}
-        ${c.last_visit ? pair("Last visit",day(c.last_visit)) : ""}
-      </div>
+      <p class="muted">${html(c.phone||"No phone number")}</p>
+      <div id="person-stats"><p class="muted">Loading…</p></div>
       <button class="primary" id="person-order">New order</button>
       ${+c.orders ? '<button id="person-orders">View orders</button>' : ""}
       ${c.phone ? `<a class="action-link" href="tel:${html(c.phone)}">Call</a>` : ""}
@@ -416,12 +415,54 @@
         : '<p class="muted">Nothing yet. Money paid above an order total is kept here.</p>';
     }).catch(error);
     $("#person-order").onclick=()=>editor(null,{customer:c.customer,phone:c.phone});
+    const stats=$("#person-stats");
+    api({stats:c.phone||"",name:c.customer}).then(t=>{
+      const tile=(label,value,extra="")=>`<div class="${extra}"><span>${label}</span><strong>${value}</strong></div>`;
+      const amount=n=>money(n,t.currency);
+      const showWallet=c.phone && (walletOn() || t.wallet || t.walletAdded);
+      stats.innerHTML=`<div class="kpis">
+          ${tile("Total business",amount(t.value),"wide")}
+          ${tile("Paid",amount(t.paid))}${tile("Owing",amount(t.owing),t.owing ? "owes" : "")}
+          ${tile("Orders",Number(t.orders))}${tile("Open orders",Number(t.open))}
+          ${tile("Average order",amount(t.average))}${tile("Cancelled",Number(t.cancelled))}
+          ${showWallet ? tile("In wallet",amount(t.wallet),"wide wallet") : ""}
+        </div>
+        <div class="box stack">
+          ${showWallet ? pair("Added to wallet",amount(t.walletAdded))+pair("Used from wallet",amount(t.walletUsed)) : ""}
+          ${pair("First visit",t.first ? day(t.first) : "Not yet")}${pair("Last visit",t.last ? day(t.last) : "Not yet")}
+        </div>
+        ${t.services.length ? `<div class="box stack"><h3>Most used services</h3>${t.services.map(x=>pair(html(x.name),amount(x.amount))).join("")}</div>` : ""}`;
+    }).catch(error);
     back = () => directory().catch(error);
-    if($("#person-orders")) $("#person-orders").onclick=()=>{
-      sheet.close(); filter="all"; offset=0;
-      $("#search").value=c.phone||c.customer;
-      refresh();
+    if($("#person-orders")) $("#person-orders").onclick=()=>customerOrders(c,currency).catch(error);
+  }
+  async function customerOrders(c,currency,tab="open"){
+    const {orders}=await api({history:c.phone||"",name:c.customer});
+    show(`${c.customer} · orders`,`<div class="stack">
+      <nav class="rate-filter" aria-label="Order status"><button type="button" data-orders="open"></button><button type="button" data-orders="done"></button></nav>
+      <div id="customer-orders"></div></div>`, true);
+    returnTo=null;
+    back=()=>person(c,currency);
+    const lists={open:orders.filter(o=>Number(o.stage)<3), done:orders.filter(o=>Number(o.stage)>=3)};
+    const names={open:"Orders",done:"Completed"};
+    const draw=()=>{
+      content.querySelectorAll("[data-orders]").forEach(b=>{
+        b.textContent=`${names[b.dataset.orders]} (${lists[b.dataset.orders].length})`;
+        b.setAttribute("aria-pressed",String(b.dataset.orders===tab));
+      });
+      $("#customer-orders").innerHTML=lists[tab].length ? `<div class="rate-card">${lists[tab].map(o=>{
+        const owing=Number(o.stage)===4 ? 0 : (cents(o.total)-cents(o.paid))/100;
+        return `<button type="button" class="person" data-order="${o.id}">
+          <span><strong>${html(ticket(o))} · ${stages[o.stage]}</strong><small>${html(o.garments)}</small><small>${pickup(o)}</small></span>
+          <span><strong>${money(o.total,o.currency)}</strong>${Number(o.stage)===4 ? "" : owing>0 ? `<small class="danger">${money(owing,o.currency)} owing</small>` : "<small>Paid</small>"}</span></button>`;
+      }).join("")}</div>` : `<p class="muted">${tab==="open" ? "No orders in progress." : "No completed orders yet."}</p>`;
+      content.querySelectorAll("[data-order]").forEach(b=>b.onclick=()=>{
+        returnTo=()=>customerOrders(c,currency,tab).catch(error);
+        detail(b.dataset.order).catch(error);
+      });
     };
+    content.querySelectorAll("[data-orders]").forEach(b=>b.onclick=()=>{ tab=b.dataset.orders; draw(); });
+    draw();
   }
   function moneyForm(c,currency){
     const requestKey=key();
@@ -972,6 +1013,7 @@
         <small>${html(e.created_at)} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(o.created_at)}</small>`}
       ${open && state.admin?`<button class="danger" id="cancel">Cancel order</button>`:""}
     </div>`, true);
+    back=returnTo;
     $("#receipt").onclick=()=>print(o,false);
     content.querySelectorAll("[data-sms]").forEach(btn=>btn.onclick=()=>{
       const n = o.sms.find(row=>String(row.id)===btn.dataset.sms);
