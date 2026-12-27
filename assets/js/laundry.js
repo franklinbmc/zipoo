@@ -483,10 +483,9 @@
       <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
       </section>
       <h2 class="set-title">Payment</h2><section class="set-card stack">
-      <div class="grid"><label>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
-      <label>Subtotal<strong id="subtotal"></strong></label></div>
+      <label>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):paymentFields(0)}
-      <div class="box stack"><h3 id="total"></h3><div id="due"></div></div></section>
+      <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
       <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`, true);
     const form=$("#editor"), lines=$("#lines");
     const who=()=>{
@@ -527,7 +526,7 @@
       }
       const total=subtotal-cents(plain(form.elements.discount.value));
       const due=total-cents(o.paid||plain(form.elements.amount?.value));
-      $("#subtotal").innerHTML=money(subtotal/100,o.currency);
+      $("#subtotal").innerHTML=pair("Subtotal",money(subtotal/100,o.currency));
       $("#total").innerHTML=pair("Total",money(total/100,o.currency));
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
       $("#due").className=due<0?"danger":"";
