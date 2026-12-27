@@ -7,10 +7,10 @@
   <title>Dry Cleaning &amp; Laundry · Zipoo</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/assets/css/laundry.css?v=3">
+  <link rel="stylesheet" href="/assets/css/laundry.css?v=4">
   <script src="/assets/js/offline.js?v=6"></script>
   <script defer src="/assets/js/laundry.js?v=3"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=1">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=3">
   <script src="/assets/js/theme.js?v=1"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -24,9 +24,9 @@
     <p id="wallet" class="muted" hidden></p>
     <p id="error" role="alert" hidden></p>
     <section class="metrics" aria-label="Laundry overview">
-      <button data-filter="open"><span>Open orders</span><strong id="open">–</strong></button>
-      <button data-filter="ready"><span>Ready for pickup</span><strong id="ready">–</strong></button>
-      <button data-filter="late"><span>Past pickup time</span><strong id="late">–</strong></button>
+      <button data-filter="open"><span class="metric-icon is-open" role="img" aria-label="Open orders" title="Open orders"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM9 5.500H6V21h12V5.500h-3M9 12h6M9 16h6"/></svg></span><strong id="open">–</strong></button>
+      <button data-filter="ready"><span class="metric-icon is-ready" role="img" aria-label="Ready for pickup" title="Ready for pickup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6L5 8zM9 8V6a3 3 0 0 1 6 0v2M9 14l2 2 4-4"/></svg></span><strong id="ready">–</strong></button>
+      <button data-filter="late"><span class="metric-icon is-late" role="img" aria-label="Past pickup time" title="Past pickup time"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><strong id="late">–</strong></button>
       <div><span>Payments today</span><strong id="received">–</strong></div>
       <button data-filter="unpaid"><span>Outstanding</span><strong id="balance">–</strong></button>
     </section>

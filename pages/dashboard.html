@@ -24,9 +24,9 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo dashboard route.">
   <title>Dashboard - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=159">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=166">
   <script src="/assets/js/offline.js?v=6"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=1">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=3">
   <script src="/assets/js/theme.js?v=1"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -48,23 +48,23 @@
     <main class="entry-main dashboard-main">
       <section class="dashboard-kpi-grid" aria-label="Business overview">
         <a class="dashboard-kpi-card" href="/sales?workspace=history" aria-label="Open sales history">
-          <span class="dashboard-kpi-label">Today's Sales</span>
+          <span class="dashboard-kpi-icon" role="img" aria-label="Today's sales" title="Today's sales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></span>
           <strong class="dashboard-kpi-value amount-fit" data-dashboard-sales-today>TZS 0</strong>
           <small data-dashboard-sales-count>0 sales recorded</small>
         </a>
         <a class="dashboard-kpi-card" href="/expenses?workspace=expenses" aria-label="Open expenses">
-          <span class="dashboard-kpi-label">Expenses</span>
+          <span class="dashboard-kpi-icon muted" role="img" aria-label="Expenses" title="Expenses"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5H5a2 2 0 0 0 0 4h15v11H5a2 2 0 0 1-2-2V7M16 14h.01"/></svg></span>
           <strong class="dashboard-kpi-value muted amount-fit" data-dashboard-expenses>TZS 0</strong>
           <small data-dashboard-expenses-count>0 expenses this month</small>
         </a>
         <a class="dashboard-kpi-card" href="/sales?workspace=debts" aria-label="Open unpaid credit sales">
-          <span class="dashboard-kpi-label" data-i18n="Debts (Madeni)">Debts (Madeni)</span>
+          <span class="dashboard-kpi-icon danger" role="img" aria-label="Debts (Madeni)" title="Debts (Madeni)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 11-3.3"/><circle cx="17" cy="16" r="4"/><path d="M17 14v2l1.5 1"/></svg></span>
           <strong class="dashboard-kpi-value danger amount-fit" data-dashboard-amount-due>TZS 0</strong>
           <small class="danger" data-dashboard-overdue>0 customers due</small>
         </a>
         <a class="dashboard-kpi-card" href="/stock?workspace=items&filter=low_stock" aria-label="Open low stock products">
-          <span class="dashboard-kpi-label">Low Stock</span>
-          <strong class="dashboard-kpi-value warning"><span data-dashboard-low-stock>0</span> Products</strong>
+          <span class="dashboard-kpi-icon warning" role="img" aria-label="Low stock" title="Low stock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01"/></svg></span>
+          <strong class="dashboard-kpi-value warning"><span data-dashboard-low-stock>0</span></strong>
           <small class="warning">Re-order recommended</small>
         </a>
       </section>
