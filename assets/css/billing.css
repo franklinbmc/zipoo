@@ -9,22 +9,6 @@
 .bill-hero .bill-alert { background: #b91c1c; opacity: 1; border-radius: 10px; padding: 9px 12px; margin-top: 6px; }
 .bill-hero .btn { margin-top: 10px; min-height: 50px; }
 .bill-card { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-line); border-radius: 16px; padding: 16px; }
-.bill-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--color-line); }
-.bill-step:first-child { border-top: 0; padding-top: 0; }
-.bill-step:last-child { padding-bottom: 0; }
-.bill-step > b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #1477ff; color: #fff; font-size: .9rem; }
-.bill-step h2 { margin: 4px 0 8px; font-size: .98rem; color: var(--color-text); }
-.bill-step p { margin: 8px 0 0; font-size: .82rem; color: var(--color-muted); }
-.bill-step > div { min-width: 0; }
-.bill-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.bill-chips button { min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-line); background: transparent; color: var(--color-text); font-weight: 700; }
-.bill-chips button[aria-pressed="true"] { background: #1477ff; border-color: #1477ff; color: #fff; }
-.bill-copy { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px dashed var(--color-line); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
-.bill-copy span { min-width: 0; display: grid; }
-.bill-copy small { color: var(--color-muted); font-size: .74rem; overflow-wrap: anywhere; }
-.bill-copy strong { font-size: 1.4rem; letter-spacing: .04em; overflow-wrap: anywhere; }
-.bill-copy .btn { flex: 0 0 auto; min-height: 42px; }
-.bill-step .btn.full { min-height: 50px; margin-top: 10px; }
 .bill-ref { width: 100%; min-height: 52px; border: 2px solid var(--color-line); border-radius: 12px; padding: 10px 14px; font-size: 1.15rem; font-weight: 700; text-transform: uppercase; color: var(--color-text); }
 .bill-ref::placeholder { text-transform: none; font-weight: 400; font-size: .9rem; }
 .bill-qr { max-width: 180px; width: 100%; margin: 10px auto 0; display: block; background: #fff; border-radius: 12px; }
@@ -87,7 +71,7 @@ a.bill-alert { display: block; background: #b91c1c; color: #fff; border-radius: 
 .bill-paybar { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 14px); width: min(1100px, 100% - 32px); }
 .bill-paybar:empty { display: none; }
 .bill-paybar .btn { min-height: 52px; }
-.bill-detail:has(.bill-paybar:not(:empty)) { padding-bottom: 80px; }
+.bill-detail:has(.bill-paybar:not(:empty)), [data-billing-panel="sms"]:has(.bill-paybar:not(:empty)) { padding-bottom: 80px; }
 .bill-empty { margin: 0; color: var(--color-muted); font-size: .86rem; }
 @media (min-width: 900px) {
   .billing-page-shell .billing-main { width: min(1100px, 95%); }
