@@ -752,7 +752,7 @@
         ${+e.amount ? `${pair(html(e.account),money(e.amount,o.currency))}<small>${html(e.reference)}</small>`:""}
         <small>${html(e.created_at)} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(o.created_at)}</small>`}
       ${open && state.admin?`<button class="danger" id="cancel">Cancel order</button>`:""}
-    </div>`);
+    </div>`, true);
     $("#receipt").onclick=()=>print(o,false);
     content.querySelectorAll("[data-sms]").forEach(btn=>btn.onclick=()=>{
       const n = o.sms.find(row=>String(row.id)===btn.dataset.sms);
