@@ -213,7 +213,7 @@ try {
         arsort($services);
         $stmt = $pdo->prepare('SELECT COALESCE(a.name,"Other") AS name, SUM(m.amount) AS amount FROM (
                 SELECT business_id, txn_id, amount, created_at FROM tbl_laundry_events WHERE business_id=? AND created_at BETWEEN ? AND ?
-                UNION ALL SELECT business_id, txn_id, amount, created_at FROM tbl_laundry_wallet WHERE business_id=? AND created_at BETWEEN ? AND ?
+                UNION ALL SELECT business_id, txn_id, amount, created_at FROM tbl_laundry_wallet WHERE business_id=? AND source="laundry" AND created_at BETWEEN ? AND ?
             ) m LEFT JOIN tbl_account_transactions t ON t.id=m.txn_id AND t.business_id=m.business_id
             LEFT JOIN tbl_accounts a ON a.id=t.account_id
             WHERE m.txn_id IS NOT NULL AND m.amount<>0 GROUP BY a.name ORDER BY amount DESC');
@@ -239,7 +239,7 @@ try {
     $stats = $stmt->fetch();
     $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM (
         SELECT amount FROM tbl_laundry_events WHERE business_id=? AND txn_id IS NOT NULL AND created_at>=CURDATE()
-        UNION ALL SELECT amount FROM tbl_laundry_wallet WHERE business_id=? AND txn_id IS NOT NULL AND created_at>=CURDATE()) m');
+        UNION ALL SELECT amount FROM tbl_laundry_wallet WHERE business_id=? AND source="laundry" AND txn_id IS NOT NULL AND created_at>=CURDATE()) m');
     $stmt->execute([$bid, $bid]);
     $stats['received'] = $stmt->fetchColumn();
     $filters = ['open'=>'stage<3', 'received'=>'stage=0', 'cleaning'=>'stage=1', 'ready'=>'stage=2',

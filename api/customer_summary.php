@@ -106,25 +106,27 @@ try {
                 }
             }
         });
-        $section(function () use ($pdo, $bid, $id, $currency, &$wallet, &$walletBalance, &$walletAdded, &$walletUsed, &$walletShown) {
-            $setup = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
-            $setup->execute([$bid]);
-            $on = (bool) (json_decode((string) $setup->fetchColumn(), true)['wallet'] ?? true);
-            $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) AS balance, COALESCE(SUM(IF(txn_id IS NULL,0,amount)),0) AS added,
-                COALESCE(-SUM(IF(txn_id IS NULL,amount,0)),0) AS used, COUNT(*) AS moves FROM tbl_laundry_wallet
-                WHERE business_id=? AND customer_id=? AND currency=?');
-            $stmt->execute([$bid, $id ?: -1, $currency]);
-            $sum = $stmt->fetch(PDO::FETCH_ASSOC);
-            $walletBalance = (float) $sum['balance'];
-            $walletAdded = (float) $sum['added'];
-            $walletUsed = (float) $sum['used'];
-            $walletShown = $id && ($on || (int) $sum['moves'] > 0);
-            $stmt = $pdo->prepare('SELECT amount, description, created_at AS date FROM tbl_laundry_wallet
-                WHERE business_id=? AND customer_id=? AND currency=? ORDER BY id DESC LIMIT 30');
-            $stmt->execute([$bid, $id ?: -1, $currency]);
-            $wallet = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        });
     }
+
+    // The wallet belongs to the customer, whatever the business sells.
+    $section(function () use ($pdo, $bid, $id, $currency, &$wallet, &$walletBalance, &$walletAdded, &$walletUsed, &$walletShown) {
+        $setup = $pdo->prepare('SELECT data FROM tbl_laundry_setup WHERE business_id=?');
+        $setup->execute([$bid]);
+        $on = (bool) (json_decode((string) $setup->fetchColumn(), true)['wallet'] ?? true);
+        $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount),0) AS balance, COALESCE(SUM(IF(txn_id IS NULL,0,amount)),0) AS added,
+            COALESCE(-SUM(IF(txn_id IS NULL,amount,0)),0) AS used, COUNT(*) AS moves FROM tbl_laundry_wallet
+            WHERE business_id=? AND customer_id=? AND currency=?');
+        $stmt->execute([$bid, $id ?: -1, $currency]);
+        $sum = $stmt->fetch(PDO::FETCH_ASSOC);
+        $walletBalance = (float) $sum['balance'];
+        $walletAdded = (float) $sum['added'];
+        $walletUsed = (float) $sum['used'];
+        $walletShown = $id && ($on || (int) $sum['moves'] > 0);
+        $stmt = $pdo->prepare('SELECT amount, description, created_at AS date FROM tbl_laundry_wallet
+            WHERE business_id=? AND customer_id=? AND currency=? ORDER BY id DESC LIMIT 30');
+        $stmt->execute([$bid, $id ?: -1, $currency]);
+        $wallet = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    });
 
     $rentals = [];
     if (in_array('property', $enabled, true) && $id) {

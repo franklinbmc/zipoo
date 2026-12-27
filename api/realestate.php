@@ -6,6 +6,7 @@ require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/realestate_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/wallet_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -218,7 +219,7 @@ function load_payments(PDO $pdo, int $businessId): array
             'amount' => (float) $r['amount'],
             'period_label' => (string) ($r['period_label'] ?? ''),
             'paid_date' => (string) $r['paid_date'],
-            'account_name' => (string) ($r['account_name'] ?? ''),
+            'account_name' => $r['account_id'] === null ? 'Customer wallet' : (string) ($r['account_name'] ?? ''),
             'notes' => (string) ($r['notes'] ?? ''),
         ];
     }, $stmt->fetchAll());
@@ -868,20 +869,22 @@ try {
             respond(422, ['ok' => false, 'message' => 'Enter an amount greater than zero.']);
         }
 
-        // Resolve the destination account.
+        // Resolve the destination account. Rent paid from the wallet moves no new money.
+        $fromWallet = ($_POST['account_id'] ?? '') === 'wallet';
+        if ($fromWallet) wallet_ready($pdo);
         $accountId = 0;
         if ($requestedAccountId > 0) {
             $accChk = $pdo->prepare('SELECT id FROM tbl_accounts WHERE id = :id AND business_id = :bid AND status = "active" LIMIT 1');
             $accChk->execute([':id' => $requestedAccountId, ':bid' => $businessId]);
             $accountId = (int) ($accChk->fetchColumn() ?: 0);
         }
-        if ($accountId <= 0) {
+        if ($accountId <= 0 && !$fromWallet) {
             $accountId = ensure_default_account($pdo, $businessId);
         }
 
         $pdo->beginTransaction();
         try {
-            $txnId = post_account_txn(
+            $txnId = $fromWallet ? null : post_account_txn(
                 $pdo, $businessId, $accountId, 'in', 'rent', $amount, 'RENT', (string) $tenancyId,
                 ('Rent' . ($periodLabel !== '' ? ' ' . $periodLabel : '') . ($notes !== '' ? ' — ' . $notes : '')), $userId
             );
@@ -893,8 +896,13 @@ try {
                 ':bid' => $businessId, ':ten' => $tenancyId, ':uid' => (int) $tenancy['unit_id'], ':pid' => (int) $tenancy['property_id'],
                 ':cid' => (int) $tenancy['customer_id'], ':amt' => $amount, ':period' => $periodLabel !== '' ? $periodLabel : null,
                 ':pstart' => $periodStart, ':pend' => $periodEnd,
-                ':paid' => $paidDate, ':acc' => $accountId, ':txn' => $txnId, ':notes' => $notes !== '' ? $notes : null, ':by' => $userId,
+                ':paid' => $paidDate, ':acc' => $fromWallet ? null : $accountId, ':txn' => $txnId, ':notes' => $notes !== '' ? $notes : null, ':by' => $userId,
             ]);
+            if ($fromWallet) {
+                $paymentId = (int) $pdo->lastInsertId();
+                wallet_take($pdo, $businessId, $userId, (int) $tenancy['customer_id'], (int) round($amount * 100),
+                    'Rent' . ($periodLabel !== '' ? ' ' . $periodLabel : ''), 'rent:' . $paymentId);
+            }
             $pdo->commit();
         } catch (Throwable $e) {
             $pdo->rollBack();
@@ -912,8 +920,10 @@ try {
     if ($action === 'rent_payment_delete') {
         $id = (int) ($_POST['payment_id'] ?? 0);
         $payment = fetch_or_404($pdo, 'tbl_rent_payments', $businessId, $id, 'Payment');
+        wallet_ready($pdo);
         $pdo->beginTransaction();
         try {
+            wallet_return($pdo, $businessId, $userId, 'rent:' . $id, 'Returned: rent payment deleted');
             if ($payment['account_txn_id'] !== null) {
                 $pdo->prepare('DELETE FROM tbl_account_transactions WHERE id = :id AND business_id = :bid')
                     ->execute([':id' => (int) $payment['account_txn_id'], ':bid' => $businessId]);
@@ -1152,6 +1162,9 @@ try {
     }
 
     respond(422, ['ok' => false, 'message' => 'Unknown real estate action.']);
+} catch (DomainException $error) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+    respond(422, ['ok' => false, 'message' => $error->getMessage()]);
 } catch (Throwable $error) {
     respond(500, ['ok' => false, 'message' => $error->getMessage() ?: 'Unable to process real estate request right now.']);
 }

@@ -84,6 +84,10 @@ function laundry_schema(PDO $pdo): void
     if (!$pdo->query("SHOW COLUMNS FROM tbl_laundry_wallet LIKE 'request_key'")->fetchAll()) {
         $pdo->exec('ALTER TABLE tbl_laundry_wallet ADD COLUMN request_key VARCHAR(64) NULL, ADD UNIQUE KEY request_once (business_id,request_key)');
     }
+    // The wallet now pays sales and rent too: "ref" says which one, "source" keeps those out of laundry takings.
+    if (!$pdo->query("SHOW COLUMNS FROM tbl_laundry_wallet LIKE 'ref'")->fetchAll()) {
+        $pdo->exec('ALTER TABLE tbl_laundry_wallet ADD COLUMN ref VARCHAR(40) NULL, ADD COLUMN source VARCHAR(10) NOT NULL DEFAULT "laundry", ADD KEY by_ref (business_id,ref)');
+    }
 }
 
 /** What is in a customer's wallet, in cents. */

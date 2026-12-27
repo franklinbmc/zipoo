@@ -4687,7 +4687,7 @@ const setupCustomersPage = () => {
     if (detailNotes) detailNotes.textContent = customer.notes || "-";
     if (detailCreatedAt) detailCreatedAt.textContent = formatDate(customer.created_at);
     const summary = document.querySelector("[data-customer-summary]");
-    if (summary) window.zipooCustomerProfile?.(summary, { id: customer.id });
+    if (summary) window.zipooCustomerProfile?.(summary, { id: customer.id }, { topup: true });
 
     if (detailModal) detailModal.hidden = false;
   };
@@ -7210,6 +7210,10 @@ const setupSalesPage = () => {
     invoicePaymentAccount.innerHTML = activeAccounts.length
       ? activeAccounts.map((account) => `<option value="${account.id}">${labels[account.type] || account.type} - ${escH(account.name || "Account")}</option>`).join("")
       : `<option value="">No Cash, Lipa or Bank account found</option>`;
+    // A named customer can pay from the money already in their wallet.
+    if (currentInvoice?.customer?.id) {
+      invoicePaymentAccount.insertAdjacentHTML("beforeend", '<option value="wallet">Customer wallet</option>');
+    }
   };
 
   const invoiceBalanceDue = () => Math.max(0, (Number(currentInvoice?.total_amount || 0) || 0) - (Number(currentInvoice?.amount_paid || 0) || 0));
@@ -8713,6 +8717,10 @@ const setupSalesPage = () => {
     try {
       const items = posCart.map((l) => ({ item_id: l.id, quantity: l.qty, unit_price: l.price }));
       const body = new FormData();
+      if (posPayment === "wallet") {
+        if (!posCustomer.id) throw new Error("Choose the customer to pay from their wallet.");
+        if (!navigator.onLine) throw new Error("Paying from the wallet needs a connection.");
+      }
       body.set("action", "create_pos_sale");
       body.set("items", JSON.stringify(items));
       body.set("customer_id", String(posCustomer.id || 0));
@@ -11518,6 +11526,7 @@ const setupRealEstatePage = () => {
       const accounts = accRes.accounts || [];
       const accountOptions = accounts.map((a) => ({ value: String(a.id), label: `${a.name} (${a.type_label})` }));
       const defaultAcc = accounts.find((a) => a.is_default);
+      accountOptions.push({ value: "wallet", label: "Customer wallet (tenant's balance)" });
       setSearchSelectOptions(rentAccountWrap, accountOptions, "Default account", defaultAcc ? String(defaultAcc.id) : "");
 
       onRentTenancyChange();

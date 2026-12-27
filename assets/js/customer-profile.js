@@ -15,7 +15,11 @@
 .profile-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:14px}
 .profile-row+.profile-row{border-top:1px solid rgba(125,145,175,.22)}
 .profile-row>span{min-width:0;overflow-wrap:anywhere}
-.profile-row>b{flex:none;text-align:right}`;
+.profile-row>b{flex:none;text-align:right}
+.profile-topup{display:grid;gap:8px;margin-bottom:12px}
+.profile-topup button,.profile-topup input,.profile-topup select{font:inherit;padding:11px 12px;border-radius:12px;border:1px solid rgba(125,145,175,.45);width:100%;box-sizing:border-box}
+.profile-topup button{background:transparent;color:inherit;font-weight:700;cursor:pointer}
+.profile-topup form{display:grid;gap:8px}`;
   document.head.append(style);
 
   const names = { sales: "Sales", laundry: "Laundry", rent: "Rent" };
@@ -51,8 +55,47 @@
     </div>`;
   };
 
+  // "Add money" under the Customers screen; the laundry has its own button.
+  const topUp = async (target, id, reload) => {
+    const wallet = async body => {
+      const response = await fetch(body ? "/api/wallet.php" : `/api/wallet.php?customer_id=${id}`,
+        body ? { method: "POST", body: JSON.stringify(body) } : { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || "Could not save the money.");
+      return data;
+    };
+    let data;
+    try { data = await wallet(); } catch { return; } // Not allowed, or offline: no button.
+    if (!data.on || target.dataset.profile !== JSON.stringify({ id })) return;
+    const holder = document.createElement("div");
+    holder.className = "profile-topup";
+    holder.innerHTML = '<button type="button">＋ Add money to wallet</button>';
+    target.prepend(holder);
+    holder.firstChild.onclick = () => {
+      // The same key for every try, so a double tap or a lost reply cannot add the money twice.
+      const key = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, "0")).join("");
+      holder.innerHTML = `<form><input name="amount" inputmode="decimal" placeholder="Amount (${escape(data.currency)})" required>
+        <select name="account" aria-label="Receive into">${data.accounts.map(a => `<option value="${a.id}">${escape(a.name)}</option>`).join("")}</select>
+        <button>Add money</button><p class="owes" hidden></p></form>`;
+      const form = holder.firstChild, error = form.querySelector("p");
+      form.amount.focus();
+      form.onsubmit = async event => {
+        event.preventDefault();
+        form.querySelector("button").disabled = true;
+        try {
+          await wallet({ token: data.token, customer_id: id, key, amount: form.amount.value.replace(/,/g, "").trim(), account: form.account.value });
+          reload();
+        } catch (problem) {
+          error.textContent = problem.message;
+          error.hidden = false;
+          form.querySelector("button").disabled = false;
+        }
+      };
+    };
+  };
+
   /** Fills an element with the profile of a customer, found by {id} or by {phone, name}. */
-  window.zipooCustomerProfile = async (target, who) => {
+  window.zipooCustomerProfile = async (target, who, options = {}) => {
     target.dataset.profile = JSON.stringify(who);
     target.innerHTML = '<p>Loading…</p>';
     try {
@@ -60,7 +103,9 @@
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message || "Could not load this customer.");
       // Another customer may have been opened while this one was loading.
-      if (target.dataset.profile === JSON.stringify(who)) target.innerHTML = markup(data);
+      if (target.dataset.profile !== JSON.stringify(who)) return;
+      target.innerHTML = markup(data);
+      if (options.topup && who.id) topUp(target, who.id, () => window.zipooCustomerProfile(target, who, options));
     } catch (error) {
       target.innerHTML = `<p>${escape(error.message)}</p>`;
     }

@@ -932,6 +932,7 @@
   };
 
   BUILDERS["sales.create_pos_sale"] = async (op, f, sc) => {
+    if (f.payment_method === "wallet") return fail(422, "Paying from the wallet needs a connection.");
     let items;
     try { items = JSON.parse(f.items || "[]"); } catch { items = []; }
     if (!Array.isArray(items) || !items.length) return fail(422, "Add at least one product to the cart.");
@@ -1196,6 +1197,7 @@
   };
 
   BUILDERS["realestate.rent_payment_create"] = async (op, f, sc) => {
+    if (f.account_id === "wallet") return fail(422, "Paying from the wallet needs a connection.");
     const tenancy_id = Number(f.tenancy_id || 0);
     const amount = round2(num(f.amount));
     if (!(amount > 0)) return fail(422, "Enter an amount greater than zero.");

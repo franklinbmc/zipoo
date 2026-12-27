@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
+require_once __DIR__ . '/wallet_lib.php';
 require_once __DIR__ . '/audit_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/vat_lib.php';
@@ -566,6 +567,13 @@ try {
                     'created_at' => (string) ($p['created_at'] ?? ''),
                 ];
             }, $pStmt->fetchAll());
+            wallet_ready($pdo);
+            $wStmt = $pdo->prepare('SELECT id, amount, created_at FROM tbl_laundry_wallet WHERE business_id=? AND ref=? AND amount<0 ORDER BY id DESC');
+            $wStmt->execute([$businessId, 'sale:' . (int) $id]);
+            foreach ($wStmt->fetchAll() as $w) {
+                $out['payments'][] = ['id' => (int) $w['id'], 'amount' => -(float) $w['amount'], 'account_name' => 'Customer wallet',
+                    'account_type' => 'wallet', 'notes' => '', 'created_at' => (string) $w['created_at']];
+            }
 
             respond(200, ['ok' => true, 'invoice' => $out]);
         }
@@ -943,6 +951,8 @@ try {
             $paymentMethod = trim((string) ($_POST['payment_method'] ?? 'cash'));
             $paymentKey = strtolower($paymentMethod);
             $isPayLater = in_array($paymentKey, ['pay_later', 'paylater', 'credit'], true);
+            $isWallet = $paymentKey === 'wallet';
+            if ($isWallet) wallet_ready($pdo);
             if ($isPayLater) {
                 $paymentMethod = 'pay_later';
             }
@@ -1053,7 +1063,12 @@ try {
                 $accChk->execute([':id' => $requestedAccountId, ':bid' => $businessId]);
                 $postAccountId = (int) ($accChk->fetchColumn() ?: 0);
             }
-            if (!$isPayLater && $postAccountId <= 0) {
+            if ($isWallet) {
+                // The money came in when the wallet was filled: nothing new to post to an account.
+                $postAccountId = 0;
+                $amountPaid = $totalAmount;
+                $changeDue = 0.0;
+            } elseif (!$isPayLater && $postAccountId <= 0) {
                 if ($payType === 'cash') {
                     $postAccountId = ensure_default_account($pdo, $businessId);
                 } else {
@@ -1157,6 +1172,10 @@ try {
                     }
                 }
 
+                if ($isWallet) {
+                    wallet_take($pdo, $businessId, $userId, $customerId, (int) round($totalAmount * 100), 'Sale ' . $receiptNumber, 'sale:' . $saleId);
+                }
+
                 // Auto-post the settled amount into the resolved Bank & Cash account.
                 $settled = min($amountPaid, $totalAmount);
                 if ($settled > 0 && $postAccountId > 0) {
@@ -1191,7 +1210,7 @@ try {
                 respond(422, ['ok' => false, 'message' => 'Invalid status.']);
             }
 
-            $chk = $pdo->prepare('SELECT id, status, total_amount, amount_paid FROM tbl_sales WHERE id = :id AND business_id = :bid LIMIT 1');
+            $chk = $pdo->prepare('SELECT id, status, total_amount, amount_paid, customer_id, invoice_number FROM tbl_sales WHERE id = :id AND business_id = :bid LIMIT 1');
             $chk->execute([':id' => $saleId, ':bid' => $businessId]);
             $sale = $chk->fetch();
             if (!$sale) {
@@ -1213,8 +1232,12 @@ try {
                     respond(422, ['ok' => false, 'message' => 'Payment cannot exceed the invoice balance.']);
                 }
 
+                $fromWallet = ($_POST['account_id'] ?? '') === 'wallet';
+                if ($fromWallet) wallet_ready($pdo);
                 $postAccountId = (int) ($_POST['account_id'] ?? 0);
-                if ($postAccountId <= 0) {
+                if ($fromWallet) {
+                    $postAccountId = 0;
+                } elseif ($postAccountId <= 0) {
                     $postAccountId = ensure_default_account($pdo, $businessId);
                 } else {
                     $accChk = $pdo->prepare('SELECT id FROM tbl_accounts WHERE id = :id AND business_id = :bid AND status = "active" AND type IN ("cash", "mobile", "bank") LIMIT 1');
@@ -1231,18 +1254,23 @@ try {
                 try {
                     $pdo->prepare('UPDATE tbl_sales SET status = :status, amount_paid = :paid WHERE id = :id')
                         ->execute([':status' => $finalStatus, ':paid' => min($newPaid, $totalAmount), ':id' => $saleId]);
-                    post_account_txn(
-                        $pdo,
-                        $businessId,
-                        $postAccountId,
-                        'in',
-                        'invoice_payment',
-                        $paymentAmount,
-                        'INVOICE',
-                        (string) $saleId,
-                        'Invoice payment (#' . $saleId . ')',
-                        $userId
-                    );
+                    if ($fromWallet) {
+                        wallet_take($pdo, $businessId, $userId, (int) $sale['customer_id'], (int) round($paymentAmount * 100),
+                            'Invoice ' . $sale['invoice_number'], 'sale:' . $saleId);
+                    } else {
+                        post_account_txn(
+                            $pdo,
+                            $businessId,
+                            $postAccountId,
+                            'in',
+                            'invoice_payment',
+                            $paymentAmount,
+                            'INVOICE',
+                            (string) $saleId,
+                            'Invoice payment (#' . $saleId . ')',
+                            $userId
+                        );
+                    }
                     audit_log($pdo, $businessId, $userId, 'invoice_payment_received', 'invoice', (string) $saleId, [
                         'status' => $sale['status'],
                         'amount_paid' => $currentPaid,
@@ -1284,7 +1312,12 @@ try {
                 if ($sale['status'] === 'paid') {
                     respond(422, ['ok' => false, 'message' => 'A paid invoice cannot be cancelled.']);
                 }
-                $pdo->prepare('UPDATE tbl_sales SET status = "cancelled" WHERE id = :id')->execute([':id' => $saleId]);
+                wallet_ready($pdo);
+                $pdo->beginTransaction();
+                $back = wallet_return($pdo, $businessId, $userId, 'sale:' . $saleId, 'Returned: invoice cancelled');
+                $pdo->prepare('UPDATE tbl_sales SET status = "cancelled", amount_paid = GREATEST(0, amount_paid - :back) WHERE id = :id')
+                    ->execute([':back' => $back / 100, ':id' => $saleId]);
+                $pdo->commit();
                 audit_log($pdo, $businessId, $userId, 'invoice_cancelled', 'invoice', (string) $saleId, [
                     'status' => $sale['status'],
                 ], [
@@ -1314,8 +1347,10 @@ try {
             if (!$sale) {
                 respond(404, ['ok' => false, 'message' => 'Invoice not found.']);
             }
+            wallet_ready($pdo);
             $pdo->beginTransaction();
             try {
+                wallet_return($pdo, $businessId, $userId, 'sale:' . $saleId, 'Returned: sale deleted');
                 $pdo->prepare('DELETE FROM tbl_sale_items WHERE sale_id = :sid')->execute([':sid' => $saleId]);
                 $pdo->prepare('DELETE FROM tbl_sales WHERE id = :id AND business_id = :bid')->execute([':id' => $saleId, ':bid' => $businessId]);
                 audit_log($pdo, $businessId, $userId, 'invoice_deleted', 'invoice', (string) $saleId, $sale, null);
@@ -1331,6 +1366,9 @@ try {
     }
 
     respond(405, ['ok' => false, 'message' => 'Method not allowed.']);
+} catch (DomainException $e) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+    respond(422, ['ok' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {
     respond(500, ['ok' => false, 'message' => 'Unable to process sales: ' . $e->getMessage()]);
 }

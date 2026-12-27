@@ -6556,7 +6556,7 @@ button.report-list-row:focus-visible {
 
 .pos-pay-tiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-top: auto;
 }
@@ -6819,6 +6819,10 @@ button.report-list-row:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin-top: 4px;
+  }
+
+  .pos-pay-tile:last-child {
+    grid-column: 1 / -1;
   }
 
   .pos-pay-tile {
