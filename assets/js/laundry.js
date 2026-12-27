@@ -595,6 +595,8 @@
       </section>
       </div><div class="editor-col">
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
+      ${order ? "" : `<button type="button" class="summary-row" id="pickup-open" aria-expanded="false" aria-controls="pickup-fields"><span id="pickup-summary"></span><strong>Change</strong></button>`}
+      <div id="pickup-fields" class="stack"${order ? "" : " hidden"}>
       <div id="due-single"><label>Pickup date and time<span class="date-field">
         <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(dueDate)} ${dueTime}">
         <input type="datetime-local" id="due-picker" aria-label="Choose pickup date and time" value="${dueDate}T${dueTime}">
@@ -604,6 +606,7 @@
         <button type="button" class="help" aria-label="What is this?" aria-expanded="false" aria-controls="rack-help">?</button></div>
         <p class="muted help-text" id="rack-help" hidden>The label on the bag, shelf or rail where you keep these clothes, so you can find them at pickup. Optional.</p>
         <input id="rack" name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></div>
+      </div>
       </section>
       <h2 class="set-title pay-part">Payment</h2><section class="set-card stack pay-part">
       ${+o.discount ? "" : `<button type="button" class="link add-extra" id="add-discount">＋ Add discount${limit ? ` (up to ${limit}%)` : ""}</button>`}
@@ -672,6 +675,20 @@
       }).join("");
       box.querySelectorAll("[data-due]").forEach(input=>wireDate(input, input.nextElementSibling, ()=>setTimeout(()=>typed.set(input.dataset.due,input.value))));
     };
+    const pickupToggle=$("#pickup-open");
+    const openPickup=open=>{
+      if(!pickupToggle) return;
+      $("#pickup-fields").hidden=!open;
+      pickupToggle.setAttribute("aria-expanded",String(open));
+      $("strong",pickupToggle).textContent=open?"Hide":"Change";
+      summarisePickup();
+    };
+    const summarisePickup=()=>{
+      if(!pickupToggle) return;
+      const dates=split ? [...form.querySelectorAll("[data-due]")].map(i=>i.value) : [dueText.value];
+      $("#pickup-summary").textContent=dates.join("\n") || "Set the date";
+    };
+    if(pickupToggle) pickupToggle.onclick=()=>openPickup($("#pickup-fields").hidden);
     // Filled in from Quick setup until the user types their own value.
     let autoDiscount=false, autoDue=!order;
     form.elements.discount.addEventListener("input",()=>{ autoDiscount=false; });
@@ -711,6 +728,7 @@
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
       $("#due").className=due<0?"danger":"";
       splitOrders();
+      summarisePickup();
       drawShelf();
     };
     const addLine=(item={}, rate="")=>{
@@ -742,7 +760,10 @@
     calculate();
     form.oninput=calculate;
     // A missing value inside a closed line has to be shown before the browser can point at it.
-    form.addEventListener("invalid",e=>{ const d=e.target.closest("details"); if(d) d.open=true; },true);
+    form.addEventListener("invalid",e=>{
+      const d=e.target.closest("details"); if(d) d.open=true;
+      if(e.target.closest("#pickup-fields")) openPickup(true);
+    },true);
     form.onsubmit=e=>{
       e.preventDefault();
       const data=values(form);

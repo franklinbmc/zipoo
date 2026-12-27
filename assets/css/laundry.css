@@ -235,3 +235,6 @@ dialog.full:has(#setup-form){background:var(--base)}
 #setup-form [hidden]{display:none}
 #setup-form .tabs{flex-wrap:wrap;overflow:visible;padding:0}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;margin:0;padding:11px 20px;border-radius:99px;background:var(--ink);color:var(--paper);font-weight:600;white-space:nowrap;box-shadow:0 8px 24px #03152b40}
+#editor .summary-row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--ink);text-align:left}
+#editor .summary-row span{font-weight:600;white-space:pre-line}
+#editor .summary-row strong{color:var(--blue);flex:none}
