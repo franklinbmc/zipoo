@@ -61,13 +61,23 @@
 .bill-month small { color: var(--color-muted); }
 .bill-month::after { content: "\203A"; font-size: 1.4rem; color: var(--color-muted); }
 a.bill-alert { display: block; background: #b91c1c; color: #fff; border-radius: 12px; padding: 12px 14px; font-weight: 700; text-decoration: none; }
-.bill-note { margin: 0 0 12px; color: var(--color-text); line-height: 1.6; }
-.bill-number { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 14px; margin-bottom: 10px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-text); }
-.bill-number > strong { font-size: 1.25rem; overflow-wrap: anywhere; }
-.bill-number p { margin: 0; color: var(--color-muted); font-size: .84rem; }
-.bill-qr-button { border: 0; background: none; padding: 0; width: 100%; }
-.bill-qr-button .bill-qr { width: auto; height: auto; max-width: 100%; max-height: 45vh; max-height: 45dvh; object-fit: contain; }
-.bill-sheet-form { display: grid; gap: 10px; margin-top: 6px; }
+/* The whole Pay view fits one screen: the Lipa image takes what is left and shrinks on short phones.
+   It only scrolls when there are too many numbers to fit. */
+.fullscreen-modal[data-lipa-sheet] .fullscreen-header { padding-top: calc(env(safe-area-inset-top) + 10px); padding-bottom: 6px; }
+.fullscreen-modal[data-lipa-sheet] .fullscreen-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding-top: 4px; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
+[data-lipa-body] > * { flex: none; }
+[data-lipa-body] .bill-hero { padding: 12px 16px; gap: 2px; }
+[data-lipa-body] .bill-hero strong { font-size: 1.6rem; }
+.bill-note { margin: 0; color: var(--color-text); font-size: .86rem; text-align: center; }
+.bill-number { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-text); }
+[data-lipa-body] > .bill-number:has(.bill-qr-button) { flex: 0 1 auto; min-height: 150px; }
+.bill-number-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bill-number-head strong { font-size: 1.05rem; overflow-wrap: anywhere; }
+.bill-number-head p { margin: 0; color: var(--color-muted); font-size: .8rem; }
+.bill-number-head .btn { flex: none; }
+.bill-qr-button { position: relative; flex: 0 1 220px; min-height: 60px; width: 100%; border: 0; background: none; padding: 0; }
+.bill-qr-button .bill-qr { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; margin: 0; object-fit: contain; background: none; }
+.bill-sheet-form { display: grid; gap: 8px; }
 .bill-qr-viewer { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 12px; border: 0; background: #fff; color: #12233f; padding: 20px; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
 .bill-qr-viewer img { width: auto; height: auto; max-width: calc(100vw - 40px); max-height: calc(100vh - 130px); max-height: calc(100dvh - 130px); object-fit: contain; }
 /* Centred title: a spacer on the left balances the close button on the right. */

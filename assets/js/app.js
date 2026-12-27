@@ -3658,12 +3658,13 @@ const setupBillingPage = () => {
     q("lipa-body").innerHTML = !numbers.length
       ? `<p class="bill-empty">${t("Lipa Namba payment is not available now. Contact Zipoo support.", "Malipo ya Lipa Namba hayapatikani kwa sasa. Wasiliana na Zipoo.")}</p>`
       : `<section class="bill-hero"><small>${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${amount}</strong><p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p></section>
-      <p class="bill-note">${t("Pay this amount", "Lipa kiasi hiki")} ${t("in one payment to one of these numbers. A smaller amount waits for manual review.", "kwa malipo mamoja kwenye mojawapo ya namba hizi. Kiasi kidogo kitasubiri kukaguliwa.")}</p>
+      <p class="bill-note">${t("Pay the full amount in one payment.", "Lipa kiasi chote kwa malipo mamoja.")}</p>
         ${numbers.map((item) => `<div class="bill-number">
-          <strong>${esc(item.network)} · ${esc(item.number)}</strong>
-          ${item.name ? `<p>${esc(item.name)}</p>` : ""}
+          <div class="bill-number-head">
+            <div><strong>${esc(item.network)} · ${esc(item.number)}</strong>${item.name ? `<p>${esc(item.name)}</p>` : ""}</div>
+            <button type="button" class="btn btn-outline btn-sm" data-copy="${esc(item.number)}">${t("Copy", "Nakili")}</button>
+          </div>
           ${item.qr_url ? `<button type="button" class="bill-qr-button" data-qr-zoom data-caption="${esc(item.network)} · ${esc(item.number)}"><img class="bill-qr" src="${esc(item.qr_url)}" alt="${esc(item.network)} QR"></button>` : ""}
-          <button type="button" class="btn btn-outline btn-sm" data-copy="${esc(item.number)}">${t("Copy", "Nakili")}</button>
         </div>`).join("")}
         <form class="bill-sheet-form">
           <input type="hidden" name="invoice_id" value="${esc(invoice.id)}">
