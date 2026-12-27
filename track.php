@@ -72,6 +72,7 @@ li::before{content:"";box-sizing:border-box;width:22px;height:22px;border-radius
 li.done{color:#10233f}
 li.done::before{border-color:#146bd9;background:#146bd9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
 li[aria-current]{font-weight:700}
+.thanks{margin:20px 0 0;padding-top:16px;border-top:1px solid #e3e9f3;text-align:center;color:#5d6f8a;font-size:14px}
 </style>
 </head>
 <body>
@@ -91,6 +92,9 @@ li[aria-current]{font-weight:700}
 <li<?= $n <= $stage ? ' class="done"' : '' ?><?= $n === $stage ? ' aria-current="step"' : '' ?>><?= htmlspecialchars($step) ?></li>
 <?php endforeach ?>
 </ol>
+<?php endif ?>
+<?php if ($stage !== null): ?>
+<p class="thanks">Thank you for your business.<?php if ($stage < 3): ?><br>Come with your receipt to collect.<?php endif ?></p>
 <?php endif ?>
 </main>
 </body>
