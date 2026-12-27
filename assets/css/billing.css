@@ -44,6 +44,7 @@
 .bill-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bill-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: .84rem; overflow-wrap: anywhere; }
 .bill-line strong { white-space: nowrap; }
+.bill-line + .bill-line { border-top: 1px dotted var(--color-muted); }
 .bill-line:last-child { border-top: 1px solid var(--color-line); font-weight: 800; }
 .bill-col, .bill-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; min-width: 0; }
 .bill-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 14px; }
