@@ -192,3 +192,34 @@ dialog.full:has(#editor){background:var(--base)}
 .set-card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:16px;min-width:0}
 #editor [hidden]{display:none}
 .add-extra{justify-self:start;align-self:flex-start;font-weight:600}
+.editor-col{display:contents}
+#shelf{display:none}
+@media(max-width:999px){#editor .notes-part{order:1}#editor .pay-part{order:2}}
+.price-search{min-height:48px;border-radius:12px}
+@media(min-width:1000px){
+  dialog.full:has(#editor)[open]{display:flex;flex-direction:column;overflow:hidden}
+  dialog.full:has(#editor) header{flex:none;padding-block:8px}
+  dialog.full #content:has(#editor){flex:1;min-height:0;width:100%;max-width:1500px;margin:0 auto;padding:10px 16px}
+  #editor{height:100%;grid-template-columns:minmax(0,1fr) minmax(0,340px) minmax(0,340px);grid-template-rows:minmax(0,1fr);gap:14px}
+  .editor-col{display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0;overflow-y:auto}
+  .editor-col>*{flex:none}
+  #editor .set-title{margin:2px 8px 0}
+  #editor .set-card{padding:12px;gap:10px;border-radius:16px}
+  #editor textarea{min-height:52px;height:52px}
+  #editor .box{padding:10px 12px;gap:6px}
+  #editor .actions.sticky{margin-top:auto;padding:8px 0 0;background:var(--base);border:0}
+  #shelf{order:-1;display:flex;gap:10px}
+  #add{display:none}
+  #editor .set-card.pay-part{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+  .set-card.pay-part>.add-extra,.set-card.pay-part>.box,.set-card.pay-part>.pair,#pay-into{grid-column:1/-1}
+  #editor #pay-into{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #pay-into label{align-content:end}
+  #editor .cart-part{flex:1;min-height:110px;overflow-y:auto;align-content:start;grid-auto-rows:max-content}
+  #editor .line .qty{display:flex;align-items:center;gap:8px;max-width:none}
+  #editor .line .qty input{width:76px;min-height:34px;padding-block:5px}
+  #lines:empty::after{content:"Tap a price on the left to add it.";color:var(--muted);font-size:14px}
+  #shelf .rate-card{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;border:0;background:transparent;overflow:visible}
+  #shelf .rate-row{flex-direction:column;align-items:flex-start;justify-content:space-between;gap:6px;min-height:92px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+  #shelf .count{align-self:flex-end}
+  #shelf .price-manual{align-self:flex-start}
+}

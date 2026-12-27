@@ -435,14 +435,12 @@
     };
     fill().catch(error);
   }
-  // Stays open so several garments can be tapped in one go.
-  function pickPrices(count, add, manual){
-    const box=openPopup("Add garments",`<div class="stack">
-      <input type="search" id="pick-search" aria-label="Search prices" placeholder="Search garment or service">
-      <div class="stack" id="pick-list"></div>
-      <button type="button" id="pick-manual">Type a garment not listed</button>
-      <div class="actions sticky"><button type="button" class="primary" id="pick-done">Done</button></div></div>`);
-    const input=$("#pick-search",box), list=$("#pick-list",box);
+  // Price search and tap-to-add, used in the pop-up and on the order screen. Returns a redraw.
+  function priceShelf(box, count, add, manual){
+    box.innerHTML=`<input type="search" class="price-search" aria-label="Search prices" placeholder="Search garment or service">
+      <div class="stack price-list"></div>
+      <button type="button" class="price-manual">Type a garment not listed</button>`;
+    const input=$(".price-search",box), list=$(".price-list",box);
     const fill=()=>{
       const q=input.value.trim().toLowerCase(), groups=new Map();
       for(const r of state.rates){
@@ -457,14 +455,23 @@
         || `<p class="muted">${state.rates.length?"No matching prices.":"Your price list is empty. Type the garment instead."}</p>`;
       list.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>{ add(state.rates.find(r=>r.id==b.dataset.rate)); fill(); });
     };
-    input.oninput=fill;
-    $("#pick-manual",box).onclick=()=>{ popup.close(); manual(); };
-    $("#pick-done",box).onclick=()=>popup.close();
+    input.oninput=e=>{ e.stopPropagation(); fill(); };
+    input.onkeydown=e=>{ if(e.key==="Enter") e.preventDefault(); };
+    $(".price-manual",box).onclick=manual;
     fill();
+    return fill;
+  }
+  // Stays open so several garments can be tapped in one go.
+  function pickPrices(count, add, manual){
+    const box=openPopup("Add garments",`<div class="stack"><div class="stack" id="pick-shelf"></div>
+      <div class="actions sticky"><button type="button" class="primary" id="pick-done">Done</button></div></div>`);
+    priceShelf($("#pick-shelf",box), count, add, ()=>{ popup.close(); manual(); });
+    $("#pick-done",box).onclick=()=>popup.close();
   }
   function editor(order=null, start={}){
     const requestKey=key(), o=order||start;
     show(order ? `Edit ${ticket(o.id)}`:"New laundry order",`<form id="editor" class="stack">
+      <div class="editor-col">
       <h2 class="set-title">Customer</h2><section class="set-card stack">
       <input type="hidden" name="customer" value="${html(o.customer)}"><input type="hidden" name="phone" value="${html(o.phone)}">
       <div id="who"></div>
@@ -474,9 +481,13 @@
       </div>
       <p class="muted" id="sms-help" hidden>The customer gets a message when the order is received, ready for collection and collected. Each message uses 1 SMS credit.</p>
       </section>
-      <h2 class="set-title">Garments & services</h2><section class="set-card stack">${services}
+      <h2 class="set-title">Garments & services</h2><section class="set-card stack cart-part">${services}
       <div class="stack" id="lines"></div>
       <button type="button" id="add">＋ Add garments</button></section>
+      <h2 class="set-title notes-part">Notes</h2><section class="set-card stack notes-part">
+      <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
+      </section>
+      </div><div class="editor-col">
       <h2 class="set-title">Pickup</h2><section class="set-card stack">
       <label>Pickup date and time<span class="date-field">
         <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(o.due_date||state.tomorrow)} ${o.pickup_time?.slice(0,5)||"17:00"}">
@@ -487,16 +498,14 @@
         <p class="muted help-text" id="rack-help" hidden>The label on the bag, shelf or rail where you keep these clothes, so you can find them at pickup. Optional.</p>
         <input id="rack" name="rack" maxlength="50" value="${html(o.rack)}" placeholder="e.g. A12"></div>
       </section>
-      <h2 class="set-title">Notes</h2><section class="set-card stack">
-      <label>Care instructions and notes<textarea name="notes" maxlength="600" placeholder="Stains, damage, handling or delivery details">${html(o.notes || (!o.items?.length ? o.garments : ""))}</textarea></label>
-      </section>
-      <h2 class="set-title">Payment</h2><section class="set-card stack">
+      <h2 class="set-title pay-part">Payment</h2><section class="set-card stack pay-part">
       ${+o.discount ? "" : '<button type="button" class="link add-extra" id="add-discount">＋ Add discount</button>'}
       <label id="discount-field"${+o.discount ? "" : " hidden"}>Discount (${html(o.currency||state.currency)})<input type="text" name="discount" value="${shown(o.discount)}" inputmode="decimal" autocomplete="off"></label>
       ${order?pair("Already paid",money(o.paid,o.currency)):`<label>Deposit received<input type="text" name="amount" value="${shown(0)}" required inputmode="decimal" autocomplete="off"></label>
       <div class="stack" id="pay-into" hidden><label>Receive into<select name="account">${accountOptions()}</select></label>${referenceField}</div>`}
       <div class="box stack"><div id="subtotal"></div><h3 id="total"></h3><div id="due"></div></div></section>
-      <div class="actions sticky"><button class="primary">${order?"Save changes":"Receive order"}</button></div></form>`, true);
+      <div class="actions sticky pay-part"><button class="primary">${order?"Save changes":"Receive order"}</button></div></div>
+      <aside class="editor-col" id="shelf" aria-label="Price list"></aside></form>`, true);
     const form=$("#editor"), lines=$("#lines");
     const who=()=>{
       const name=form.elements.customer.value, phone=form.elements.phone.value;
@@ -529,6 +538,7 @@
     duePicker.onclick=()=>{ try{ duePicker.showPicker(); }catch{} };
     duePicker.onchange=()=>{ if(duePicker.value){ const [date,time]=duePicker.value.split("T"); dueText.value=`${dmy(date)} ${time.slice(0,5)}`; dueText.setCustomValidity(""); } };
     const itemValues = row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(e=>[e.name,e.name==="price"?plain(e.value):e.value]));
+    let drawShelf=()=>{};
     const calculate=()=>{
       let subtotal=0;
       for(const row of lines.children){
@@ -548,6 +558,7 @@
       $("#total").innerHTML=pair("Total",money(total/100,o.currency));
       $("#due").innerHTML=pair("Balance",money(due/100,o.currency));
       $("#due").className=due<0?"danger":"";
+      drawShelf();
     };
     const addLine=(item={}, rate="")=>{
       const row=document.createElement("section");
@@ -565,15 +576,17 @@
       return row;
     };
     const fromRate=id=>lines.querySelector(`[data-rate="${id}"]`);
-    $("#add").onclick=()=>pickPrices(
+    const picker=[
       id=>Number(fromRate(id)?.querySelector("[name=qty]").value||0),
       rate=>{
         const row=fromRate(rate.id);
         if(row){ const qty=$("[name=qty]",row); qty.value=Number(qty.value)+1; calculate(); }
         else addLine({garment:rate.garment,service:rate.service,unit:rate.unit,price:rate.price,qty:1},rate.id);
       },
-      ()=>{ const row=addLine(); $("[name=garment]",row).focus(); });
+      ()=>{ const row=addLine(); $("[name=garment]",row).focus(); }];
+    $("#add").onclick=()=>pickPrices(...picker);
     (o.items||[]).forEach(item=>addLine(item, state.rates.find(r=>r.garment===item.garment && r.service===item.service && r.unit===item.unit && +r.price===+item.price)?.id));
+    drawShelf=priceShelf($("#shelf"), ...picker);
     calculate();
     form.oninput=calculate;
     // A missing value inside a closed line has to be shown before the browser can point at it.
