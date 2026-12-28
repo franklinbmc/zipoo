@@ -216,6 +216,12 @@ try {
 
         if ($password !== '') {
             $settings['smtp_password'] = $password;
+        } elseif ($host !== '') {
+            // The saved password must not be sent to a different server.
+            $saved = load_group_settings($pdo, $businessId, 'smtp');
+            if (($saved['smtp_password'] ?? '') !== '' && strcasecmp($host, (string) ($saved['smtp_host'] ?? '')) !== 0) {
+                respond(422, ['ok' => false, 'message' => 'Enter the SMTP password again to change the SMTP host.']);
+            }
         }
 
         save_group_settings($pdo, $businessId, 'smtp', $settings);
