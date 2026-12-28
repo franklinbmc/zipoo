@@ -768,7 +768,7 @@
     if (Array.isArray(d.tenants) && !d.tenants.some((x) => String(x.tenancy_id) === String(t.id))) {
       d.tenants = [{
         tenancy_id: t.id, status: "active", rate: t.rate, charge_type: t.charge_type, start_date: t.start_date,
-        end_date: null, deposit: t.deposit, property_name: t.property_name, unit_name: t.unit_name,
+        end_date: t.end_date, deposit: t.deposit, property_name: t.property_name, unit_name: t.unit_name,
         tenant_name: t.tenant_name, tenant_phone: t.tenant_phone, payments_count: 0, total_paid: 0,
         last_paid_date: null, last_amount: null, paid_until: null,
       }, ...d.tenants];
@@ -784,6 +784,15 @@
       d.summary.active_tenancies = (d.summary.active_tenancies || 0) + 1;
       d.summary.units_occupied = (d.summary.units_occupied || 0) + 1;
     }
+    return d;
+  };
+  PATCH["realestate.tenancy_lease"] = (d, op, u, gep) => {
+    if (gep !== "realestate" || !d) return d;
+    const { tenancy_id, end_date } = op.derived;
+    const set = (x, id) => { if (x && String(id) === String(tenancy_id)) x.end_date = end_date; };
+    (d.tenancies || []).forEach((t) => set(t, t.id));
+    (d.tenants || []).forEach((t) => set(t, t.tenancy_id));
+    if (d.tenancy) set(d.tenancy, d.tenancy.id);
     return d;
   };
   PATCH["realestate.tenancy_end"] = (d, op, u, gep) => {
@@ -1229,7 +1238,7 @@
       charge_type: f.charge_type || (uRec ? uRec.charge_type : "monthly"),
       rate: rate || (uRec ? Number(uRec.rate) : 0),
       start_date: f.start_date || sqlNow().slice(0, 10),
-      end_date: null, deposit, status: "active", notes: f.notes || "", pending_sync: true,
+      end_date: f.end_date || null, deposit, status: "active", notes: f.notes || "", pending_sync: true,
     };
     const derived = { tenancy };
     const view = await peek("realestate.php?resource=tenancies", sc);
@@ -1239,6 +1248,11 @@
       response: { ok: true, offline: true, message: "Tenancy created (saved offline).", tenancies: patched.tenancies || [tenancy] },
     };
   };
+
+  BUILDERS["realestate.tenancy_lease"] = async (op, f) => ({
+    derived: { tenancy_id: Number(f.tenancy_id || 0), end_date: f.end_date || null }, status: 200, label: `Lease end: ${f.end_date || "none"}`,
+    response: { ok: true, offline: true, message: "Lease end date saved (saved offline)." },
+  });
 
   BUILDERS["realestate.tenancy_end"] = async (op, f, sc) => {
     const tenancy_id = Number(f.tenancy_id || 0);

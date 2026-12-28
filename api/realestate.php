@@ -808,6 +808,7 @@ try {
         $customerId = (int) ($_POST['customer_id'] ?? 0);
         $startDate = trim((string) ($_POST['start_date'] ?? date('Y-m-d')));
         $deposit = round((float) ($_POST['deposit'] ?? 0), 2);
+        $leaseEnd = lease_end_date((string) ($_POST['end_date'] ?? ''), $startDate);
         $notes = trim((string) ($_POST['notes'] ?? ''));
 
         $unit = fetch_or_404($pdo, 'tbl_property_units', $businessId, $unitId, 'Unit');
@@ -827,12 +828,12 @@ try {
         $pdo->beginTransaction();
         try {
             $ins = $pdo->prepare(
-                'INSERT INTO tbl_tenancies (business_id, property_id, unit_id, customer_id, charge_type, rate, start_date, deposit, status, notes)
-                 VALUES (:bid, :pid, :uid, :cid, :ct, :rate, :start, :dep, "active", :notes)'
+                'INSERT INTO tbl_tenancies (business_id, property_id, unit_id, customer_id, charge_type, rate, start_date, end_date, deposit, status, notes)
+                 VALUES (:bid, :pid, :uid, :cid, :ct, :rate, :start, :end, :dep, "active", :notes)'
             );
             $ins->execute([
                 ':bid' => $businessId, ':pid' => (int) $unit['property_id'], ':uid' => $unitId, ':cid' => $customerId,
-                ':ct' => $chargeType, ':rate' => $rate, ':start' => $startDate, ':dep' => $deposit, ':notes' => $notes !== '' ? $notes : null,
+                ':ct' => $chargeType, ':rate' => $rate, ':start' => $startDate, ':end' => $leaseEnd, ':dep' => $deposit, ':notes' => $notes !== '' ? $notes : null,
             ]);
             $pdo->prepare('UPDATE tbl_property_units SET status = "occupied" WHERE id = :id AND business_id = :bid')->execute([':id' => $unitId, ':bid' => $businessId]);
             $pdo->commit();
@@ -848,6 +849,20 @@ try {
             'units' => load_units($pdo, $businessId),
             'summary' => load_summary($pdo, $businessId),
         ]);
+    }
+
+    // Sets, renews or clears the agreed lease end. While a tenancy is active, end_date is that date;
+    // ending the tenancy replaces it with the day the tenant left. Rent runs until then, whatever the lease says.
+    if ($action === 'tenancy_lease') {
+        $id = (int) ($_POST['tenancy_id'] ?? 0);
+        $tenancy = fetch_or_404($pdo, 'tbl_tenancies', $businessId, $id, 'Tenancy');
+        if ($tenancy['status'] !== 'active') {
+            respond(422, ['ok' => false, 'message' => 'This tenancy has ended.']);
+        }
+        $leaseEnd = lease_end_date((string) ($_POST['end_date'] ?? ''), (string) $tenancy['start_date']);
+        $pdo->prepare('UPDATE tbl_tenancies SET end_date = :end WHERE id = :id AND business_id = :bid AND status = "active"')
+            ->execute([':end' => $leaseEnd, ':id' => $id, ':bid' => $businessId]);
+        respond(200, ['ok' => true, 'message' => $leaseEnd ? 'Lease end date saved.' : 'Lease has no fixed end.']);
     }
 
     if ($action === 'tenancy_end') {

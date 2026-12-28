@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=178">
-  <script src="/assets/js/offline.js?v=9"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=180">
+  <script src="/assets/js/offline.js?v=10"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -75,6 +75,12 @@
           </div>
           <span class="pos-banner-btn" data-upcoming-badge style="background:#ffffff;color:#1d4ed8;font-weight:800;">View &rarr;</span>
         </button>
+      </section>
+
+      <!-- Leases that end within 30 days or have already ended -->
+      <section class="re-section" hidden data-leases-ending style="margin-top:20px;">
+        <h2 class="re-title">Leases to renew</h2>
+        <div class="re-lines" data-leases-ending-list></div>
       </section>
 
       <!-- Properties List Section -->
@@ -263,12 +269,10 @@
         <span class="topbar-spacer" aria-hidden="true"></span>
       </header>
       <div class="fullscreen-body" style="padding:16px;">
-        <div style="background:#fff;border:1px solid var(--color-line);border-radius:12px;padding:14px;margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <strong data-td-tenant style="font-size:1.05rem;color:var(--color-navy);">-</strong>
-            <span class="badge-stock" data-td-status>Active</span>
-          </div>
-          <div style="font-size:0.82rem;color:var(--color-muted);margin-top:4px;" data-td-meta>-</div>
+        <div class="td-head">
+          <strong data-td-tenant>-</strong>
+          <span class="td-meta" data-td-meta>-</span>
+          <span class="badge-stock" data-td-status>Active</span>
         </div>
 
         <section class="stock-kpi-grid tenancy-detail-kpis" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
@@ -277,7 +281,7 @@
           <div class="stock-kpi-card"><span class="kpi-label">Balance Owed</span><strong class="kpi-val" data-td-balance>-</strong></div>
           <div class="stock-kpi-card"><span class="kpi-label">Paid Until</span><strong class="kpi-val" data-td-paiduntil>-</strong></div>
           <div class="stock-kpi-card"><span class="kpi-label">Status / Due</span><strong class="kpi-val" data-td-remaining>-</strong></div>
-          <div class="stock-kpi-card" style="grid-column:1 / -1;background:#eff6ff;border-color:#bfdbfe;"><span class="kpi-label" style="color:#1e40af;">Next Payment Date</span><strong class="kpi-val" data-td-next-payment style="color:#1d4ed8;font-size:0.95rem;">-</strong></div>
+          <div class="stock-kpi-card td-next" style="grid-column:1 / -1;background:#eff6ff;border-color:#bfdbfe;"><span class="kpi-label" style="color:#1e40af;">Next Payment Date</span><strong class="kpi-val" data-td-next-payment style="color:#1d4ed8;font-size:0.95rem;">-</strong></div>
         </section>
 
         <!-- Unit details: Utilities & Amenities -->
@@ -295,6 +299,7 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
           <button class="btn btn-primary full" type="button" data-td-record>Record Rent</button>
           <button class="btn btn-outline full" type="button" data-td-remind>Send Reminder</button>
+          <button class="btn btn-outline full" type="button" data-td-lease hidden style="grid-column:1 / -1;">Set lease end</button>
           <button class="btn btn-danger-outline full" type="button" data-td-end hidden style="grid-column:1 / -1;">End Tenancy</button>
         </div>
 
@@ -494,12 +499,49 @@
           <span>Start Date <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
           <input type="date" name="start_date" required>
         </label>
+        <div class="form-field">
+          <label for="re-new-lease-end">Lease ends (optional)</label>
+          <span class="re-chips" data-lease-chips>
+            <button type="button" class="btn btn-outline btn-sm" data-months="3">3 months</button>
+            <button type="button" class="btn btn-outline btn-sm" data-months="6">6 months</button>
+            <button type="button" class="btn btn-outline btn-sm" data-months="12">1 year</button>
+          </span>
+          <input type="date" name="end_date" id="re-new-lease-end">
+        </div>
         <label class="form-field">
           <span>Notes</span>
           <textarea name="notes" rows="2" placeholder="Optional details..."></textarea>
         </label>
         <p class="inline-error" hidden data-tenancy-form-error></p>
         <button class="btn btn-primary full" type="submit" data-tenancy-form-submit>Start Tenancy</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Modal: Lease end date -->
+  <div class="fullscreen-modal" hidden data-lease-form-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-lease-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-lease-form-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="re-lease-title" data-lease-form-title>Lease end</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <form class="fullscreen-body" data-lease-form novalidate>
+        <p data-lease-form-info style="margin:0;color:var(--color-muted);font-size:0.9rem;"></p>
+        <div class="form-field">
+          <label for="re-lease-end" data-lease-form-label>Lease ends</label>
+          <span class="re-chips" data-lease-chips>
+            <button type="button" class="btn btn-outline btn-sm" data-months="3">3 months</button>
+            <button type="button" class="btn btn-outline btn-sm" data-months="6">6 months</button>
+            <button type="button" class="btn btn-outline btn-sm" data-months="12">1 year</button>
+          </span>
+          <input type="date" name="end_date" id="re-lease-end">
+          <small style="color:var(--color-muted);">Leave empty if there is no fixed end. The tenant stays, and rent keeps counting, until you end the tenancy.</small>
+        </div>
+        <p class="inline-error" hidden data-lease-form-error></p>
+        <button class="btn btn-primary full" type="submit" data-lease-form-submit>Save</button>
       </form>
     </section>
   </div>
@@ -755,6 +797,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=222" defer></script>
+  <script src="/assets/js/app.js?v=224" defer></script>
 </body>
 </html>

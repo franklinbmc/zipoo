@@ -10851,7 +10851,7 @@ const setupRealEstatePage = () => {
     if (upcomingListEl) {
       upcomingListEl.innerHTML = active.map((r) => {
         const math = r._math;
-        const contractDeadline = r.end_date ? ` • Contract End: ${formatDate(r.end_date)}` : "";
+        const contractDeadline = r.end_date ? ` • Lease ends ${formatDate(r.end_date)}` : "";
         return `
           <div class="re-card-item" style="display:flex;flex-direction:column;gap:10px;padding:14px;background:#fff;border:1px solid var(--color-line);border-radius:12px;margin-bottom:10px;cursor:pointer;" data-rent-open="${r.tenancy_id}">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
@@ -10933,6 +10933,31 @@ const setupRealEstatePage = () => {
   const unitTenancies = (unitId) => tenancyCache.filter((t) => sameId(t.unit_id, unitId));
   const currentTenancyOf = (unitId) => unitTenancies(unitId).find((t) => t.status === "active");
 
+  // The agreed lease end of someone still renting. Null when there is no fixed end.
+  const leaseInfo = (t) => {
+    const end = t?.status === "active" ? parseDate(t.end_date) : null;
+    if (!end) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((end - today) / 86400000);
+    const count = `${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"}`;
+    return { days, soon: days <= 30, text: days < 0 ? `Ended ${count} ago` : (days === 0 ? "Ends today" : `Ends in ${count}`) };
+  };
+
+  // Home: leases to renew, soonest first. The dashboard alert uses the same 30 days.
+  const renderLeasesEnding = () => {
+    const box = document.querySelector("[data-leases-ending]");
+    if (!box) return;
+    const list = tenancyCache.map((t) => ({ t, lease: leaseInfo(t) })).filter((x) => x.lease?.soon).sort((a, b) => a.lease.days - b.lease.days);
+    box.hidden = !list.length;
+    box.querySelector("[data-leases-ending-list]").innerHTML = list.map(({ t, lease }) => `
+      <button type="button" class="re-row" data-lease-open="${t.unit_id}" data-property="${t.property_id}">
+        <span><strong>${esc(t.tenant_name)}</strong><small>${esc(t.property_name)} • ${esc(t.unit_name)}</small></span>
+        <span class="re-row-end"><b class="${lease.days < 0 ? "re-owed" : ""}">${lease.text}</b><small>${formatDate(t.end_date)}</small></span>
+        ${lineArrow}
+      </button>`).join("");
+  };
+
   // One unit on one line: its name and who is in it. Opens the unit screen.
   const unitLine = (u) => {
     const tenancy = currentTenancyOf(u.id);
@@ -10996,6 +11021,7 @@ const setupRealEstatePage = () => {
     }
     const math = computeRentMath(tenancy);
     const phone = String(tenancy.tenant_phone || "").trim();
+    const lease = leaseInfo(tenancy);
     return `
       <div class="re-tenant">
         <div>
@@ -11008,6 +11034,10 @@ const setupRealEstatePage = () => {
         <div><dt>Owes now</dt><dd class="${math.balance > 0 ? "re-owed" : ""}">${fmt(math.balance)}</dd></div>
         <div><dt>Next rent due</dt><dd>${esc(math.expectedDateFormatted)}</dd></div>
       </dl>
+      <div class="re-lease${lease?.soon ? " soon" : ""}">
+        <span><small>Lease ends</small><strong>${lease ? formatDate(tenancy.end_date) : "No fixed end"}</strong>${lease?.soon ? `<em>${lease.text}</em>` : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-lease-edit="${tenancy.id}">${lease ? "Renew" : "Set date"}</button>
+      </div>
       <button type="button" class="btn btn-primary full" data-quick-pay="${tenancy.id}">Record rent</button>
       <div class="re-actions">
         <button type="button" class="btn btn-outline" data-remind-rent="${tenancy.id}">Send reminder</button>
@@ -11375,6 +11405,7 @@ const setupRealEstatePage = () => {
       renderTenancies(data.tenancies || []);
       renderHistory(data.payments || []);
       renderStaff(data.staff || []);
+      renderLeasesEnding();
       refreshOpenScreens();
     } catch {
       /* offline fallback */
@@ -11617,6 +11648,13 @@ const setupRealEstatePage = () => {
     } catch (err) { button.disabled = false; await showAppModal("Real Estate", err.message); }
   });
 
+  document.querySelector("[data-leases-ending]")?.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-lease-open]");
+    if (!row) return;
+    openPropertyDetail(row.dataset.property);
+    openUnitScreen(row.dataset.leaseOpen);
+  });
+
   // Unit screen actions
   document.querySelector("[data-unit-workspace-close]")?.addEventListener("click", () => { closeWorkspace(unitWorkspace); currentUnitId = null; });
   unitWorkspace?.querySelector(".re-tabs").addEventListener("keydown", (e) => {
@@ -11638,6 +11676,7 @@ const setupRealEstatePage = () => {
     if (data.quickPay) { openRentForm(data.quickPay); return; }
     if (data.remindRent) { openRentReminder(data.remindRent); return; }
     if (data.rentOpen) { openTenancyDetail(data.rentOpen); return; }
+    if (data.leaseEdit) { openLeaseForm(tenancyCache.find((t) => sameId(t.id, data.leaseEdit))); return; }
     try {
       if (data.tenancyEnd) {
         const tenancy = tenancyCache.find((t) => sameId(t.id, data.tenancyEnd));
@@ -11669,6 +11708,66 @@ const setupRealEstatePage = () => {
     } catch (err) { await showAppModal("Real Estate", err.message); }
   });
 
+  // Lease length buttons fill in the end date. A year from 1 January ends on 31 December.
+  const setupLeaseChips = (form, startOf) => {
+    if (!form) return () => {};
+    const end = form.elements.end_date;
+    let months = 0;
+    const show = () => form.querySelectorAll("[data-months]").forEach((b) => b.classList.toggle("active", Number(b.dataset.months) === months));
+    const fill = () => {
+      const start = startOf();
+      if (months && start) end.value = isoDate(addDays(addMonths(start, months), -1));
+      show();
+    };
+    form.querySelector("[data-lease-chips]").addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-months]");
+      if (chip) { months = Number(chip.dataset.months); fill(); }
+    });
+    end.addEventListener("input", () => { months = 0; show(); });
+    form.elements.start_date?.addEventListener("change", fill);
+    return () => { months = 0; show(); };
+  };
+
+  // Lease end date: set, renew or clear
+  const leaseFormModal = document.querySelector("[data-lease-form-modal]");
+  const leaseForm = document.querySelector("[data-lease-form]");
+  const leaseFormError = document.querySelector("[data-lease-form-error]");
+  let leaseTenancy = null;
+  // A renewal runs on from the day after the current lease.
+  const resetLeaseChips = setupLeaseChips(leaseForm, () => {
+    const end = parseDate(leaseTenancy?.end_date);
+    return end ? addDays(end, 1) : parseDate(isoDate(new Date()));
+  });
+  const openLeaseForm = (tenancy) => {
+    if (!tenancy || !leaseForm) return;
+    leaseTenancy = tenancy;
+    const lease = leaseInfo(tenancy);
+    leaseForm.reset();
+    resetLeaseChips();
+    leaseFormError.hidden = true;
+    document.querySelector("[data-lease-form-title]").textContent = lease ? "Renew lease" : "Set lease end";
+    document.querySelector("[data-lease-form-label]").textContent = lease ? "New lease end" : "Lease ends";
+    document.querySelector("[data-lease-form-info]").textContent = `${tenancy.tenant_name} • ${tenancy.property_name}, ${tenancy.unit_name}. ${lease ? `The lease ${lease.days < 0 ? "ended" : "ends"} on ${formatDate(tenancy.end_date)}.` : "No end date is set."}`;
+    leaseForm.elements.end_date.value = tenancy.end_date || "";
+    leaseFormModal.hidden = false;
+  };
+  document.querySelector("[data-lease-form-close]")?.addEventListener("click", () => { leaseFormModal.hidden = true; });
+  leaseForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submit = leaseForm.querySelector("[data-lease-form-submit]");
+    const end = leaseForm.elements.end_date.value;
+    leaseFormError.hidden = true;
+    submit.disabled = true;
+    try {
+      if (end && end < leaseTenancy.start_date) throw new Error("The lease cannot end before it starts.");
+      await postAction({ action: "tenancy_lease", tenancy_id: leaseTenancy.id, end_date: end });
+      await loadAll();
+      if (!tenancyDetailWorkspace.hidden) await openTenancyDetail(leaseTenancy.id);
+      leaseFormModal.hidden = true;
+    } catch (err) { leaseFormError.textContent = err.message; leaseFormError.hidden = false; }
+    finally { submit.disabled = false; }
+  });
+
   // 3. Tenancy Form
   const tenancyFormModal = document.querySelector("[data-tenancy-form-modal]");
   const tenancyForm = document.querySelector("[data-tenancy-form]");
@@ -11684,8 +11783,10 @@ const setupRealEstatePage = () => {
   const tenancyFormSubmit = document.querySelector("[data-tenancy-form-submit]");
   let vacantUnitsCache = [];
 
+  const resetTenancyChips = setupLeaseChips(tenancyForm, () => parseDate(tenancyForm.elements.start_date.value));
   const openTenancyForm = async (preselectedUnitId = "") => {
     tenancyForm?.reset();
+    resetTenancyChips();
     if (tenancyFormError) tenancyFormError.hidden = true;
     if (newTenantFields) newTenantFields.hidden = true;
     if (tenancyForm) tenancyForm.elements.start_date.value = todayStr();
@@ -11756,6 +11857,9 @@ const setupRealEstatePage = () => {
     if (!unitId) { if (tenancyFormError) { tenancyFormError.textContent = "Select a vacant unit."; tenancyFormError.hidden = false; } return; }
     if (tenancyFormSubmit) tenancyFormSubmit.disabled = true;
     try {
+      const leaseEnd = tenancyForm.elements.end_date.value;
+      // Checked first, so that a wrong date does not leave a new tenant behind without a tenancy.
+      if (leaseEnd && leaseEnd < (tenancyForm.elements.start_date.value || todayStr())) throw new Error("The lease cannot end before it starts.");
       let customerId = tenancyTenantSel.value;
       if (customerId === "__new__") {
         const nm = newTenantName.value.trim();
@@ -11770,6 +11874,7 @@ const setupRealEstatePage = () => {
       b.set("unit_id", unitId);
       b.set("customer_id", customerId);
       b.set("start_date", tenancyForm.elements.start_date.value || todayStr());
+      b.set("end_date", leaseEnd);
       b.set("deposit", String(num(tenancyForm.elements.deposit?.value || 0)));
       b.set("notes", tenancyForm.elements.notes.value.trim());
       await api({ body: b });
@@ -11964,7 +12069,7 @@ const setupRealEstatePage = () => {
     if (tdTitle) tdTitle.textContent = t.tenant_name;
     if (tdTenant) tdTenant.textContent = t.tenant_name;
     if (tdStatus) { tdStatus.textContent = active ? "Active" : "Ended"; tdStatus.className = `badge-stock ${active ? "in-stock" : "out-of-stock"}`; }
-    if (tdMeta) tdMeta.textContent = [`${t.property_name} • ${t.unit_name}`, t.tenant_phone, `from ${formatDate(t.start_date)}`].filter(Boolean).join(" • ");
+    if (tdMeta) tdMeta.textContent = [`${t.property_name} • ${t.unit_name}`, t.tenant_phone, `from ${formatDate(t.start_date)}`, active ? (t.end_date ? `lease ends ${formatDate(t.end_date)}` : "") : (t.end_date ? `left ${formatDate(t.end_date)}` : "")].filter(Boolean).join(" • ");
     if (tdRate) tdRate.textContent = `${fmt(t.rate)}${chargeLabel(t.charge_type)}`;
     if (tdTotal) tdTotal.textContent = fmt(t.total_paid || 0);
     const tdNextPayment = document.querySelector("[data-td-next-payment]");
@@ -11983,6 +12088,8 @@ const setupRealEstatePage = () => {
     }
     if (tdRecordBtn) tdRecordBtn.hidden = !active && !(math.balance > 0);
     if (tdEndBtn) tdEndBtn.hidden = !active;
+    const tdLeaseBtn = document.querySelector("[data-td-lease]");
+    if (tdLeaseBtn) { tdLeaseBtn.hidden = !active; tdLeaseBtn.textContent = t.end_date ? "Renew lease" : "Set lease end"; }
 
     // Unit Utilities & Amenities in Tenancy Detail
     const tdUnitDetails = document.querySelector("[data-td-unit-details]");
@@ -12020,11 +12127,9 @@ const setupRealEstatePage = () => {
         const period = ZipooDates.text(pmt.period_label);
         const sub = [period, `paid ${formatDate(pmt.paid_date)}`, pmt.account_name].filter(Boolean).map(esc).join(" • ");
         return `
-          <div class="settings-list-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;margin-bottom:6px;">
-            <div style="min-width:0;text-align:left;">
-              <div style="font-weight:700;color:var(--color-navy);font-size:0.88rem;">${fmt(pmt.amount)}</div>
-              <div style="font-size:0.75rem;color:var(--color-muted);">${sub}</div>
-            </div>
+          <div class="td-payment">
+            <strong>${fmt(pmt.amount)}</strong>
+            <span class="td-meta">${sub}</span>
             <button type="button" class="btn btn-danger-outline btn-sm" data-td-payment-delete="${pmt.id}" aria-label="Delete">${svgMarkup("close", { size: 14 })}</button>
           </div>`;
       }).join("");
@@ -12044,6 +12149,7 @@ const setupRealEstatePage = () => {
     loadAll();
   });
   tdRecordBtn?.addEventListener("click", () => { if (currentTenancyDetail) openRentForm(String(currentTenancyDetail.id)); });
+  document.querySelector("[data-td-lease]")?.addEventListener("click", () => openLeaseForm(currentTenancyDetail));
   tdEndBtn?.addEventListener("click", async () => {
     if (!currentTenancyDetail) return;
     const ok = await showConfirmModal({ title: "End tenancy", message: "End this tenancy? The unit will be marked vacant.", confirmLabel: "End tenancy", danger: true });
@@ -13019,7 +13125,7 @@ const ACCESS_RULES = [
   ['[data-open-create-account], [data-acc-transfer], [data-acc-edit], [data-acc-setdefault], [data-acc-delete]', "owner"],
   // Rentals
   [`[data-open-create-property], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-delete],
-    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
+    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
     [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
   // Settings, with the headings of groups that would be left empty
   ['[data-open-smtp-settings]', "settings.smtp.manage"],

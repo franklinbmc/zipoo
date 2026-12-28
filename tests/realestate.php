@@ -43,4 +43,15 @@ $check('rest of a part payment and the next month', ['start' => '2026-10-01', 'e
     rent_payment_period('2026-10-01', 300000, 'monthly', 50000, 550000));
 $check('no rent', null, rent_payment_period('2026-10-01', 0, 'monthly', 0, 50000));
 
+$check('no fixed lease end', null, lease_end_date(' ', '2026-10-01'));
+$check('lease end', '2027-09-30', lease_end_date('2027-09-30', '2026-10-01'));
+foreach (['2026-09-30', '2027-02-30', 'soon'] as $bad) {
+    try {
+        lease_end_date($bad, '2026-10-01');
+    } catch (DomainException) {
+        continue;
+    }
+    throw new RuntimeException('Invalid lease end accepted: ' . $bad);
+}
+
 echo "Real estate tests passed.\n";

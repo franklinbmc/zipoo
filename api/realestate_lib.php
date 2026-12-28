@@ -203,6 +203,17 @@ function compute_tenancy_rent_math(string $startDate, float $rate, string $charg
     ];
 }
 
+/** The agreed last day of a lease, or null when there is no fixed end. */
+function lease_end_date(string $value, string $startDate): ?string
+{
+    $value = trim($value);
+    if ($value === '') return null;
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    if (!$date || $date->format('Y-m-d') !== $value) throw new DomainException('Enter a valid lease end date.');
+    if ($value < $startDate) throw new DomainException('The lease cannot end before it starts.');
+    return $value;
+}
+
 /** The period a new payment settles, counted on from what was already paid. Null for a unit without rent. */
 function rent_payment_period(string $startDate, float $rate, string $chargeType, float $paidBefore, float $amount): ?array
 {

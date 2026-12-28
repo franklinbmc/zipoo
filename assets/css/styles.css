@@ -5757,6 +5757,7 @@ button.settings-list-row:focus-visible {
 [data-property-form-modal] .fullscreen-body,
 [data-unit-form-modal] .fullscreen-body,
 [data-tenancy-form-modal] .fullscreen-body,
+[data-lease-form-modal] .fullscreen-body,
 [data-rent-form-modal] .fullscreen-body,
 [data-staff-form-modal] .fullscreen-body,
 [data-tenancy-detail-workspace] .fullscreen-body,
@@ -5790,6 +5791,7 @@ button.settings-list-row:focus-visible {
 [data-property-form-modal],
 [data-unit-form-modal],
 [data-tenancy-form-modal],
+[data-lease-form-modal],
 [data-staff-form-modal] {
   z-index: 70;
 }
@@ -8639,6 +8641,17 @@ html[data-theme="dark"] .re-owed { color: #ff8b9c; }
 .re-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
 .re-facts dd { margin: 2px 0 0; font-size: 1.02rem; font-weight: 800; }
 .re-facts dd:not(.re-owed) { color: var(--color-navy); }
+.re-lease { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--color-line); border-radius: 10px; }
+.re-lease.soon { border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.1); }
+.re-lease span { display: grid; gap: 2px; min-width: 0; }
+.re-lease small,
+.re-lease em { color: var(--color-muted); font-size: 0.82rem; font-style: normal; }
+.re-lease strong { color: var(--color-navy); font-size: 0.95rem; }
+.re-lease.soon em { color: #a85a04; font-weight: 700; }
+html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
+.re-row-end b.re-owed { color: var(--color-danger); }
+.re-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 8px; }
+.re-chips .btn.active { border-color: var(--color-blue); background: var(--color-blue); color: #fff; }
 .re-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .re-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-line); }
 .re-tabs button { flex: 1; min-height: 44px; padding: 8px 4px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--color-muted); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
@@ -8654,4 +8667,25 @@ html[data-theme="dark"] .re-owed { color: #ff8b9c; }
 .re-archive summary { padding: 10px 2px; color: var(--color-muted); font-size: 0.88rem; font-weight: 700; cursor: pointer; }
 @media (max-width: 640px) {
   [data-realestate-page] .stock-kpi-grid { grid-template-columns: 1fr 1fr; }
+}
+
+/* Tenant screen: details sit under the name on a phone, and on the right on a PC */
+.td-head,
+.td-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; border: 1px solid var(--color-line); background: var(--color-surface); }
+.td-head { margin-bottom: 14px; padding: 14px; border-radius: 12px; }
+.td-payment { margin-bottom: 6px; padding: 10px 14px; border-radius: 10px; }
+.td-head strong { color: var(--color-navy); font-size: 1.05rem; overflow-wrap: anywhere; }
+.td-payment strong { color: var(--color-navy); font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.td-meta { color: var(--color-muted); font-size: 0.82rem; }
+.td-head .td-meta { grid-row: 2; grid-column: 1 / -1; }
+.td-payment .td-meta { grid-row: 2; grid-column: 1; }
+.td-payment .btn { grid-row: 1 / 3; grid-column: 2; }
+@media (min-width: 768px) {
+  .td-head,
+  .td-payment { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .td-head .td-meta,
+  .td-payment .td-meta { grid-row: 1; grid-column: 2; text-align: right; }
+  .td-head .badge-stock,
+  .td-payment .btn { grid-row: 1; grid-column: 3; }
+  .stock-kpi-card.td-next { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
 }
