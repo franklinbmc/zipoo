@@ -97,4 +97,13 @@ foreach ([true, false] as $thermal) {
     $check('receipt escapes names', false, str_contains($page, 'A <b>'));
 }
 
+$deposit = ['number' => 'D-00007', 'kind' => 'returned', 'date' => '2026-12-28', 'tenant' => 'A <b>', 'phone' => '', 'property' => 'Flats', 'unit' => '1', 'account' => 'Cash',
+    'amount' => 100000.0, 'totals' => ['received' => 300000.0, 'rent' => 150000.0, 'kept' => 50000.0, 'returned' => 100000.0], 'reasons' => 'Broken <i>', 'held' => 0.0];
+$page = deposit_receipt_html($deposit, ['business_name' => 'Shop & Co'], true);
+foreach (['Deposit return D-00007', 'TZS 300,000', 'TZS 150,000', 'TZS 50,000', 'Broken &lt;i&gt;', 'A &lt;b&gt;', 'Tenant signature'] as $text) {
+    $check('deposit receipt has ' . $text, true, str_contains($page, $text));
+}
+$page = deposit_receipt_html(['kind' => 'received', 'held' => 300000.0] + $deposit, ['business_name' => 'Shop'], false);
+$check('deposit receipt says it is not rent', [true, false], [str_contains($page, 'It is not rent'), str_contains($page, 'Used for rent')]);
+
 echo "Real estate tests passed.\n";

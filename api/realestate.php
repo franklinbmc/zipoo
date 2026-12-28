@@ -587,26 +587,28 @@ try {
             respond(200, ['ok' => true, 'payments' => load_payments($pdo, $businessId, (int) ($_GET['unit_id'] ?? 0))]);
         }
 
-        // One payment's receipt: a page to preview and print, or a PDF to share.
+        // One rent payment's or deposit entry's receipt: a page to preview and print, or a PDF to share.
         if ($resource === 'receipt') {
             require_once __DIR__ . '/rent_receipt_lib.php';
             require_once __DIR__ . '/print_lib.php';
             require_once __DIR__ . '/laundry_print_lib.php';
-            $receipt = rent_receipt($pdo, $businessId, (int) ($_GET['payment_id'] ?? 0));
+            $isDeposit = isset($_GET['deposit_id']);
+            $receipt = $isDeposit ? deposit_receipt($pdo, $businessId, (int) $_GET['deposit_id']) : rent_receipt($pdo, $businessId, (int) ($_GET['payment_id'] ?? 0));
             if (!$receipt) {
                 respond(404, ['ok' => false, 'message' => 'Payment not found.']);
             }
+            $html = $isDeposit ? 'deposit_receipt_html' : 'rent_receipt_html';
             $biz = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id = :bid LIMIT 1');
             $biz->execute([':bid' => $businessId]);
             $business = ($biz->fetch(PDO::FETCH_ASSOC) ?: []) + ['logo' => business_logo($pdo, $businessId)];
             if (($_GET['format'] ?? '') === 'pdf') {
-                $pdf = laundry_print_pdf(rent_receipt_html($receipt, $business, false));
+                $pdf = laundry_print_pdf($html($receipt, $business, false));
                 header('Content-Type: application/pdf');
                 header('Content-Disposition: inline; filename="' . $receipt['number'] . '.pdf"');
                 echo $pdf;
             } else {
                 header('Content-Type: text/html; charset=utf-8');
-                echo rent_receipt_html($receipt, $business, business_printer($pdo, $businessId) === 'thermal');
+                echo $html($receipt, $business, business_printer($pdo, $businessId) === 'thermal');
             }
             exit;
         }
@@ -1095,13 +1097,16 @@ try {
             $entries = load_deposits($pdo, $businessId, $id)[$id] ?? [];
             $held = deposit_held($entries);
             $who = $tenancy['tenant_name'] . ($tenancy['unit_name'] ? ', ' . $tenancy['unit_name'] : '');
-            $add = static function (string $kind, float $amount, ?string $notes = null, ?int $paymentId = null) use ($pdo, $businessId, $userId, $id, $date, $accountId, $who): void {
+            $add = static function (string $kind, float $amount, ?string $notes = null, ?int $paymentId = null) use ($pdo, $businessId, $userId, $id, $date, $accountId, $who): int {
                 $moves = $kind === 'received' || $kind === 'returned' ? $accountId : null;
                 $txnId = $moves === null ? null : post_account_txn($pdo, $businessId, $moves, $kind === 'received' ? 'in' : 'out', $kind === 'received' ? 'deposit' : 'withdrawal',
                     $amount, 'TENANT_DEPOSIT', (string) $id, ($kind === 'received' ? 'Tenant deposit: ' : 'Tenant deposit returned: ') . $who, $userId);
                 $pdo->prepare('INSERT INTO tbl_tenancy_deposits (business_id, tenancy_id, kind, amount, entry_date, account_id, account_txn_id, rent_payment_id, notes, created_by)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([$businessId, $id, $kind, $amount, $date, $moves, $txnId, $paymentId, $notes, $userId]);
+                return (int) $pdo->lastInsertId();
             };
+            // The entry whose receipt opens after saving. A settlement ends with its fullest one.
+            $receiptId = null;
 
             if ($action === 'deposit_receive') {
                 if ($tenancy['status'] !== 'active') throw new DomainException('This tenancy has ended.');
@@ -1111,7 +1116,7 @@ try {
                 if ($amount == 0 && $agreed === round((float) $tenancy['deposit'], 2)) throw new DomainException('Enter the amount received.');
                 if (round($held + $amount, 2) > $agreed) throw new DomainException('That is more than the agreed deposit.');
                 $pdo->prepare('UPDATE tbl_tenancies SET deposit = :dep WHERE id = :id AND business_id = :bid')->execute([':dep' => $agreed, ':id' => $id, ':bid' => $businessId]);
-                if ($amount > 0) $add('received', $amount);
+                if ($amount > 0) $receiptId = $add('received', $amount);
                 $message = $amount > 0 ? 'Deposit recorded.' : 'Agreed deposit saved.';
             } elseif ($action === 'deposit_settle') {
                 $rent = $money('rent');
@@ -1132,16 +1137,16 @@ try {
                     $pdo->prepare('INSERT INTO tbl_rent_payments (business_id, tenancy_id, unit_id, property_id, customer_id, amount, period_label, period_start, period_end, paid_date, notes, created_by, from_deposit)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "From deposit", ?, 1)')->execute([$businessId, $id, (int) $tenancy['unit_id'], (int) $tenancy['property_id'],
                         (int) $tenancy['customer_id'], $rent, $label, $period['start'] ?? null, $period['end'] ?? null, $date, $userId]);
-                    $add('rent', $rent, $label, (int) $pdo->lastInsertId());
+                    $receiptId = $add('rent', $rent, $label, (int) $pdo->lastInsertId());
                 }
-                if ($kept > 0) $add('kept', $kept, $reason);
+                if ($kept > 0) $receiptId = $add('kept', $kept, $reason);
                 if ($returned > 0) {
                     if ($accountId !== null) {
                         $pdo->prepare('SELECT id FROM tbl_accounts WHERE id = ? FOR UPDATE')->execute([$accountId]);
                         $balance = account_balance($pdo, $businessId, $accountId);
                         if ($returned > $balance) throw new DomainException('That account has only ' . number_format($balance, 0) . '. Choose another account.');
                     }
-                    $add('returned', $returned);
+                    $receiptId = $add('returned', $returned);
                 }
                 $message = 'Deposit saved.';
             } else {
@@ -1168,7 +1173,7 @@ try {
             if ($e instanceof DomainException) respond(422, ['ok' => false, 'message' => $e->getMessage()]);
             throw $e;
         }
-        respond(200, ['ok' => true, 'message' => $message]);
+        respond(200, ['ok' => true, 'message' => $message, 'receipt_id' => $receiptId]);
     }
 
     // ---------- Tenant quick-create (into tbl_customers) ----------

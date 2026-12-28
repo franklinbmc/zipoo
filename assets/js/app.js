@@ -12114,8 +12114,9 @@ const setupRealEstatePage = () => {
     document.querySelector("[data-deposit-list-wrap]").hidden = !entries.length;
     document.querySelector("[data-deposit-list]").innerHTML = entries.map((d) => `
       <div class="re-lease">
-        <span><small>${kinds[d.kind] || esc(d.kind)} • ${formatDate(d.date)}${d.account_name ? ` • ${esc(d.account_name)}` : ""}</small><strong>${fmt(d.amount)}</strong>${d.notes ? `<em>${esc(ZipooDates.text(d.notes))}</em>` : ""}</span>
-        ${d.pending_sync ? "<em>Not sent yet</em>" : `<button type="button" class="btn btn-danger-outline btn-sm" data-deposit-remove="${d.id}">Remove</button>`}
+        <span><small>${kinds[d.kind] || esc(d.kind)} • <time style="white-space:nowrap;">${formatDate(d.date)}</time>${d.account_name ? ` • ${esc(d.account_name)}` : ""}</small><strong>${fmt(d.amount)}</strong>${d.notes ? `<em>${esc(ZipooDates.text(d.notes))}</em>` : ""}</span>
+        ${d.pending_sync ? "<em>Not sent yet</em>" : `<div class="re-lease-actions"><button type="button" class="btn btn-outline btn-sm" data-deposit-receipt="${d.id}">Receipt</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" data-deposit-remove="${d.id}">Remove</button></div>`}
       </div>`).join("");
     updateDepositHint();
   };
@@ -12136,10 +12137,11 @@ const setupRealEstatePage = () => {
     if (t && depositInfo(t).held > 0) openDepositForm(t);
   };
   const saveDeposit = async (body) => {
-    await postAction({ tenancy_id: depositTenancy.id, ...body });
+    const saved = await postAction({ tenancy_id: depositTenancy.id, ...body });
     await loadAll();
     if (!tenancyDetailWorkspace.hidden) await openTenancyDetail(depositTenancy.id);
     depositTenancy = tenancyCache.find((t) => sameId(t.id, depositTenancy.id)) || depositTenancy;
+    return saved;
   };
   ["agreed", "amount", "rent", "kept", "returned"].forEach((name) => attachThousandsFormatting(depositFields?.[name]));
   depositForm?.addEventListener("input", (e) => {
@@ -12177,19 +12179,22 @@ const setupRealEstatePage = () => {
     depositError.hidden = true;
     submit.disabled = true;
     try {
+      let saved;
       if (depositMode === "receive") {
         if (!(value("amount") > 0) && value("agreed") === agreed) throw new Error("Enter the amount received.");
         if (Math.round((held + value("amount")) * 100) > Math.round(value("agreed") * 100)) throw new Error("That is more than the agreed deposit.");
-        await saveDeposit({ action: "deposit_receive", agreed: value("agreed"), amount: value("amount"), ...common });
+        saved = await saveDeposit({ action: "deposit_receive", agreed: value("agreed"), amount: value("amount"), ...common });
       } else {
         const total = value("rent") + value("kept") + value("returned");
         if (!(total > 0)) throw new Error("Enter how much to return, use for rent or keep.");
         if (Math.round(total * 100) > Math.round(held * 100)) throw new Error("That is more than the deposit held.");
         if (value("rent") > computeRentMath(depositTenancy).balance) throw new Error("That is more than the rent owed.");
         if (value("kept") > 0 && !depositFields.reason.value.trim()) throw new Error("Write why you are keeping part of the deposit.");
-        await saveDeposit({ action: "deposit_settle", rent: value("rent"), kept: value("kept"), reason: depositFields.reason.value.trim(), returned: value("returned"), ...common });
+        saved = await saveDeposit({ action: "deposit_settle", rent: value("rent"), kept: value("kept"), reason: depositFields.reason.value.trim(), returned: value("returned"), ...common });
       }
       depositModal.hidden = true;
+      // One saved offline has no number yet, so its receipt waits until it is sent.
+      if (saved?.receipt_id) openReceipt(saved.receipt_id, "deposit");
     } catch (err) { depositError.textContent = err.message; depositError.hidden = false; }
     finally { submit.disabled = false; }
   });
@@ -12456,7 +12461,7 @@ const setupRealEstatePage = () => {
     finally { if (rentFormSubmit) rentFormSubmit.disabled = false; }
   });
 
-  // Rent receipt: preview, print, and share or download as a PDF
+  // Rent and deposit receipts: preview, print, and share or download as a PDF
   const receiptModal = document.querySelector("[data-receipt-modal]");
   const receiptNote = document.querySelector("[data-receipt-note]");
   const receiptFrame = document.querySelector("[data-receipt-frame]");
@@ -12465,6 +12470,7 @@ const setupRealEstatePage = () => {
   let receiptRun = 0;
   let receiptUrl = "";
   let receiptFile = null;
+  let receiptTitle = "";
   const canShareFile = (file) => { try { return !!navigator.canShare?.({ files: [file] }); } catch { return false; } };
   const closeReceipt = () => {
     receiptRun += 1;
@@ -12474,9 +12480,13 @@ const setupRealEstatePage = () => {
     receiptUrl = "";
     receiptFile = null;
   };
-  const openReceipt = async (id) => {
+  const openReceipt = async (id, kind = "rent") => {
     if (!receiptModal) return;
     closeReceipt();
+    const deposit = kind === "deposit";
+    receiptTitle = deposit ? "Deposit receipt" : "Rent receipt";
+    document.querySelector("[data-receipt-title]").textContent = receiptTitle;
+    receiptFrame.title = receiptTitle;
     const run = receiptRun;
     const note = (text) => { receiptNote.textContent = text; receiptNote.hidden = !text; };
     receiptFrame.hidden = true;
@@ -12488,10 +12498,10 @@ const setupRealEstatePage = () => {
     if (Number(id) >= 1000000000000) { note("This payment was saved offline. Its receipt will be ready once it has synced."); return; }
     note("Preparing the receipt...");
     const load = async (format, type) => {
-      const res = await fetch(`/api/realestate.php?resource=receipt&payment_id=${encodeURIComponent(id)}&format=${format}`, { cache: "no-store" });
+      const res = await fetch(`/api/realestate.php?resource=receipt&${deposit ? "deposit_id" : "payment_id"}=${encodeURIComponent(id)}&format=${format}`, { cache: "no-store" });
       if (res.ok && (res.headers.get("Content-Type") || "").includes(type)) return res.blob();
       const data = await res.json().catch(() => ({}));
-      throw new Error(res.status === 503 || data.offline || res.ok ? "Receipts need an internet connection. The payment is saved, so you can open its receipt later." : (data.message || "Could not prepare the receipt."));
+      throw new Error(res.status === 503 || data.offline || res.ok ? "Receipts need an internet connection. The record is saved, so you can open its receipt later." : (data.message || "Could not prepare the receipt."));
     };
     // The PDF is fetched ahead, because phones only allow sharing straight after a tap.
     const pdf = load("pdf", "application/pdf");
@@ -12506,7 +12516,7 @@ const setupRealEstatePage = () => {
       note("");
       const blob = await pdf;
       if (run !== receiptRun) return;
-      receiptFile = new File([blob], `rent-receipt-${id}.pdf`, { type: "application/pdf" });
+      receiptFile = new File([blob], `${deposit ? "deposit" : "rent"}-receipt-${id}.pdf`, { type: "application/pdf" });
       receiptShare.textContent = canShareFile(receiptFile) ? "Share" : "Download PDF";
       receiptShare.disabled = false;
     } catch (err) { if (run === receiptRun) note(err.message); }
@@ -12516,7 +12526,7 @@ const setupRealEstatePage = () => {
   receiptShare?.addEventListener("click", async () => {
     if (!receiptFile) return;
     if (canShareFile(receiptFile)) {
-      try { await navigator.share({ files: [receiptFile], title: "Rent receipt" }); return; }
+      try { await navigator.share({ files: [receiptFile], title: receiptTitle }); return; }
       catch (err) { if (err.name === "AbortError") return; }
     }
     const link = document.createElement("a");
@@ -12528,6 +12538,8 @@ const setupRealEstatePage = () => {
   document.addEventListener("click", (e) => {
     const id = e.target.closest("[data-rent-receipt]")?.dataset.rentReceipt;
     if (id) openReceipt(id);
+    const depositId = e.target.closest("[data-deposit-receipt]")?.dataset.depositReceipt;
+    if (depositId) openReceipt(depositId, "deposit");
   });
 
   // 5. Tenancy Detail (Info + Payments)

@@ -8657,6 +8657,7 @@ html[data-theme="dark"] .re-owed { color: #ff8b9c; }
 html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-row-end b.re-owed { color: var(--color-danger); }
 .re-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 8px; }
+.re-lease-actions { display: flex; flex: 0 0 auto; gap: 8px; }
 .re-chips-2 { grid-template-columns: 1fr 1fr; margin: 0; }
 .re-deposit { display: grid; gap: 12px; }
 .re-chips[hidden],
