@@ -82,7 +82,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Open point of sale": "Fungua sehemu ya mauzo",
   "Sales Today": "Mauzo ya Leo",
   "Transactions": "Miamala",
-  "Invoices Due": "Ankara Zinazodaiwa",
+  "Payments Due": "Malipo Yanayodaiwa",
   "Sales This Month": "Mauzo ya Mwezi Huu",
   "Ring up a sale at the counter": "Rekodi mauzo ya dukani",
   "Invoices": "Ankara",
@@ -221,7 +221,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Invoice": "Ankara",
   "Invoices": "Ankara",
   "invoices": "ankara",
-  "Invoices Due": "Ankara Zinazodaiwa",
+  "Payments Due": "Malipo Yanayodaiwa",
   "Total Invoices": "Jumla ya Ankara",
   "Sent / Due": "Zilizotumwa / Zinazodaiwa",
   "Outstanding": "Deni Lililobaki",
@@ -7439,11 +7439,32 @@ const setupSalesPage = () => {
     if (invoicePaymentModal) invoicePaymentModal.hidden = false;
   };
 
+  // The cards count every kind of business: invoices, counter sales, laundry orders and rent.
+  // Shop figures come from sales.php and the rest from dashboard.php; either may be off for this business.
+  let shopStats = {};
+  let otherStats = {};
+  const renderSalesCards = () => {
+    const sum = (...values) => values.reduce((total, value) => total + (Number(value) || 0), 0);
+    const { today = {}, month = {}, due = {}, alerts = [] } = otherStats;
+    const lateRent = alerts.find((alert) => alert.type === "rent_late")?.count;
+    if (kpiSalesToday) kpiSalesToday.textContent = formatCurrency(sum(shopStats.sales_today, shopStats.pos_today, today.total));
+    if (kpiSalesCount) kpiSalesCount.textContent = String(sum(shopStats.txn_today, shopStats.pos_txn_today, today.count));
+    if (kpiInvoicesDue) kpiInvoicesDue.textContent = String(sum(shopStats.overdue, due.count, lateRent));
+    if (kpiSalesMonth) kpiSalesMonth.textContent = formatCurrency(sum(shopStats.sales_month, shopStats.pos_month, month.total));
+  };
+  const loadOtherStats = async () => {
+    try {
+      const res = await fetch(`${getBasePath()}api/dashboard.php`);
+      const data = await res.json();
+      if (!data.ok) return;
+      otherStats = data;
+      renderSalesCards();
+    } catch { /* offline */ }
+  };
+
   const applyInvoiceStats = (stats = {}) => {
-    if (kpiSalesToday) kpiSalesToday.textContent = formatCurrency(stats.sales_today || 0);
-    if (kpiSalesCount) kpiSalesCount.textContent = String(stats.txn_today || 0);
-    if (kpiInvoicesDue) kpiInvoicesDue.textContent = String(stats.overdue || 0);
-    if (kpiSalesMonth) kpiSalesMonth.textContent = formatCurrency(stats.sales_month || 0);
+    shopStats = stats;
+    renderSalesCards();
     if (invoicesCountBadge) invoicesCountBadge.textContent = invoiceCountLabel(stats.total || 0);
     if (debtsCountBadge) debtsCountBadge.textContent = debtCountLabel(stats.pay_later_count || 0);
     if (invoicesSummaryTotal) invoicesSummaryTotal.textContent = String(stats.total || 0);
@@ -8661,7 +8682,7 @@ const setupSalesPage = () => {
             return `<a class="settings-list-row sales-history-row has-row-chevron" href="${getBasePath()}${s.url}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;text-align:left;text-decoration:none;">
             <div style="min-width:0;">
               <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.title)}</div>
-              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}${s.method ? " · " + escH(s.method) : ""}${s.total_amount < 0 ? " · " + salesLabel("Returned", "Imerudishwa") : ""}</div>
+              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}${s.method ? " · " + escH(s.method) : ""}${s.paid_date ? " · " + salesLabel("Paid", "Imelipwa") + " " + ZipooDates.day(s.paid_date) : ""}${s.total_amount < 0 ? " · " + salesLabel("Returned", "Imerudishwa") : ""}</div>
             </div>
             <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.total_amount)}</strong>
           </a>`;
@@ -8975,6 +8996,7 @@ const setupSalesPage = () => {
   loadProducts();
   loadCustomers();
   loadInvoices();
+  loadOtherStats();
 
   const salesParams = new URLSearchParams(window.location.search);
   const targetWorkspace = salesParams.get("workspace") || salesParams.get("view");
@@ -10558,7 +10580,11 @@ const setupRealEstatePage = () => {
   const fmt = (a) => `${(Number(a) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ${currency}`;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, "")) || 0;
-  const todayStr = () => new Date().toISOString().slice(0, 10);
+  // The user's own date: toISOString() gives the London one, which is still yesterday until 3am here.
+  const todayStr = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
   const formatDate = (dateInput) => {
     if (!dateInput) return "";
     try {

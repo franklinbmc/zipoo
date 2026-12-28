@@ -737,6 +737,17 @@ try {
         );
         $posDebtStmt->execute([':bid' => $businessId]);
         $posDebt = $posDebtStmt->fetch() ?: [];
+        // Counter sales, kept apart from the invoice totals because the dashboard and reports add them up themselves.
+        $posStmt = $pdo->prepare(
+            'SELECT COALESCE(SUM(CASE WHEN created_at >= CURDATE() THEN total_amount ELSE 0 END), 0) AS today,
+                COALESCE(SUM(created_at >= CURDATE()), 0) AS txn_today,
+                COALESCE(SUM(total_amount), 0) AS month
+             FROM tbl_sales
+             WHERE business_id = :bid AND sale_type = "pos" AND status != "cancelled"
+               AND created_at >= DATE_FORMAT(CURDATE(), "%Y-%m-01")'
+        );
+        $posStmt->execute([':bid' => $businessId]);
+        $pos = $posStmt->fetch() ?: [];
         $invoiceDue = (float) ($stats['amount_due'] ?? 0);
         $payLaterDue = (float) ($posDebt['pay_later_due'] ?? 0);
         $invoiceDueCount = (int) ($stats['due_customers'] ?? 0);
@@ -757,6 +768,9 @@ try {
                 'sales_today' => (float) ($stats['sales_today'] ?? 0),
                 'txn_today' => (int) ($stats['txn_today'] ?? 0),
                 'sales_month' => (float) ($stats['sales_month'] ?? 0),
+                'pos_today' => (float) ($pos['today'] ?? 0),
+                'pos_txn_today' => (int) ($pos['txn_today'] ?? 0),
+                'pos_month' => (float) ($pos['month'] ?? 0),
             ],
         ]);
     }
