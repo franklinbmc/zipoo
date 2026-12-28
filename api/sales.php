@@ -497,9 +497,9 @@ try {
                 'sent' => ['sales.edit', 'sales.create'],
                 default => 'sales.edit',
             },
-            'cancel_invoice' => 'sales.manage_invoices',
-            'uncancel_invoice' => 'sales.manage_invoices',
-            'delete_invoice' => 'sales.manage_invoices',
+            'cancel_invoice' => 'sales.delete',
+            'uncancel_invoice' => 'sales.delete',
+            'delete_invoice' => 'sales.delete',
         ], trim((string) ($_POST['action'] ?? '')));
     } elseif (!isset($_GET['id']) && in_array($_GET['action'] ?? '', ['export_report_excel', 'export_report_pdf'], true)) {
         require_any_permission($pdo, $businessId, $userId, 'sales.reports.view');
@@ -1323,7 +1323,7 @@ try {
         }
 
         if ($action === 'cancel_invoice' || $action === 'uncancel_invoice') {
-            require_permission($pdo, $businessId, $userId, 'sales.manage_invoices');
+            require_permission($pdo, $businessId, $userId, 'sales.delete');
             $saleId = (int) ($_POST['invoice_id'] ?? 0);
             $chk = $pdo->prepare('SELECT id, status FROM tbl_sales WHERE id = :id AND business_id = :bid LIMIT 1');
             $chk->execute([':id' => $saleId, ':bid' => $businessId]);
@@ -1363,7 +1363,7 @@ try {
         }
 
         if ($action === 'delete_invoice') {
-            require_permission($pdo, $businessId, $userId, 'sales.manage_invoices');
+            require_permission($pdo, $businessId, $userId, 'sales.delete');
             $saleId = (int) ($_POST['invoice_id'] ?? 0);
             $chk = $pdo->prepare('SELECT * FROM tbl_sales WHERE id = :id AND business_id = :bid LIMIT 1');
             $chk->execute([':id' => $saleId, ':bid' => $businessId]);
