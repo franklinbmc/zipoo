@@ -8514,8 +8514,8 @@ html:has([data-realestate-page]) *::-webkit-scrollbar,
 html:has(.billing-page-shell)::-webkit-scrollbar,
 html:has(.billing-page-shell) *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
 
-/* The body is locked by default. Real Estate scrolls, except behind an open screen or pop-up. */
-body:has([data-realestate-page]):not(:has(.fullscreen-modal:not([hidden]), .re-popup:not([hidden]))) { overflow: visible; }
+/* The body is locked by default. Stock, Bank, Expenses, Reports, Sales and Real Estate scroll, except behind an open screen or pop-up. */
+body:has(> .stock-page-shell):not(:has(.fullscreen-modal:not([hidden]), .modal-backdrop:not([hidden]), .re-popup:not([hidden]))) { overflow: visible; }
 
 /* Desktop: every page and every full-screen form shares one content width.
    Exceptions: the point of sale and the laundry order editor use the whole screen, and short pop-ups share a smaller width. */
