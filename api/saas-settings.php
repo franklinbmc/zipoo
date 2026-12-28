@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/saas_admin_lib.php';
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -88,7 +89,7 @@ function update_manifest(array $settings): void
     }
 
     if (!empty($settings['platform_icon'])) {
-        $icon = $settings['platform_icon'];
+        $icon = saas_asset_path($settings['platform_icon']);
         $type = str_ends_with($icon, '.svg') ? 'image/svg+xml'
             : (str_ends_with($icon, '.webp') ? 'image/webp'
             : (str_ends_with($icon, '.png') ? 'image/png' : 'image/jpeg'));
@@ -222,6 +223,11 @@ try {
         $settings = [];
         foreach ($rows as $row) {
             $settings[$row['setting_group']][$row['setting_key']] = $row['setting_value'];
+        }
+        foreach (['platform_logo', 'platform_icon'] as $key) {
+            if (!empty($settings['platform'][$key])) {
+                $settings['platform'][$key] = saas_asset_path($settings['platform'][$key]);
+            }
         }
         respond(200, ['ok' => true, 'settings' => $settings]);
     }

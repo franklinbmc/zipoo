@@ -50,7 +50,7 @@ body.saas .saas-nav a em { margin-left: auto; min-width: 22px; border-radius: 99
   body.saas .menu-button, body.saas .drawer-scrim { display: none; }
 }
 body.saas .saas-content { gap: 18px; padding: 0 clamp(14px, 2.4vw, 32px) 40px; align-content: start; grid-template-columns: minmax(0, 1fr); }
-body.saas .saas-content > * { width: 100%; max-width: 1360px; justify-self: center; }
+body.saas .saas-content > * { width: 100%; min-width: 0; }
 body.saas .admin-topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; max-width: none; padding: 12px 0; background: var(--color-bg); border-bottom: 1px solid var(--color-line); }
 body.saas .search-trigger { display: flex; flex: 1; align-items: center; gap: 10px; max-width: 520px; min-width: 0; height: 42px; border: 1px solid var(--color-line); border-radius: 99px; padding: 0 14px; background: var(--color-surface); color: var(--color-muted); font: inherit; cursor: pointer; text-align: left; }
 body.saas .search-trigger svg { flex: 0 0 18px; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 40px; stroke-linecap: round; }
@@ -62,6 +62,19 @@ body.saas .notification-panel a { display: flex; justify-content: space-between;
 body.saas .notification-panel a:hover { background: var(--soft); }
 body.saas .admin-menu-panel strong { padding: 6px 10px 10px; border-bottom: 1px solid var(--color-line); }
 body.saas .admin-menu-panel button { font: inherit; font-weight: 800; }
+
+/* Uploaded logo */
+body.saas .saas-sidebar-head .brand { flex: 1; min-width: 0; }
+body.saas .brand-mark.brand-mark.wide-logo { display: flex; align-items: center; justify-content: center; width: 100%; height: 58px; border-radius: 10px; padding: 6px 10px; background: #fff; }
+body.saas .saas-topbar .brand-mark.brand-mark.wide-logo { width: 180px; height: 68px; }
+body.saas .brand-mark .brand-icon { display: none; }
+body.saas .brand-preview { justify-self: start; max-width: 220px; max-height: 80px; border: 1px solid var(--color-line); border-radius: 8px; padding: 6px; background: #fff; object-fit: contain; }
+@media (min-width: 901px) {
+  body.saas .sidebar-collapsed .saas-sidebar-head .brand { flex: 0 0 auto; }
+  body.saas .sidebar-collapsed .brand-mark.brand-mark.wide-logo { width: 46px; height: 46px; padding: 4px; }
+  body.saas .sidebar-collapsed .brand-mark.has-icon .brand-logo { display: none; }
+  body.saas .sidebar-collapsed .brand-mark.has-icon .brand-icon { display: block; }
+}
 
 /* Page structure */
 body.saas .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
@@ -199,6 +212,7 @@ body.saas :is([data-sms-bundles-form], [data-lipa-settings-form]) > [type="submi
 /* Sign-in pages */
 body.saas .saas-shell { display: grid; grid-template-rows: auto 1fr; min-height: 100dvh; overflow: auto; background: radial-gradient(circle at 50% 0, #1b3a72, #0b1a36 60%); }
 body.saas .saas-shell .brand-name { color: #fff; }
+body.saas .saas-topbar { width: 100%; }
 body.saas .saas-login-card { border: 1px solid var(--color-line); border-radius: 18px; padding: 28px; background: var(--color-surface); box-shadow: 0 30px 70px rgba(3, 10, 25, .4); }
 body.saas .auth-secondary-link { color: var(--info); text-align: center; font-weight: 800; }
 

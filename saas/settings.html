@@ -24,7 +24,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>Settings - Zipoo Admin</title>
   <link rel="stylesheet" href="/assets/css/styles.css?v=165">
-  <link rel="stylesheet" href="/assets/css/saas.css?v=203">
+  <link rel="stylesheet" href="/assets/css/saas.css?v=205">
 </head>
 <body class="saas">
   <div class="saas-admin-layout" data-page="settings">
@@ -107,8 +107,8 @@
               <label><span>Version</span><input type="text" name="version" value="1.0.0" data-setting="platform.version"></label>
               <label><span>Support Email</span><input type="email" name="support_email" placeholder="support@zipoo.local" data-setting="platform.support_email"></label>
               <label><span>Default Timezone</span><input type="text" name="default_timezone" value="Africa/Dar_es_Salaam" data-setting="platform.default_timezone"></label>
-              <label><span>Logo</span><input type="file" name="platform_logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
-              <label><span>Icon</span><input type="file" name="platform_icon" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
+              <label><span>Logo</span><input type="file" name="platform_logo" accept="image/png,image/jpeg,image/svg+xml,image/webp"><img class="brand-preview" data-brand-preview="platform_logo" alt="Current logo" hidden></label>
+              <label><span>Icon</span><input type="file" name="platform_icon" accept="image/png,image/jpeg,image/svg+xml,image/webp"><img class="brand-preview" data-brand-preview="platform_icon" alt="Current icon" hidden></label>
               <p class="inline-status" hidden data-settings-status></p>
               <button class="btn btn-primary" type="submit">Save Platform Setup</button>
             </form>
@@ -159,8 +159,8 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/saas-shell.js?v=203" defer></script>
-  <script src="/assets/js/saas-pages.js?v=203" defer></script>
-  <script src="/assets/js/saas.js?v=203" defer></script>
+  <script src="/assets/js/saas-shell.js?v=205" defer></script>
+  <script src="/assets/js/saas-pages.js?v=205" defer></script>
+  <script src="/assets/js/saas.js?v=205" defer></script>
 </body>
 </html>

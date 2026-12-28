@@ -37,6 +37,15 @@ function saas_like(string $query): string
     return '%' . addcslashes($query, '%_\\') . '%';
 }
 
+/**
+ * Saved logo paths can carry the folder the app was installed in when they were
+ * uploaded (/zipoo/uploads/...). The app is served from the web root.
+ */
+function saas_asset_path(string $path): string
+{
+    return preg_match('#/uploads/platform/[^/?\#]+$#', $path, $match) ? $match[0] : $path;
+}
+
 function ensure_saas_support_tables(PDO $pdo): void
 {
     $pdo->exec(

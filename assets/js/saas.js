@@ -299,27 +299,38 @@ const applyPlatformBrand = (platform = {}) => {
     });
   }
 
+  // Previews on the settings page show what is saved now.
+  document.querySelectorAll("[data-brand-preview]").forEach((image) => {
+    const source = platform[image.dataset.brandPreview];
+    image.hidden = !source;
+    if (source) image.src = source;
+  });
+
   if (platform.platform_logo) {
-    document.querySelectorAll(".saas-sidebar .brand").forEach((brand) => {
+    document.querySelectorAll(".saas-sidebar .brand, .saas-topbar .brand").forEach((brand) => {
       const mark = brand.querySelector(".brand-mark");
       const name = brand.querySelector(".brand-name");
-      if (name) {
-        name.hidden = true;
-      }
-      if (mark) {
-        mark.innerHTML = "";
-        const image = document.createElement("img");
-        // A missing logo file falls back to the letter mark and name.
-        image.onerror = () => {
-          mark.textContent = "Z";
-          mark.classList.remove("has-image", "wide-logo");
-          if (name) name.hidden = false;
-        };
-        image.src = platform.platform_logo;
-        image.alt = platform.platform_name || "Platform logo";
-        mark.appendChild(image);
-        mark.classList.add("has-image", "wide-logo");
-      }
+      if (!mark) return;
+      const image = (source, className) => {
+        const node = document.createElement("img");
+        node.src = source;
+        node.className = className;
+        node.alt = platform.platform_name || "Platform logo";
+        return node;
+      };
+      const logo = image(platform.platform_logo, "brand-logo");
+      // A missing logo file falls back to the letter mark and name.
+      logo.onerror = () => {
+        mark.textContent = "Z";
+        mark.classList.remove("has-image", "wide-logo", "has-icon");
+        if (name) name.hidden = false;
+      };
+      mark.replaceChildren(logo);
+      // The square icon stands in for the logo when the sidebar is collapsed.
+      if (platform.platform_icon) mark.append(image(platform.platform_icon, "brand-icon"));
+      mark.classList.add("has-image", "wide-logo");
+      mark.classList.toggle("has-icon", !!platform.platform_icon);
+      if (name) name.hidden = true;
     });
   }
 };
@@ -1778,6 +1789,9 @@ const setupDefinitionForms = () => {
 
 const loadSaasSettings = async () => {
   if (!document.querySelector(".saas-admin-layout")) {
+    // Sign-in pages have no session yet, so they only get the public branding.
+    const branding = await fetch(`${getBasePath()}api/saas-branding.php`).then((response) => response.json()).catch(() => null);
+    if (branding?.ok) applyPlatformBrand(branding.platform);
     return;
   }
 
