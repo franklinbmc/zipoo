@@ -12568,7 +12568,25 @@ const setupDashboardPage = () => {
     return { from: todayKey, to: todayKey };
   };
 
+  // One icon per kind of row, drawn as 24px outlines.
+  const rowIcons = {
+    sale: '<path d="M6 8h12l1 12H5L6 8zM9 8a3 3 0 0 1 6 0"/>',
+    laundry: '<path d="M8 4 3 7.5 5 11l2-1v10h10V10l2 1 2-3.5L16 4c-.7 1.600-2.200 2.400-4 2.400S8.700 5.600 8 4z"/>',
+    rent: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4v-9z"/>',
+    clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
+    done: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 12.200l2.400 2.300 4.600-5"/>',
+    stock: '<path d="m3 7.500 9-4 9 4-9 4-9-4zM3 7.500v9l9 4 9-4v-9M12 11.500v9"/>',
+    invoice: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6"/>',
+    message: '<path d="M4 5h16v11H9l-5 4V5zM8 9h8M8 12h5"/>',
+  };
+  const rowIcon = (name, tone) => `<span class="dashboard-row-icon ${tone}"><svg viewBox="0 0 24 24" aria-hidden="true">${rowIcons[name]}</svg></span>`;
+  const rowArrow = '<svg class="dashboard-row-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  // The time for today's rows, the date for older ones.
+  const rowWhen = (value) => dateKey(value) === todayKey ? shortTime(value) : ZipooDates.day(value);
+
   const renderSales = (sales = []) => {
+    const viewAll = document.querySelector("[data-dashboard-view-all]");
+    if (viewAll) viewAll.textContent = isSw() ? "Ona yote" : "View all";
     const list = document.querySelector("[data-dashboard-sales-list]");
     if (!list) return;
     const recent = sales.slice(0, 20);
@@ -12579,14 +12597,16 @@ const setupDashboardPage = () => {
     list.innerHTML = recent.map((sale) => {
       // Laundry orders and rent payments open their own screens.
       if (sale.url) {
-        const when = dateKey(sale.created_at) === todayKey ? shortTime(sale.created_at) : ZipooDates.day(sale.created_at);
+        const when = rowWhen(sale.created_at);
         return `
       <a class="dashboard-list-row" href="${getBasePath()}${sale.url}">
+        ${sale.source === "rent" ? rowIcon("rent", "violet") : rowIcon("laundry", "teal")}
         <div>
           <strong>${escText(sale.title)}</strong>
           <span>${[sale.source === "rent" ? dashboardText.rent() : dashboardText.laundry(), when].filter(Boolean).join(" &bull; ")}</span>
         </div>
         <b>${fmt(sale.total_amount)}</b>
+        ${rowArrow}
       </a>`;
       }
       // Real item name representation (e.g. "Fanta", "Azam Energy Drink 330ml"):
@@ -12607,16 +12627,18 @@ const setupDashboardPage = () => {
       }
 
       const method = methodLabel(sale.payment_method);
-      const time = shortTime(sale.created_at || sale.issue_date);
+      const time = rowWhen(sale.created_at || sale.issue_date);
       const subInfo = [method, time].filter(Boolean).join(" &bull; ");
 
       return `
       <button type="button" class="dashboard-list-row" data-dashboard-sale-id="${sale.id}" title="${escText(sale.receipt_number || sale.invoice_number || '')}">
+        ${rowIcon("sale", "blue")}
         <div>
           <strong>${escText(itemTitle)}</strong>
           <span>${subInfo}</span>
         </div>
         <b>${fmt(sale.total_amount)}</b>
+        ${rowArrow}
       </button>
       `;
     }).join("");
@@ -12673,16 +12695,28 @@ const setupDashboardPage = () => {
     invoice_late: (n) => isSw() ? `Ankara ${n} zimechelewa kulipwa` : `${n} overdue ${plural(n, "invoice")}`,
     sms_low: (n) => isSw() ? `Salio la SMS ni ${n}: ongeza ili wateja wapate ujumbe` : `Only ${n} SMS left: top up so customers keep getting messages`,
   };
+  // Red is already late, amber needs action soon, the rest is information.
+  const alertLook = {
+    laundry_late: ["laundry", "red"], laundry_today: ["clock", "amber"], laundry_ready: ["done", "teal"],
+    rent_late: ["rent", "red"], rent_soon: ["rent", "amber"], lease_ending: ["clock", "blue"],
+    low_stock: ["stock", "amber"], invoice_late: ["invoice", "red"], sms_low: ["message", "amber"],
+  };
   const renderAlerts = (alerts = []) => {
     const panel = document.querySelector("[data-dashboard-alerts]");
     if (!panel) return;
     const shown = alerts.filter((a) => alertText[a.type]);
     panel.hidden = !shown.length;
     panel.querySelector("h2").textContent = isSw() ? "Yanahitaji kushughulikiwa" : "Needs attention";
+    const urgency = ["red", "amber"];
+    const rank = (a) => (urgency.indexOf(alertLook[a.type][1]) + 1) || 3;
+    shown.sort((a, b) => rank(a) - rank(b));
+    setText("[data-dashboard-alert-count]", String(shown.length));
     panel.querySelector(".dashboard-list").innerHTML = shown.map((a) => `
       <a class="dashboard-list-row" href="${getBasePath()}${escText(a.url)}">
+        ${rowIcon(...alertLook[a.type])}
         <div><strong>${escText(alertText[a.type](a.count))}</strong></div>
-        <b>${a.amount ? fmt(a.amount) : "&rsaquo;"}</b>
+        <b>${a.amount ? fmt(a.amount) : ""}</b>
+        ${rowArrow}
       </a>`).join("");
   };
 

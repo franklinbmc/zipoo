@@ -24,7 +24,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo dashboard route.">
   <title>Dashboard - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=175">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=176">
   <script src="/assets/js/offline.js?v=7"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
@@ -81,7 +81,10 @@
       <style>.dashboard-main a.dashboard-list-row{text-decoration:none;color:inherit}</style>
       <section class="dashboard-stream-section" data-dashboard-alerts hidden>
         <article class="dashboard-panel">
-          <div class="dashboard-panel-head"><div><h2>Needs attention</h2></div></div>
+          <div class="dashboard-panel-head">
+            <h2>Needs attention</h2>
+            <span class="dashboard-count" data-dashboard-alert-count></span>
+          </div>
           <div class="dashboard-list"></div>
         </article>
       </section>
@@ -89,10 +92,8 @@
       <section class="dashboard-stream-section">
         <article class="dashboard-panel dashboard-sales-panel">
           <div class="dashboard-panel-head">
-            <div>
-              <h2 data-i18n="Recent Sales">Recent Sales</h2>
-            </div>
-            <span class="dashboard-status-pill" data-dashboard-stream-status>Live</span>
+            <h2 data-i18n="Recent Sales">Recent Sales</h2>
+            <a class="dashboard-view-all" href="/sales?workspace=history" data-dashboard-view-all>View all</a>
           </div>
           <div class="dashboard-list" data-dashboard-sales-list>
             <p class="dashboard-empty">No recent sales today.</p>
@@ -323,6 +324,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=216" defer></script>
+  <script src="/assets/js/app.js?v=217" defer></script>
 </body>
 </html>
