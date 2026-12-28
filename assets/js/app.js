@@ -97,6 +97,14 @@ const AUTO_SW_TRANSLATIONS = {
   "Sales this month by business type": "Mauzo ya mwezi huu kwa aina ya biashara",
   "By business type": "Kwa aina ya biashara",
   "Counter sales": "Mauzo ya dukani",
+  "Low stock": "Stoku ndogo",
+  "Low stock, stock value, and product/service counts.": "Stoku ndogo, thamani ya stoku na idadi ya bidhaa na huduma.",
+  "Supplier purchases, received stock, and purchase history.": "Manunuzi kwa wasambazaji, stoku iliyopokelewa na historia ya manunuzi.",
+  "Purchasing": "Manunuzi",
+  "Shifts": "Zamu",
+  "Cashier shifts, opening cash, closing cash, and variance.": "Zamu za wahudumu, fedha za kufungua, za kufunga na tofauti.",
+  "Report areas": "Aina za ripoti",
+  "Unable to load reports.": "Imeshindikana kupakia ripoti.",
   "Sales this month": "Mauzo ya mwezi huu",
   "Expenses this month": "Matumizi ya mwezi huu",
   "Outstanding credit": "Madeni yanayodaiwa",
@@ -112,7 +120,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Money in, money out, bank and cash movement.": "Fedha zinazoingia na kutoka, benki na taslimu.",
   "Purchasing Report": "Ripoti ya Manunuzi",
   "Shift Report": "Ripoti ya Zamu",
-  "Real Estate Report": "Ripoti ya Nyumba za Kupanga",
+  "Real Estate Report": "Ripoti ya Majengo",
   "Rent": "Kodi",
   "Sales and invoices": "Mauzo na ankara",
   "Laundry Report": "Ripoti ya Dobi",
@@ -13312,15 +13320,15 @@ const setupReportsPage = () => {
       setText("[data-report-hub-expenses]", fmt(expensesMonth));
       setText("[data-report-hub-credit]", fmt(owed));
       setText("[data-report-hub-low-stock]", String(lowStock));
-      setText("[data-report-hub-sales-count]", `${txCount.toLocaleString()} transactions`);
+      setText("[data-report-hub-sales-count]", sw ? `Miamala ${txCount.toLocaleString()}` : `${txCount.toLocaleString()} transaction${txCount === 1 ? "" : "s"}`);
       setText("[data-report-hub-profit]", fmt(salesMonth - expensesMonth));
-      setText("[data-report-hub-expense-count]", `${expenseCount.toLocaleString()} entries`);
-      setText("[data-report-hub-items]", `${itemCount.toLocaleString()} items`);
-      setText("[data-report-hub-debts]", `${debtCount.toLocaleString()} debts`);
+      setText("[data-report-hub-expense-count]", sw ? `Matumizi ${expenseCount.toLocaleString()}` : `${expenseCount.toLocaleString()} ${expenseCount === 1 ? "entry" : "entries"}`);
+      setText("[data-report-hub-items]", sw ? `Bidhaa ${itemCount.toLocaleString()}` : `${itemCount.toLocaleString()} item${itemCount === 1 ? "" : "s"}`);
+      setText("[data-report-hub-debts]", sw ? `Madeni ${debtCount.toLocaleString()}` : `${debtCount.toLocaleString()} debt${debtCount === 1 ? "" : "s"}`);
       fitAmounts(page);
     } catch (err) {
       if (error) {
-        error.textContent = err.message || "Unable to load reports.";
+        error.textContent = translateAutoText(err.message || "Unable to load reports.", getSavedLanguage());
         error.hidden = false;
       }
     }
