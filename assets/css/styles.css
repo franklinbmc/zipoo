@@ -5753,6 +5753,7 @@ button.settings-list-row:focus-visible {
 [data-transfer-modal] .fullscreen-body,
 [data-expense-modal] .fullscreen-body,
 [data-property-detail-workspace] .fullscreen-body,
+[data-unit-workspace] .fullscreen-body,
 [data-property-form-modal] .fullscreen-body,
 [data-unit-form-modal] .fullscreen-body,
 [data-tenancy-form-modal] .fullscreen-body,
@@ -5776,6 +5777,10 @@ button.settings-list-row:focus-visible {
 [data-upcoming-payments-workspace],
 [data-property-detail-workspace] {
   z-index: 55;
+}
+
+[data-unit-workspace] {
+  z-index: 57;
 }
 
 [data-tenancy-detail-workspace] {
@@ -8576,4 +8581,77 @@ html[data-theme="dark"] .dashboard-count { color: #ff8b9c; }
   .dashboard-main .dashboard-panel-head { padding: 14px 14px 12px; }
   .dashboard-main .dashboard-list-row { grid-template-columns: 38px minmax(0, 1fr) auto 14px; gap: 11px; min-height: 60px; padding: 11px 14px; }
   .dashboard-main .dashboard-row-icon { width: 38px; height: 38px; }
+}
+
+/* Real Estate: property list, unit lines and the unit screen */
+.re-prop,
+.re-line,
+.re-row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; color: var(--color-text); font: inherit; text-align: left; }
+button.re-prop,
+button.re-line,
+button.re-row { cursor: pointer; }
+.re-prop { margin-bottom: 10px; padding: 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-surface); }
+.re-prop-icon { display: grid; flex: 0 0 auto; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgba(20, 119, 255, 0.1); color: var(--color-blue); }
+.re-prop-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.re-prop-text strong { color: var(--color-navy); font-size: 1rem; overflow-wrap: anywhere; }
+.re-prop-text em { margin-left: 4px; color: var(--color-muted); font-size: 0.78rem; font-style: normal; font-weight: 600; }
+.re-prop-text small { color: var(--color-muted); font-size: 0.82rem; }
+.re-arrow { flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 44; stroke-linecap: round; stroke-linejoin: round; }
+.re-prop > .re-arrow,
+.re-line > .re-arrow,
+.re-row > .re-arrow { color: var(--color-muted); }
+.re-lines { overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-surface); }
+.re-lines[hidden] { display: none; }
+.re-line,
+.re-row { min-height: 52px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--color-line); background: none; }
+.re-lines > :last-child { border-bottom: 0; }
+.re-prop:hover,
+button.re-line:hover,
+button.re-row:hover { background: rgba(20, 119, 255, 0.05); }
+.re-prop:focus-visible,
+button.re-line:focus-visible,
+button.re-row:focus-visible,
+.re-tabs button:focus-visible { outline: 2px solid var(--color-blue); outline-offset: -2px; }
+.re-line strong { max-width: 45%; overflow: hidden; color: var(--color-navy); font-size: 0.95rem; text-overflow: ellipsis; white-space: nowrap; }
+.re-line-note { flex: 1; min-width: 0; overflow: hidden; color: var(--color-muted); font-size: 0.85rem; text-overflow: ellipsis; white-space: nowrap; }
+.re-line .re-owed { flex: 0 0 auto; font-size: 0.8rem; white-space: nowrap; }
+.re-owed { color: var(--color-danger); font-weight: 700; }
+html[data-theme="dark"] .re-owed { color: #ff8b9c; }
+.re-row > span:first-child { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.re-row strong { overflow: hidden; color: var(--color-navy); font-size: 0.92rem; text-overflow: ellipsis; }
+.re-row small { color: var(--color-muted); font-size: 0.78rem; }
+.re-row small.re-owed { color: var(--color-danger); }
+.re-row-end { display: grid; flex: 0 0 auto; gap: 2px; text-align: right; }
+.re-row-end b { color: var(--color-navy); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.re-screen { gap: 16px; }
+.re-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.re-head p { margin: 0; color: var(--color-muted); font-size: 0.88rem; }
+.re-title { margin: 0 0 8px; color: var(--color-navy); font-size: 1rem; }
+.re-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-surface); }
+.re-card p { margin: 0; color: var(--color-muted); font-size: 0.9rem; }
+.re-tenant > div { display: grid; gap: 2px; }
+.re-tenant small,
+.re-tenant span,
+.re-facts dt,
+.re-details dt { color: var(--color-muted); font-size: 0.82rem; }
+.re-tenant strong { color: var(--color-navy); font-size: 1.1rem; }
+.re-tenant a { color: var(--color-blue); }
+.re-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+.re-facts dd { margin: 2px 0 0; font-size: 1.02rem; font-weight: 800; }
+.re-facts dd:not(.re-owed) { color: var(--color-navy); }
+.re-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.re-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-line); }
+.re-tabs button { flex: 1; min-height: 44px; padding: 8px 4px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--color-muted); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
+.re-tabs button[aria-selected="true"] { border-bottom-color: var(--color-blue); color: var(--color-blue); }
+.re-details { margin: 0; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-surface); }
+.re-details > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 14px; border-bottom: 1px solid var(--color-line); }
+.re-details > div:last-child { border-bottom: 0; }
+.re-details dd { margin: 0; color: var(--color-navy); font-size: 0.9rem; font-weight: 700; overflow-wrap: anywhere; text-align: right; }
+.re-empty { margin: 0; padding: 24px 16px; border: 1px dashed var(--color-line); border-radius: 12px; color: var(--color-muted); font-size: 0.88rem; text-align: center; }
+.re-empty p { margin: 0 0 12px; }
+.re-hint { margin: 12px 0 0; color: var(--color-muted); font-size: 0.82rem; text-align: center; }
+.re-quiet-danger { justify-self: center; display: block; min-height: 44px; margin: 4px auto 0; padding: 8px 14px; border: 0; background: none; color: var(--color-danger); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
+.re-archive summary { padding: 10px 2px; color: var(--color-muted); font-size: 0.88rem; font-weight: 700; cursor: pointer; }
+@media (max-width: 640px) {
+  [data-realestate-page] .stock-kpi-grid { grid-template-columns: 1fr 1fr; }
 }

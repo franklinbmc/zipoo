@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=176">
-  <script src="/assets/js/offline.js?v=7"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=178">
+  <script src="/assets/js/offline.js?v=9"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -89,6 +89,10 @@
           <strong style="display:block;color:var(--color-navy);font-size:0.95rem;margin-bottom:4px;">No properties yet</strong>
           <p style="margin:0;font-size:0.82rem;color:var(--color-muted);">Tap the + icon at the top to add your first property.</p>
         </div>
+        <details class="re-archive" hidden data-archived-properties>
+          <summary>Archived properties (<span data-archived-properties-count>0</span>)</summary>
+          <div data-archived-properties-list></div>
+        </details>
       </section>
 
       <!-- Tenants Section -->
@@ -198,25 +202,106 @@
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 112v288M112 256h288" /></svg>
         </button>
       </header>
+      <div class="fullscreen-body re-screen">
+        <div class="re-head">
+          <p data-property-detail-meta>-</p>
+          <button class="btn btn-outline btn-sm" type="button" data-prop-edit>Edit</button>
+        </div>
+        <section>
+          <h3 class="re-title">Units</h3>
+          <div class="re-lines" data-units-list></div>
+          <div class="re-empty" hidden data-units-empty>
+            <p>No units yet. Add the rooms, apartments or shops you rent out.</p>
+            <button class="btn btn-primary btn-sm" type="button" data-open-create-unit>Add Unit</button>
+          </div>
+        </section>
+        <details class="re-archive" hidden data-archived-units>
+          <summary>Archived units (<span data-archived-units-count>0</span>)</summary>
+          <div class="re-lines" data-archived-units-list></div>
+        </details>
+        <button class="re-quiet-danger" type="button" data-prop-delete>Remove this property</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Workspace: Unit (everything about one unit) -->
+  <div class="fullscreen-modal" hidden data-unit-workspace>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-unit-name">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-unit-workspace-close aria-label="Back">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+        </button>
+        <h2 id="re-unit-name" data-unit-name>Unit</h2>
+        <button class="icon-button" type="button" data-unit-edit aria-label="Edit unit">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M352 96l64 64-240 240-88 24 24-88zM304 144l64 64" /></svg>
+        </button>
+      </header>
+      <div class="fullscreen-body re-screen">
+        <div class="re-head">
+          <p data-unit-meta>-</p>
+          <span class="badge-stock" data-unit-status></span>
+        </div>
+        <section class="re-card" data-unit-tenant></section>
+        <div class="re-tabs" role="tablist" aria-label="Unit information">
+          <button type="button" role="tab" id="re-tab-details" aria-controls="re-panel" data-unit-tab="details">Details</button>
+          <button type="button" role="tab" id="re-tab-tenants" aria-controls="re-panel" data-unit-tab="tenants">Old tenants</button>
+          <button type="button" role="tab" id="re-tab-payments" aria-controls="re-panel" data-unit-tab="payments">Payments</button>
+        </div>
+        <div id="re-panel" role="tabpanel" data-unit-panel></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Workspace: Tenancy detail (info + payment history) -->
+  <div class="fullscreen-modal" hidden data-tenancy-detail-workspace>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-tenancy-detail-close aria-label="Back">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+        </button>
+        <h2 data-tenancy-detail-title>Tenancy</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
       <div class="fullscreen-body" style="padding:16px;">
         <div style="background:#fff;border:1px solid var(--color-line);border-radius:12px;padding:14px;margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <div style="font-size:0.84rem;color:var(--color-muted);" data-property-detail-meta>-</div>
-            <div style="display:flex;align-items:center;gap:6px;flex:0 0 auto;">
-              <button class="icon-button" type="button" data-prop-edit aria-label="Edit Property" title="Edit Property" style="width:36px;height:36px;background:#f8fafc;border:1px solid var(--color-line);border-radius:8px;">
-                <svg viewBox="0 0 512 512" aria-hidden="true" style="width:16px;height:16px;color:var(--color-navy);"><path d="M384 224L128 480H32v-96l256-256 96 96zM320 160l64-64 96 96-64 64-96-96z"/></svg>
-              </button>
-              <button class="icon-button" type="button" data-prop-delete aria-label="Delete Property" title="Delete Property" style="width:36px;height:36px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;">
-                <svg viewBox="0 0 512 512" aria-hidden="true" style="width:16px;height:16px;color:var(--color-danger,#ef4444);"><path d="M112 112l288 288M400 112L112 400"/></svg>
-              </button>
-            </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <strong data-td-tenant style="font-size:1.05rem;color:var(--color-navy);">-</strong>
+            <span class="badge-stock" data-td-status>Active</span>
+          </div>
+          <div style="font-size:0.82rem;color:var(--color-muted);margin-top:4px;" data-td-meta>-</div>
+        </div>
+
+        <section class="stock-kpi-grid tenancy-detail-kpis" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
+          <div class="stock-kpi-card"><span class="kpi-label">Rent</span><strong class="kpi-val" data-td-rate>-</strong></div>
+          <div class="stock-kpi-card"><span class="kpi-label">Total Paid</span><strong class="kpi-val" data-td-total>-</strong></div>
+          <div class="stock-kpi-card"><span class="kpi-label">Balance Owed</span><strong class="kpi-val" data-td-balance>-</strong></div>
+          <div class="stock-kpi-card"><span class="kpi-label">Paid Until</span><strong class="kpi-val" data-td-paiduntil>-</strong></div>
+          <div class="stock-kpi-card"><span class="kpi-label">Status / Due</span><strong class="kpi-val" data-td-remaining>-</strong></div>
+          <div class="stock-kpi-card" style="background:#eff6ff;border-color:#bfdbfe;"><span class="kpi-label" style="color:#1e40af;">Next Payment Date</span><strong class="kpi-val" data-td-next-payment style="color:#1d4ed8;font-size:0.95rem;">-</strong></div>
+        </section>
+
+        <!-- Unit details: Utilities & Amenities -->
+        <div data-td-unit-details hidden style="background:#f8fafc;border:1px solid var(--color-line);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+          <div data-td-utilities-wrap hidden style="margin-bottom:10px;">
+            <div style="font-size:0.75rem;font-weight:700;color:var(--color-navy);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Utilities &amp; Accounts</div>
+            <div data-td-utilities-list style="display:grid;grid-template-columns:repeat(auto-fill, minmax(180px, 1fr));gap:6px;"></div>
+          </div>
+          <div data-td-amenities-wrap hidden>
+            <div style="font-size:0.75rem;font-weight:700;color:var(--color-navy);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Amenities</div>
+            <div data-td-amenities-list style="display:flex;flex-wrap:wrap;gap:6px;"></div>
           </div>
         </div>
-        <div style="font-size:0.78rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin-bottom:8px;">Units</div>
-        <div class="stock-list" data-units-list></div>
-        <div class="company-users-empty" hidden data-units-empty style="text-align:center;padding:24px 16px;background:#f8fafc;border:1px dashed var(--color-line);border-radius:12px;">
-          <p style="margin:0 0 12px;font-size:0.84rem;color:var(--color-muted);">No units yet. Add rooms, apartments or shops.</p>
-          <button class="btn btn-primary btn-sm" type="button" data-open-create-unit>Add Unit</button>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
+          <button class="btn btn-primary full" type="button" data-td-record>Record Rent</button>
+          <button class="btn btn-outline full" type="button" data-td-remind>Send Reminder</button>
+          <button class="btn btn-danger-outline full" type="button" data-td-end hidden style="grid-column:1 / -1;">End Tenancy</button>
+        </div>
+
+        <div style="font-size:0.78rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin-bottom:8px;">Payment History</div>
+        <div class="stock-list" data-td-payments></div>
+        <div class="company-users-empty" hidden data-td-payments-empty style="text-align:center;padding:24px 16px;background:#f8fafc;border:1px dashed var(--color-line);border-radius:12px;">
+          <p style="margin:0;font-size:0.84rem;color:var(--color-muted);">No rent recorded for this tenancy yet.</p>
         </div>
       </div>
     </section>
@@ -445,28 +530,21 @@
           </div>
         </label>
 
-        <label class="form-field">
-          <span>Period / contract</span>
-          <div class="daterange" data-rent-period-wrap>
-            <input type="text" class="daterange-display" data-rent-period-display readonly placeholder="Select start → end (contract period)">
-            <div class="daterange-pop" hidden data-rent-period-pop>
-              <div class="dr-row"><label>From</label><input type="date" data-rent-period-from></div>
-              <div class="dr-row"><label>To (contract end)</label><input type="date" data-rent-period-to></div>
-            </div>
-          </div>
-          <small data-rent-period-hint style="color:var(--color-muted);font-size:0.75rem;"></small>
-        </label>
-
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <label class="form-field">
+            <span data-rent-period-label>Months</span>
+            <input type="number" inputmode="numeric" min="1" step="1" placeholder="Part payment" data-rent-period-count>
+          </label>
           <label class="form-field">
             <span>Amount <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
             <input type="text" inputmode="numeric" name="amount" step="0.01" min="0" placeholder="0.00" data-rent-amount required>
           </label>
-          <label class="form-field">
-            <span>Paid Date <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
-            <input type="date" name="paid_date" required>
-          </label>
         </div>
+        <p data-rent-period-hint aria-live="polite" style="margin:-4px 0 12px;color:var(--color-muted);font-size:0.8rem;"></p>
+        <label class="form-field">
+          <span>Paid Date <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
+          <input type="date" name="paid_date" required>
+        </label>
 
         <label class="form-field">
           <span>Into Account</span>
@@ -556,60 +634,6 @@
         <p class="inline-error" hidden data-staff-form-error></p>
         <button class="btn btn-primary full" type="submit" data-staff-form-submit>Save Staff</button>
       </form>
-    </section>
-  </div>
-
-  <!-- Workspace: Tenancy detail (info + payment history) -->
-  <div class="fullscreen-modal" hidden data-tenancy-detail-workspace>
-    <section class="fullscreen-panel" role="dialog" aria-modal="true">
-      <header class="fullscreen-header">
-        <button class="icon-button" type="button" data-tenancy-detail-close aria-label="Back">
-          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
-        </button>
-        <h2 data-tenancy-detail-title>Tenancy</h2>
-        <span class="topbar-spacer" aria-hidden="true"></span>
-      </header>
-      <div class="fullscreen-body" style="padding:16px;">
-        <div style="background:#fff;border:1px solid var(--color-line);border-radius:12px;padding:14px;margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <strong data-td-tenant style="font-size:1.05rem;color:var(--color-navy);">-</strong>
-            <span class="badge-stock" data-td-status>Active</span>
-          </div>
-          <div style="font-size:0.82rem;color:var(--color-muted);margin-top:4px;" data-td-meta>-</div>
-        </div>
-
-        <section class="stock-kpi-grid tenancy-detail-kpis" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
-          <div class="stock-kpi-card"><span class="kpi-label">Rent</span><strong class="kpi-val" data-td-rate>-</strong></div>
-          <div class="stock-kpi-card"><span class="kpi-label">Total Paid</span><strong class="kpi-val" data-td-total>-</strong></div>
-          <div class="stock-kpi-card"><span class="kpi-label">Paid Until</span><strong class="kpi-val" data-td-paiduntil>-</strong></div>
-          <div class="stock-kpi-card"><span class="kpi-label">Status / Due</span><strong class="kpi-val" data-td-remaining>-</strong></div>
-          <div class="stock-kpi-card" style="background:#eff6ff;border-color:#bfdbfe;"><span class="kpi-label" style="color:#1e40af;">Next Payment Date</span><strong class="kpi-val" data-td-next-payment style="color:#1d4ed8;font-size:0.95rem;">-</strong></div>
-        </section>
-
-        <!-- Unit details: Utilities & Amenities -->
-        <div data-td-unit-details hidden style="background:#f8fafc;border:1px solid var(--color-line);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
-          <div data-td-utilities-wrap hidden style="margin-bottom:10px;">
-            <div style="font-size:0.75rem;font-weight:700;color:var(--color-navy);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Utilities &amp; Accounts</div>
-            <div data-td-utilities-list style="display:grid;grid-template-columns:repeat(auto-fill, minmax(180px, 1fr));gap:6px;"></div>
-          </div>
-          <div data-td-amenities-wrap hidden>
-            <div style="font-size:0.75rem;font-weight:700;color:var(--color-navy);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Amenities</div>
-            <div data-td-amenities-list style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-          </div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-          <button class="btn btn-primary full" type="button" data-td-record>Record Rent</button>
-          <button class="btn btn-outline full" type="button" data-td-remind>Send Reminder</button>
-          <button class="btn btn-danger-outline full" type="button" data-td-end hidden style="grid-column:1 / -1;">End Tenancy</button>
-        </div>
-
-        <div style="font-size:0.78rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin-bottom:8px;">Payment History</div>
-        <div class="stock-list" data-td-payments></div>
-        <div class="company-users-empty" hidden data-td-payments-empty style="text-align:center;padding:24px 16px;background:#f8fafc;border:1px dashed var(--color-line);border-radius:12px;">
-          <p style="margin:0;font-size:0.84rem;color:var(--color-muted);">No rent recorded for this tenancy yet.</p>
-        </div>
-      </div>
     </section>
   </div>
 
@@ -731,6 +755,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=218" defer></script>
+  <script src="/assets/js/app.js?v=222" defer></script>
 </body>
 </html>

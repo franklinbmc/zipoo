@@ -341,6 +341,8 @@
           summary: bundle.summary || { properties: 0, units_total: 0, units_occupied: 0, active_tenancies: 0, rent_collected_month: 0 },
           properties: bundle.properties || [],
           units: bundle.units || [],
+          archived_properties: bundle.archived_properties || [],
+          archived_units: bundle.archived_units || [],
           tenancies: bundle.tenancies || [],
           tenants: bundle.tenants || [],
           payments: bundle.payments || [],
@@ -668,6 +670,14 @@
   PATCH["realestate.property_delete"] = (d, op, u, gep) => {
     if (gep !== "realestate" || !d) return d;
     const pid = String(op.derived.property_id);
+    // Rented before: archived, not removed. The same rule as the server.
+    const rented = (key, id) => (d.tenancies || []).some((t) => String(t[key]) === String(id));
+    if (Array.isArray(d.archived_properties) && rented("property_id", pid)) {
+      d.archived_properties.push(...(d.properties || []).filter((p) => String(p.id) === pid));
+      if (Array.isArray(d.archived_units)) {
+        d.archived_units.push(...(d.units || []).filter((x) => String(x.property_id) === pid && rented("unit_id", x.id)).map((x) => ({ ...x, status: "inactive" })));
+      }
+    }
     if (Array.isArray(d.properties)) d.properties = d.properties.filter((p) => String(p.id) !== pid);
     if (Array.isArray(d.units)) d.units = d.units.filter((unit) => String(unit.property_id) !== pid);
     if (d.summary) d.summary.properties = Math.max(0, (d.summary.properties || 0) - 1);
@@ -706,6 +716,9 @@
     if (Array.isArray(d.units)) {
       const target = d.units.find((x) => String(x.id) === uid);
       if (target) removedPid = target.property_id;
+      if (target && Array.isArray(d.archived_units) && (d.tenancies || []).some((t) => String(t.unit_id) === uid)) {
+        d.archived_units.push({ ...target, status: "inactive" });
+      }
       d.units = d.units.filter((x) => String(x.id) !== uid);
     }
     if (d.property && Array.isArray(d.property.units)) {
@@ -717,6 +730,33 @@
       if (p) p.units_count = Math.max(0, (p.units_count || 1) - 1);
     }
     if (d.summary) d.summary.units_total = Math.max(0, (d.summary.units_total || 1) - 1);
+    return d;
+  };
+  const restoreUnits = (d, match) => {
+    const back = (d.archived_units || []).filter(match);
+    if (!back.length) return;
+    d.archived_units = d.archived_units.filter((x) => !match(x));
+    if (Array.isArray(d.units)) d.units = [...d.units, ...back.map((x) => ({ ...x, status: "vacant" }))];
+    back.forEach((x) => {
+      const p = (d.properties || []).find((y) => String(y.id) === String(x.property_id));
+      if (p) p.units_count = (p.units_count || 0) + 1;
+    });
+    if (d.summary) d.summary.units_total = (d.summary.units_total || 0) + back.length;
+  };
+  PATCH["realestate.unit_restore"] = (d, op, u, gep) => {
+    if (gep !== "realestate" || !d) return d;
+    restoreUnits(d, (x) => String(x.id) === String(op.derived.unit_id));
+    return d;
+  };
+  PATCH["realestate.property_restore"] = (d, op, u, gep) => {
+    if (gep !== "realestate" || !d) return d;
+    const pid = String(op.derived.property_id);
+    const p = (d.archived_properties || []).find((x) => String(x.id) === pid);
+    if (!p) return d;
+    d.archived_properties = d.archived_properties.filter((x) => x !== p);
+    d.properties = [...(d.properties || []), { ...p, status: "active", units_count: 0, occupied_count: 0 }];
+    if (d.summary) d.summary.properties = (d.summary.properties || 0) + 1;
+    restoreUnits(d, (x) => String(x.property_id) === pid);
     return d;
   };
   PATCH["realestate.tenancy_create"] = (d, op, u, gep) => {
@@ -752,12 +792,12 @@
     let unitId = null;
     let propId = null;
     if (Array.isArray(d.tenancies)) {
-      d.tenancies.forEach((t) => { if (String(t.id) === tid) { t.status = "ended"; unitId = t.unit_id; propId = t.property_id; } });
+      d.tenancies.forEach((t) => { if (String(t.id) === tid) { t.status = "ended"; t.end_date = op.derived.end_date; unitId = t.unit_id; propId = t.property_id; } });
     }
     if (Array.isArray(d.tenants)) {
-      d.tenants.forEach((r) => { if (String(r.tenancy_id) === tid) r.status = "ended"; });
+      d.tenants.forEach((r) => { if (String(r.tenancy_id) === tid) { r.status = "ended"; r.end_date = op.derived.end_date; } });
     }
-    if (d.tenancy && String(d.tenancy.id) === tid) d.tenancy.status = "ended";
+    if (d.tenancy && String(d.tenancy.id) === tid) { d.tenancy.status = "ended"; d.tenancy.end_date = op.derived.end_date; }
     if (unitId) {
       const markVacant = (u) => { if (String(u.id) === String(unitId)) { u.status = "vacant"; u.tenant_name = ""; } };
       if (Array.isArray(d.units)) d.units.forEach(markVacant);
@@ -790,14 +830,16 @@
         row.payments_count = (row.payments_count || 0) + 1;
         row.last_paid_date = pmt.paid_date;
         row.last_amount = pmt.amount;
-        if (pmt.period_end && (!row.paid_until || pmt.period_end > row.paid_until)) row.paid_until = pmt.period_end;
       }
+    }
+    if (Array.isArray(d.tenancies)) {
+      const ten = d.tenancies.find((x) => String(x.id) === String(pmt.tenancy_id));
+      if (ten) ten.total_paid = round2(num(ten.total_paid) + pmt.amount);
     }
     if (d.tenancy && String(d.tenancy.id) === String(pmt.tenancy_id)) {
       d.tenancy.payments = d.tenancy.payments || [];
       if (!d.tenancy.payments.some((x) => String(x.id) === String(pmt.id))) d.tenancy.payments.unshift(pmt);
       d.tenancy.total_paid = round2(num(d.tenancy.total_paid) + pmt.amount);
-      if (pmt.period_end && (!d.tenancy.paid_until || pmt.period_end > d.tenancy.paid_until)) d.tenancy.paid_until = pmt.period_end;
     }
     if (d.summary) {
       d.summary.rent_collected_month = round2(num(d.summary.rent_collected_month) + pmt.amount);
@@ -807,9 +849,9 @@
   PATCH["realestate.rent_payment_delete"] = (d, op, u, gep) => {
     if (gep !== "realestate" || !d) return d;
     const pid = String(op.derived.payment_id);
-    let deleted = null;
+    let deleted = op.derived.payment || null;
     if (Array.isArray(d.payments)) {
-      deleted = d.payments.find((x) => String(x.id) === pid);
+      deleted = deleted || d.payments.find((x) => String(x.id) === pid);
       d.payments = d.payments.filter((x) => String(x.id) !== pid);
     }
     if (d.tenancy && Array.isArray(d.tenancy.payments)) {
@@ -823,6 +865,10 @@
         row.total_paid = Math.max(0, round2(num(row.total_paid) - deleted.amount));
         row.payments_count = Math.max(0, (row.payments_count || 1) - 1);
       }
+    }
+    if (deleted && Array.isArray(d.tenancies)) {
+      const ten = d.tenancies.find((x) => String(x.id) === String(deleted.tenancy_id));
+      if (ten) ten.total_paid = Math.max(0, round2(num(ten.total_paid) - deleted.amount));
     }
     if (deleted && d.summary) {
       d.summary.rent_collected_month = Math.max(0, round2(num(d.summary.rent_collected_month) - deleted.amount));
@@ -1149,6 +1195,15 @@
     };
   };
 
+  BUILDERS["realestate.unit_restore"] = async (op, f) => ({
+    derived: { unit_id: Number(f.unit_id || 0) }, status: 200, label: `Restore Unit #${f.unit_id}`,
+    response: { ok: true, offline: true, message: "Unit restored (saved offline)." },
+  });
+  BUILDERS["realestate.property_restore"] = async (op, f) => ({
+    derived: { property_id: Number(f.property_id || 0) }, status: 200, label: `Restore Property #${f.property_id}`,
+    response: { ok: true, offline: true, message: "Property restored (saved offline)." },
+  });
+
   BUILDERS["realestate.tenancy_create"] = async (op, f, sc) => {
     const unit_id = Number(f.unit_id || 0);
     const customer_id = Number(f.customer_id || 0);
@@ -1187,7 +1242,7 @@
 
   BUILDERS["realestate.tenancy_end"] = async (op, f, sc) => {
     const tenancy_id = Number(f.tenancy_id || 0);
-    const derived = { tenancy_id };
+    const derived = { tenancy_id, end_date: sqlNow().slice(0, 10) };
     const view = await peek("realestate.php?resource=tenancies", sc);
     const patched = view ? applyOne({ endpoint: "realestate", action: "tenancy_end", entries: op.entries, derived }, new URL(`${API_PREFIX}realestate.php?resource=tenancies`, location.origin), clone(view)) : { tenancies: [] };
     return {
@@ -1230,8 +1285,9 @@
 
   BUILDERS["realestate.rent_payment_delete"] = async (op, f, sc) => {
     const payment_id = Number(f.payment_id || 0);
-    const derived = { payment_id };
     const payView = await peek("realestate.php?resource=payments", sc);
+    const payment = ((payView && payView.payments) || []).find((x) => String(x.id) === String(payment_id));
+    const derived = { payment_id, payment };
     const patched = payView ? applyOne({ endpoint: "realestate", action: "rent_payment_delete", entries: op.entries, derived }, new URL(`${API_PREFIX}realestate.php?resource=payments`, location.origin), clone(payView)) : { payments: [] };
     return {
       derived, status: 200, label: `Delete Rent Payment #${payment_id}`,

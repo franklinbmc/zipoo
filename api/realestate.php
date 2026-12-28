@@ -104,24 +104,24 @@ function unit_payload(array $row): array
     ];
 }
 
-function load_properties(PDO $pdo, int $businessId): array
+function load_properties(PDO $pdo, int $businessId, bool $archived = false): array
 {
     $stmt = $pdo->prepare(
         'SELECT p.*,
-                (SELECT COUNT(*) FROM tbl_property_units u WHERE u.property_id = p.id) AS units_count,
+                (SELECT COUNT(*) FROM tbl_property_units u WHERE u.property_id = p.id AND u.status <> "inactive") AS units_count,
                 (SELECT COUNT(*) FROM tbl_property_units u WHERE u.property_id = p.id AND u.status = "occupied") AS occupied_count
          FROM tbl_properties p
-         WHERE p.business_id = :bid
+         WHERE p.business_id = :bid AND p.status = :status
          ORDER BY p.name ASC'
     );
-    $stmt->execute([':bid' => $businessId]);
+    $stmt->execute([':bid' => $businessId, ':status' => $archived ? 'inactive' : 'active']);
     return array_map('property_payload', $stmt->fetchAll());
 }
 
 /** Units with their property name and current (active) tenant, if any. */
-function load_units(PDO $pdo, int $businessId, ?int $propertyId = null): array
+function load_units(PDO $pdo, int $businessId, ?int $propertyId = null, bool $archived = false): array
 {
-    $where = 'u.business_id = :bid';
+    $where = 'u.business_id = :bid AND u.status ' . ($archived ? '=' : '<>') . " 'inactive'";
     $params = [':bid' => $businessId];
     if ($propertyId !== null && $propertyId > 0) {
         $where .= ' AND u.property_id = :pid';
@@ -146,8 +146,8 @@ function load_units(PDO $pdo, int $businessId, ?int $propertyId = null): array
 
 function load_summary(PDO $pdo, int $businessId): array
 {
-    $propCount = (int) $pdo->query('SELECT COUNT(*) FROM tbl_properties WHERE business_id = ' . $businessId)->fetchColumn();
-    $unitStmt = $pdo->prepare('SELECT COUNT(*) AS total, SUM(status = "occupied") AS occupied FROM tbl_property_units WHERE business_id = :bid');
+    $propCount = (int) $pdo->query('SELECT COUNT(*) FROM tbl_properties WHERE status = "active" AND business_id = ' . $businessId)->fetchColumn();
+    $unitStmt = $pdo->prepare('SELECT COUNT(*) AS total, SUM(status = "occupied") AS occupied FROM tbl_property_units WHERE business_id = :bid AND status <> "inactive"');
     $unitStmt->execute([':bid' => $businessId]);
     $u = $unitStmt->fetch() ?: [];
     $activeTenancies = (int) $pdo->query('SELECT COUNT(*) FROM tbl_tenancies WHERE business_id = ' . $businessId . ' AND status = "active"')->fetchColumn();
@@ -168,10 +168,11 @@ function load_summary(PDO $pdo, int $businessId): array
 function load_tenancies(PDO $pdo, int $businessId): array
 {
     $stmt = $pdo->prepare(
-        'SELECT t.*, u.name AS unit_name, p.name AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone
+        'SELECT t.*, COALESCE(u.name, "Deleted unit") AS unit_name, COALESCE(p.name, "Deleted property") AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone,
+                (SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS total_paid
          FROM tbl_tenancies t
-         JOIN tbl_property_units u ON u.id = t.unit_id
-         JOIN tbl_properties p ON p.id = t.property_id
+         LEFT JOIN tbl_property_units u ON u.id = t.unit_id
+         LEFT JOIN tbl_properties p ON p.id = t.property_id
          JOIN tbl_customers c ON c.id = t.customer_id
          WHERE t.business_id = :bid
          ORDER BY (t.status = "active") DESC, t.id DESC'
@@ -189,6 +190,7 @@ function load_tenancies(PDO $pdo, int $businessId): array
             'tenant_phone' => (string) ($t['tenant_phone'] ?? ''),
             'charge_type' => (string) $t['charge_type'],
             'rate' => (float) $t['rate'],
+            'total_paid' => (float) $t['total_paid'],
             'start_date' => (string) $t['start_date'],
             'end_date' => $t['end_date'] !== null ? (string) $t['end_date'] : null,
             'deposit' => (float) $t['deposit'],
@@ -198,19 +200,20 @@ function load_tenancies(PDO $pdo, int $businessId): array
     }, $stmt->fetchAll());
 }
 
-function load_payments(PDO $pdo, int $businessId): array
+/** The latest 200 payments, or every payment of one unit. */
+function load_payments(PDO $pdo, int $businessId, int $unitId = 0): array
 {
+    $params = [':bid' => $businessId] + ($unitId > 0 ? [':uid' => $unitId] : []);
     $stmt = $pdo->prepare(
-        'SELECT r.*, u.name AS unit_name, p.name AS property_name, c.full_name AS tenant_name, a.name AS account_name
+        'SELECT r.*, COALESCE(u.name, "Deleted unit") AS unit_name, COALESCE(p.name, "Deleted property") AS property_name, c.full_name AS tenant_name, a.name AS account_name
          FROM tbl_rent_payments r
-         JOIN tbl_property_units u ON u.id = r.unit_id
-         JOIN tbl_properties p ON p.id = r.property_id
+         LEFT JOIN tbl_property_units u ON u.id = r.unit_id
+         LEFT JOIN tbl_properties p ON p.id = r.property_id
          JOIN tbl_customers c ON c.id = r.customer_id
          LEFT JOIN tbl_accounts a ON a.id = r.account_id
-         WHERE r.business_id = :bid
-         ORDER BY r.id DESC LIMIT 200'
+         WHERE r.business_id = :bid' . ($unitId > 0 ? ' AND r.unit_id = :uid ORDER BY r.id DESC' : ' ORDER BY r.id DESC LIMIT 200')
     );
-    $stmt->execute([':bid' => $businessId]);
+    $stmt->execute($params);
     return array_map(static function ($r) {
         return [
             'id' => (int) $r['id'],
@@ -419,15 +422,14 @@ function load_rent_overview(PDO $pdo, int $businessId): array
 {
     $stmt = $pdo->prepare(
         'SELECT t.id, t.status, t.rate, t.charge_type, t.start_date, t.end_date, t.deposit,
-                u.name AS unit_name, p.name AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone, c.email AS tenant_email,
+                COALESCE(u.name, "Deleted unit") AS unit_name, COALESCE(p.name, "Deleted property") AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone, c.email AS tenant_email,
                 (SELECT COUNT(*) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS payments_count,
                 (SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS total_paid,
                 (SELECT MAX(paid_date) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS last_paid_date,
-                (SELECT amount FROM tbl_rent_payments r WHERE r.tenancy_id = t.id ORDER BY r.id DESC LIMIT 1) AS last_amount,
-                (SELECT MAX(period_end) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id AND r.period_end IS NOT NULL) AS recorded_paid_until
+                (SELECT amount FROM tbl_rent_payments r WHERE r.tenancy_id = t.id ORDER BY r.id DESC LIMIT 1) AS last_amount
          FROM tbl_tenancies t
-         JOIN tbl_property_units u ON u.id = t.unit_id
-         JOIN tbl_properties p ON p.id = t.property_id
+         LEFT JOIN tbl_property_units u ON u.id = t.unit_id
+         LEFT JOIN tbl_properties p ON p.id = t.property_id
          JOIN tbl_customers c ON c.id = t.customer_id
          WHERE t.business_id = :bid
          ORDER BY (t.status = "active") DESC, t.id DESC'
@@ -439,7 +441,7 @@ function load_rent_overview(PDO $pdo, int $businessId): array
             (float) $r['rate'],
             (string) $r['charge_type'],
             (float) $r['total_paid'],
-            $r['recorded_paid_until'] !== null ? (string) $r['recorded_paid_until'] : null
+            $r['status'] === 'ended' ? $r['end_date'] : null
         );
         return [
             'tenancy_id' => (int) $r['id'],
@@ -463,6 +465,7 @@ function load_rent_overview(PDO $pdo, int $businessId): array
             'stay_duration' => $math['stay_duration'],
             'periods_covered' => $math['periods_covered'],
             'days_diff' => $math['days_diff'],
+            'balance' => $math['balance'],
         ];
     }, $stmt->fetchAll());
 }
@@ -471,7 +474,7 @@ function load_staff(PDO $pdo, int $businessId): array
 {
     $stmt = $pdo->prepare(
         'SELECT s.*, p.name AS property_name FROM tbl_realestate_staff s
-         LEFT JOIN tbl_properties p ON p.id = s.property_id
+         LEFT JOIN tbl_properties p ON p.id = s.property_id AND p.status = "active"
          WHERE s.business_id = :bid ORDER BY s.name ASC'
     );
     $stmt->execute([':bid' => $businessId]);
@@ -495,6 +498,8 @@ function load_all_bundle(PDO $pdo, int $businessId, int $userId = 0): array
         'summary' => load_summary($pdo, $businessId),
         'properties' => load_properties($pdo, $businessId),
         'units' => load_units($pdo, $businessId),
+        'archived_properties' => load_properties($pdo, $businessId, true),
+        'archived_units' => load_units($pdo, $businessId, null, true),
         'tenancies' => load_tenancies($pdo, $businessId),
         'tenants' => load_rent_overview($pdo, $businessId),
         'payments' => load_payments($pdo, $businessId),
@@ -509,7 +514,9 @@ function fetch_or_404(PDO $pdo, string $table, int $businessId, int $id, string 
     $stmt = $pdo->prepare("SELECT * FROM {$table} WHERE id = :id AND business_id = :bid LIMIT 1");
     $stmt->execute([':id' => $id, ':bid' => $businessId]);
     $row = $stmt->fetch();
-    if (!$row) {
+    // Deleted units and properties that have rent history are kept as inactive.
+    $deleted = $row && in_array($table, ['tbl_properties', 'tbl_property_units'], true) && $row['status'] === 'inactive';
+    if (!$row || $deleted) {
         respond(404, ['ok' => false, 'message' => $label . ' not found.']);
     }
     return $row;
@@ -567,7 +574,7 @@ try {
         }
 
         if ($resource === 'payments') {
-            respond(200, ['ok' => true, 'payments' => load_payments($pdo, $businessId)]);
+            respond(200, ['ok' => true, 'payments' => load_payments($pdo, $businessId, (int) ($_GET['unit_id'] ?? 0))]);
         }
 
         // Who rented + rent-status summary per tenancy.
@@ -584,10 +591,10 @@ try {
         if ($resource === 'tenancy') {
             $tenancyId = (int) ($_GET['id'] ?? 0);
             $stmt = $pdo->prepare(
-                'SELECT t.*, u.name AS unit_name, u.utilities AS unit_utilities, u.amenities AS unit_amenities, p.name AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone, c.email AS tenant_email
+                'SELECT t.*, COALESCE(u.name, "Deleted unit") AS unit_name, u.utilities AS unit_utilities, u.amenities AS unit_amenities, COALESCE(p.name, "Deleted property") AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone, c.email AS tenant_email
                  FROM tbl_tenancies t
-                 JOIN tbl_property_units u ON u.id = t.unit_id
-                 JOIN tbl_properties p ON p.id = t.property_id
+                 LEFT JOIN tbl_property_units u ON u.id = t.unit_id
+                 LEFT JOIN tbl_properties p ON p.id = t.property_id
                  JOIN tbl_customers c ON c.id = t.customer_id
                  WHERE t.id = :id AND t.business_id = :bid LIMIT 1'
             );
@@ -616,20 +623,14 @@ try {
                 ];
             }, $pStmt->fetchAll());
             $totalPaid = 0.0;
-            $paidUntil = null;
-            foreach ($history as $h) {
-                $totalPaid += $h['amount'];
-                if ($h['period_end'] !== null && ($paidUntil === null || $h['period_end'] > $paidUntil)) {
-                    $paidUntil = $h['period_end'];
-                }
-            }
+            foreach ($history as $h) $totalPaid += $h['amount'];
 
             $math = compute_tenancy_rent_math(
                 (string) $t['start_date'],
                 (float) $t['rate'],
                 (string) $t['charge_type'],
                 (float) $totalPaid,
-                $paidUntil
+                $t['status'] === 'ended' ? $t['end_date'] : null
             );
 
             respond(200, ['ok' => true, 'tenancy' => [
@@ -654,6 +655,7 @@ try {
                 'stay_duration' => $math['stay_duration'],
                 'periods_covered' => $math['periods_covered'],
                 'days_diff' => $math['days_diff'],
+                'balance' => $math['balance'],
                 'payments' => $history,
             ]]);
         }
@@ -702,8 +704,11 @@ try {
         }
         $pdo->beginTransaction();
         try {
-            $pdo->prepare('DELETE FROM tbl_property_units WHERE property_id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
-            $pdo->prepare('DELETE FROM tbl_properties WHERE id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
+            // Anything that was ever rented is hidden, not removed, so past tenants and payments keep its name.
+            $pdo->prepare('DELETE u FROM tbl_property_units u LEFT JOIN tbl_tenancies t ON t.unit_id = u.id WHERE u.property_id = :id AND u.business_id = :bid AND t.id IS NULL')->execute([':id' => $id, ':bid' => $businessId]);
+            $pdo->prepare('UPDATE tbl_property_units SET status = "inactive" WHERE property_id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
+            $pdo->prepare('DELETE p FROM tbl_properties p LEFT JOIN tbl_tenancies t ON t.property_id = p.id WHERE p.id = :id AND p.business_id = :bid AND t.id IS NULL')->execute([':id' => $id, ':bid' => $businessId]);
+            $pdo->prepare('UPDATE tbl_properties SET status = "inactive" WHERE id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
             $pdo->commit();
         } catch (Throwable $e) {
             $pdo->rollBack();
@@ -774,8 +779,27 @@ try {
         if ((int) $active->fetchColumn() > 0) {
             respond(422, ['ok' => false, 'message' => 'End the active tenancy on this unit before deleting it.']);
         }
-        $pdo->prepare('DELETE FROM tbl_property_units WHERE id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
+        // A unit that was ever rented is hidden, not removed, so past tenants and payments keep its name.
+        $rented = $pdo->prepare('SELECT 1 FROM tbl_tenancies WHERE unit_id = :id AND business_id = :bid LIMIT 1');
+        $rented->execute([':id' => $id, ':bid' => $businessId]);
+        $pdo->prepare($rented->fetchColumn()
+            ? 'UPDATE tbl_property_units SET status = "inactive" WHERE id = :id AND business_id = :bid'
+            : 'DELETE FROM tbl_property_units WHERE id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
         respond(200, ['ok' => true, 'message' => 'Unit deleted.', 'units' => load_units($pdo, $businessId, (int) $unit['property_id'])]);
+    }
+
+    // Brings back something that was archived. A property comes back with its units.
+    if ($action === 'unit_restore' || $action === 'property_restore') {
+        $isUnit = $action === 'unit_restore';
+        $id = (int) ($_POST[$isUnit ? 'unit_id' : 'property_id'] ?? 0);
+        $stmt = $pdo->prepare($isUnit
+            ? 'UPDATE tbl_property_units u JOIN tbl_properties p ON p.id = u.property_id AND p.status = "active" SET u.status = "vacant" WHERE u.id = :id AND u.business_id = :bid AND u.status = "inactive"'
+            : 'UPDATE tbl_properties p LEFT JOIN tbl_property_units u ON u.property_id = p.id AND u.status = "inactive" SET p.status = "active", u.status = "vacant" WHERE p.id = :id AND p.business_id = :bid AND p.status = "inactive"');
+        $stmt->execute([':id' => $id, ':bid' => $businessId]);
+        if ($stmt->rowCount() === 0) {
+            respond(404, ['ok' => false, 'message' => ($isUnit ? 'Unit' : 'Property') . ' not found in the archive.']);
+        }
+        respond(200, ['ok' => true, 'message' => $isUnit ? 'Unit restored.' : 'Property restored.']);
     }
 
     // ---------- Tenancies ----------
@@ -857,12 +881,6 @@ try {
     if ($action === 'rent_payment_create') {
         $tenancyId = (int) ($_POST['tenancy_id'] ?? 0);
         $amount = round((float) ($_POST['amount'] ?? 0), 2);
-        $periodLabel = trim((string) ($_POST['period_label'] ?? ''));
-        $periodStart = trim((string) ($_POST['period_start'] ?? ''));
-        $periodEnd = trim((string) ($_POST['period_end'] ?? ''));
-        $isDate = static fn ($s) => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $s);
-        $periodStart = $isDate($periodStart) ? $periodStart : null;
-        $periodEnd = $isDate($periodEnd) ? $periodEnd : null;
         $paidDate = trim((string) ($_POST['paid_date'] ?? date('Y-m-d')));
         $notes = trim((string) ($_POST['notes'] ?? ''));
         $requestedAccountId = (int) ($_POST['account_id'] ?? 0);
@@ -887,6 +905,14 @@ try {
 
         $pdo->beginTransaction();
         try {
+            // The period follows from what is already paid. The lock keeps two payments from claiming the same one.
+            $pdo->prepare('SELECT id FROM tbl_tenancies WHERE id = :id FOR UPDATE')->execute([':id' => $tenancyId]);
+            $before = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments WHERE tenancy_id = :id');
+            $before->execute([':id' => $tenancyId]);
+            $period = rent_payment_period((string) $tenancy['start_date'], (float) $tenancy['rate'], (string) $tenancy['charge_type'], (float) $before->fetchColumn(), $amount);
+            $periodStart = $period['start'] ?? null;
+            $periodEnd = $period['end'] ?? null;
+            $periodLabel = $period ? show_date($periodStart . ' → ' . $periodEnd) . ($period['part'] ? ' (part paid)' : '') : '';
             $txnId = $fromWallet ? null : post_account_txn(
                 $pdo, $businessId, $accountId, 'in', 'rent', $amount, 'RENT', (string) $tenancyId,
                 ('Rent' . ($periodLabel !== '' ? ' ' . $periodLabel : '') . ($notes !== '' ? ' — ' . $notes : '')), $userId
@@ -914,6 +940,7 @@ try {
         respond(201, [
             'ok' => true,
             'message' => 'Rent payment recorded.',
+            'tenancies' => load_tenancies($pdo, $businessId),
             'payments' => load_payments($pdo, $businessId),
             'tenants' => load_rent_overview($pdo, $businessId),
             'summary' => load_summary($pdo, $businessId),
@@ -940,6 +967,7 @@ try {
         respond(200, [
             'ok' => true,
             'message' => 'Rent payment deleted.',
+            'tenancies' => load_tenancies($pdo, $businessId),
             'payments' => load_payments($pdo, $businessId),
             'tenants' => load_rent_overview($pdo, $businessId),
             'summary' => load_summary($pdo, $businessId),
@@ -997,8 +1025,7 @@ try {
         }
         $tStmt = $pdo->prepare(
             'SELECT t.*, u.name AS unit_name, p.name AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone, c.email AS tenant_email,
-                    (SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS total_paid,
-                    (SELECT MAX(period_end) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id AND r.period_end IS NOT NULL) AS recorded_paid_until
+                    (SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS total_paid
              FROM tbl_tenancies t
              JOIN tbl_property_units u ON u.id = t.unit_id
              JOIN tbl_properties p ON p.id = t.property_id
@@ -1023,8 +1050,9 @@ try {
             respond(422, ['ok' => false, 'message' => 'Select at least one recipient (Tenant or Landlord).']);
         }
 
-        $math = compute_tenancy_rent_math((string) $t['start_date'], (float) $t['rate'], (string) $t['charge_type'], (float) $t['total_paid'], $t['recorded_paid_until']);
+        $math = compute_tenancy_rent_math((string) $t['start_date'], (float) $t['rate'], (string) $t['charge_type'], (float) $t['total_paid'], $t['status'] === 'ended' ? $t['end_date'] : null);
         $expectedDate = show_date($math['expected_date']);
+        $owed = $math['balance'] > 0 ? number_format($math['balance'], 0) . ' TZS' : '';
 
         $tenantPhone = trim((string) ($_POST['tenant_phone'] ?? $t['tenant_phone'] ?? ''));
         $tenantEmail = trim((string) ($_POST['tenant_email'] ?? $t['tenant_email'] ?? ''));
@@ -1036,7 +1064,9 @@ try {
         $smsMessage = trim((string) ($_POST['sms_message'] ?? ''));
         if ($smsMessage === '') {
             $formattedRate = number_format((float) $t['rate'], 0) . ' TZS';
-            $smsMessage = "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). Rent {$formattedRate} is expected by {$expectedDate}. Please make payment on time. Thank you!";
+            $smsMessage = $owed !== ''
+                ? "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). You owe {$owed}, due since {$expectedDate}. Please make payment. Thank you!"
+                : "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). Rent {$formattedRate} is expected by {$expectedDate}. Please make payment on time. Thank you!";
         }
 
         $emailSubject = trim((string) ($_POST['email_subject'] ?? ''));
@@ -1125,7 +1155,8 @@ try {
                         <tr><td style='padding:4px 0;color:#64748b;'>Rent Amount:</td><td style='text-align:right;font-weight:700;color:#2563eb;'>{$formattedRate} (" . htmlspecialchars($t['charge_type'], ENT_QUOTES, 'UTF-8') . ")</td></tr>
                         <tr><td style='padding:4px 0;color:#64748b;'>Expected Payment Date:</td><td style='text-align:right;font-weight:700;color:#1e293b;'>{$expectedDate}</td></tr>
                         <tr><td style='padding:4px 0;color:#64748b;'>Stay Duration:</td><td style='text-align:right;font-weight:600;color:#1e293b;'>{$math['stay_duration']}</td></tr>
-                        <tr><td style='padding:4px 0;color:#64748b;'>Total Paid So Far:</td><td style='text-align:right;font-weight:600;color:#1e293b;'>" . number_format((float) $t['total_paid'], 0) . " TZS ({$math['periods_covered']} periods)</td></tr>
+                        <tr><td style='padding:4px 0;color:#64748b;'>Total Paid So Far:</td><td style='text-align:right;font-weight:600;color:#1e293b;'>" . number_format((float) $t['total_paid'], 0) . " TZS ({$math['periods_covered']} periods)</td></tr>" . ($owed !== '' ? "
+                        <tr><td style='padding:4px 0;color:#64748b;'>Balance Owed:</td><td style='text-align:right;font-weight:700;color:#dc2626;'>{$owed}</td></tr>" : '') . "
                     </table>
                 </div>
                 <p style='color:#64748b;font-size:0.85rem;line-height:1.5;'>
@@ -1135,7 +1166,7 @@ try {
                     " . htmlspecialchars($landlordContact['business_name'] ?: 'Property Management', ENT_QUOTES, 'UTF-8') . "
                 </div>
             </div>";
-            $textBody = "Rent Reminder: {$t['property_name']} ({$t['unit_name']})\nTenant: {$t['tenant_name']}\nExpected Date: {$expectedDate}\nAmount: {$formattedRate}\nPlease make timely payment. Thank you!";
+            $textBody = "Rent Reminder: {$t['property_name']} ({$t['unit_name']})\nTenant: {$t['tenant_name']}\nExpected Date: {$expectedDate}\nAmount: {$formattedRate}\n" . ($owed !== '' ? "Balance owed: {$owed}\n" : '') . "Please make timely payment. Thank you!";
 
             foreach ($emailRecipients as $ercpt) {
                 $eRes = send_rent_email($smtpConfig, $ercpt['email'], $ercpt['name'], $emailSubject, $htmlBody, $textBody, (string) ($landlordContact['business_name'] ?? ''));

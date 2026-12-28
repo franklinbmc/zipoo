@@ -91,15 +91,14 @@ try {
         $today['total'] += (float) $row['total'];
         $today['count'] += (int) $row['count'];
         $stmt = $pdo->prepare('SELECT t.start_date, t.end_date, t.rate, t.charge_type,
-                (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid,
-                (SELECT MAX(period_end) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS paid_until
+                (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid
             FROM tbl_tenancies t WHERE t.business_id=? AND t.status="active"');
         $stmt->execute([$bid]);
         $late = $soon = $ending = 0;
         $now = new DateTimeImmutable('today');
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $tenancy) {
             $days = compute_tenancy_rent_math((string) $tenancy['start_date'], (float) $tenancy['rate'],
-                (string) $tenancy['charge_type'], (float) $tenancy['total_paid'], $tenancy['paid_until'])['days_diff'];
+                (string) $tenancy['charge_type'], (float) $tenancy['total_paid'])['days_diff'];
             if ($days < 0) $late++;
             elseif ($days <= 7) $soon++;
             if ($tenancy['end_date'] && $tenancy['end_date'] <= $now->modify('+30 days')->format('Y-m-d')) $ending++;

@@ -783,6 +783,7 @@ const showAppModal = (title, message) => new Promise((resolve) => {
 
   titleEl.textContent = title;
   messageEl.textContent = message;
+  closeButton.dataset.i18nAutoText = "OK";
   closeButton.textContent = "OK";
   closeButton.className = "btn btn-primary full";
   modal.querySelectorAll("[data-app-modal-extra]").forEach((node) => node.remove());
@@ -819,6 +820,7 @@ const showConfirmModal = ({ title, message, confirmLabel = "Confirm", cancelLabe
   cancelButton.className = "btn btn-secondary full";
   cancelButton.textContent = cancelLabel;
 
+  closeButton.dataset.i18nAutoText = confirmLabel;
   closeButton.textContent = confirmLabel;
   closeButton.className = danger ? "btn btn-danger full" : "btn btn-primary full";
   actions.append(cancelButton, closeButton);
@@ -834,6 +836,7 @@ const showConfirmModal = ({ title, message, confirmLabel = "Confirm", cancelLabe
     document.removeEventListener("keydown", onKeydown);
     actions.remove();
     dialog.append(closeButton);
+    closeButton.dataset.i18nAutoText = "OK";
     closeButton.textContent = "OK";
     closeButton.className = "btn btn-primary full";
     resolve(value);
@@ -905,6 +908,7 @@ const showPromptModal = ({
   cancelButton.className = "btn btn-secondary full";
   cancelButton.textContent = cancelLabel;
 
+  closeButton.dataset.i18nAutoText = confirmLabel;
   closeButton.textContent = confirmLabel;
   closeButton.className = "btn btn-primary full";
 
@@ -924,6 +928,7 @@ const showPromptModal = ({
     actions.remove();
     input.remove();
     dialog.append(closeButton);
+    closeButton.dataset.i18nAutoText = "OK";
     closeButton.textContent = "OK";
     closeButton.className = "btn btn-primary full";
     resolve(value);
@@ -10599,7 +10604,10 @@ const setupRealEstatePage = () => {
 
   // ---- Cache & Collections ----
   let propertyCache = [];
-  let unitCache = [];
+  let unitCache = []; // units of the open property
+  let allUnits = [];
+  let archivedUnits = [];
+  let archivedProperties = [];
   let tenancyCache = [];
   let rentOverviewCache = [];
   let paymentsCache = [];
@@ -10615,8 +10623,8 @@ const setupRealEstatePage = () => {
 
   const diffMonthsDays = (a, b) => {
     let months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
-    const anchor = new Date(a); anchor.setMonth(anchor.getMonth() + months);
-    if (anchor > b) { months--; anchor.setMonth(anchor.getMonth() - 1); }
+    let anchor = addMonths(a, months);
+    if (anchor > b) { months--; anchor = addMonths(a, months); }
     const days = Math.round((b - anchor) / 86400000);
     return { months, days };
   };
@@ -10627,8 +10635,12 @@ const setupRealEstatePage = () => {
     return parts.join(" ");
   };
 
-  const computeRentMath = (startDateStr, rate, chargeType, totalPaid, recordedPaidUntil) => {
-    const start = parseDate(startDateStr);
+  const rentPeriodDate = (start, count, ct) => (ct === "daily" ? addDays(start, count) : addMonths(start, ct === "yearly" ? count * 12 : count));
+
+  // The same calculation as compute_tenancy_rent_math in api/realestate_lib.php: money settles the oldest unpaid period first.
+  const computeRentMath = (t) => {
+    const chargeType = t.charge_type;
+    const start = parseDate(t.start_date);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -10644,44 +10656,29 @@ const setupRealEstatePage = () => {
       }
     }
 
-    // 2. Periods covered by collected amount
-    const r = Number(rate) || 0;
-    const paid = Number(totalPaid) || 0;
-    let periodsCovered = 0;
-    if (r > 0) {
-      periodsCovered = Math.floor(paid / r);
-    }
-
-    // 3. Deadline / Expected Date to pay again = start_date + periodsCovered
-    let expectedDate = null;
-    let paidUntilDate = null;
+    // 2. Periods started so far. An ended tenancy is not charged from its end date on.
+    const cents = (v) => Math.round((Number(v) || 0) * 100);
+    const rateCents = cents(t.rate);
+    const paidCents = Math.max(0, cents(t.total_paid));
+    let periodsDue = 0;
     if (start) {
-      expectedDate = new Date(start);
-      if (chargeType === "daily") {
-        expectedDate.setDate(expectedDate.getDate() + periodsCovered);
-      } else if (chargeType === "yearly") {
-        expectedDate.setFullYear(expectedDate.getFullYear() + periodsCovered);
-      } else {
-        // monthly default
-        expectedDate.setMonth(expectedDate.getMonth() + periodsCovered);
-      }
-
-      if (recordedPaidUntil) {
-        const rec = parseDate(recordedPaidUntil);
-        if (rec) {
-          const nextRec = new Date(rec);
-          nextRec.setDate(nextRec.getDate() + 1);
-          if (nextRec > expectedDate) {
-            expectedDate = nextRec;
-          }
+      const until = t.status === "ended" ? new Date(Math.min(today, addDays(parseDate(t.end_date) || today, -1))) : today;
+      if (until >= start) {
+        if (chargeType === "daily") {
+          periodsDue = Math.round((until - start) / 86400000) + 1;
+        } else {
+          const months = (until.getFullYear() - start.getFullYear()) * 12 + until.getMonth() - start.getMonth();
+          periodsDue = chargeType === "yearly" ? Math.floor(months / 12) : months;
+          if (rentPeriodDate(start, periodsDue, chargeType) <= until) periodsDue++;
         }
       }
-
-      if (periodsCovered > 0) {
-        paidUntilDate = new Date(expectedDate);
-        paidUntilDate.setDate(paidUntilDate.getDate() - 1);
-      }
     }
+
+    // 3. Periods paid for, the first unpaid date and the money still owed
+    const periodsCovered = rateCents > 0 ? Math.floor(paidCents / rateCents) : periodsDue;
+    const balance = Math.max(0, periodsDue * rateCents - paidCents) / 100;
+    const expectedDate = start ? rentPeriodDate(start, periodsCovered, chargeType) : null;
+    const paidUntilDate = expectedDate && periodsCovered > 0 ? addDays(expectedDate, -1) : null;
 
     let daysDiff = -999999;
     let statusText = "Due immediately";
@@ -10726,7 +10723,7 @@ const setupRealEstatePage = () => {
 
     let coveredText = "";
     if (periodsCovered === 0) {
-      coveredText = "0 periods paid";
+      coveredText = paidCents > 0 ? "part paid" : "0 periods paid";
     } else if (chargeType === "daily") {
       coveredText = `${periodsCovered} day${periodsCovered !== 1 ? "s" : ""} paid`;
     } else if (chargeType === "yearly") {
@@ -10741,7 +10738,8 @@ const setupRealEstatePage = () => {
       coveredText,
       expectedDate,
       expectedDateFormatted: expectedDate ? formatDate(expectedDate) : "—",
-      paidUntilFormatted: paidUntilDate ? formatDate(paidUntilDate) : (recordedPaidUntil ? formatDate(recordedPaidUntil) : "No rent recorded"),
+      paidUntilFormatted: paidUntilDate ? formatDate(paidUntilDate) : (paidCents > 0 ? "Part paid" : "No rent recorded"),
+      balance,
       daysDiff,
       statusText,
       statusCls,
@@ -10822,7 +10820,7 @@ const setupRealEstatePage = () => {
       .filter((r) => r.status === "active")
       .map((r) => ({
         ...r,
-        _math: computeRentMath(r.start_date, r.rate, r.charge_type, r.total_paid, r.paid_until),
+        _math: computeRentMath(r),
       }))
       .sort((a, b) => a._math.daysDiff - b._math.daysDiff);
 
@@ -10831,7 +10829,7 @@ const setupRealEstatePage = () => {
     const dueSoonCount = active.filter((r) => r._math.daysDiff >= 0 && r._math.daysDiff <= 7).length;
     if (upcomingSummaryText) {
       if (overdueCount > 0) {
-        upcomingSummaryText.textContent = `${overdueCount} overdue • ${active.length} active tenancies`;
+        upcomingSummaryText.textContent = `${overdueCount} overdue • ${fmt(active.reduce((sum, r) => sum + r._math.balance, 0))} owed`;
       } else if (dueSoonCount > 0) {
         upcomingSummaryText.textContent = `${dueSoonCount} due soon • ${active.length} active tenancies`;
       } else if (active.length > 0) {
@@ -10873,6 +10871,7 @@ const setupRealEstatePage = () => {
             <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:6px;background:#f8fafc;padding:8px 10px;border-radius:8px;font-size:0.75rem;border:1px solid #f1f5f9;">
               <div><span style="color:var(--color-muted);">Stay Duration:</span> <strong style="color:var(--color-navy);">${esc(math.stayDurationText)}</strong></div>
               <div><span style="color:var(--color-muted);">Collected:</span> <strong style="color:var(--color-navy);">${fmt(r.total_paid)} (${esc(math.coveredText)})</strong></div>
+              <div><span style="color:var(--color-muted);">Owed:</span> <strong style="color:${math.balance > 0 ? "var(--color-danger,#ef4444)" : "var(--color-navy)"};">${fmt(math.balance)}</strong></div>
               <div><span style="color:var(--color-muted);">Deadline / Next Due:</span> <strong style="color:var(--color-blue);">${esc(math.expectedDateFormatted)}</strong></div>
             </div>
 
@@ -10913,95 +10912,211 @@ const setupRealEstatePage = () => {
     if (propertiesEmpty) propertiesEmpty.hidden = true;
     if (propertiesList) {
       propertiesList.innerHTML = propertyCache.map((p) => `
-        <div class="re-card-item" data-prop-open="${p.id}" style="display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-            <div class="customer-avatar" style="width:40px;height:40px;border-radius:10px;background:#e0f2fe;color:var(--color-blue);display:flex;align-items:center;justify-content:center;flex:0 0 auto;">
-              ${svgMarkup("building", { size: 20 })}
-            </div>
-            <div style="min-width:0;">
-              <div style="font-weight:800;color:var(--color-navy);font-size:0.95rem;">${esc(p.name)}</div>
-              <div style="font-size:0.78rem;color:var(--color-muted);">${esc(p.type)}${p.location ? " • " + esc(p.location) : ""}</div>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex:0 0 auto;">
-            <span class="badge-stock in-stock" style="font-size:0.75rem;">${p.occupied_count}/${p.units_count} units</span>
-            <svg class="svg-ico" viewBox="0 0 512 512" aria-hidden="true" style="width:16px;height:16px;color:var(--color-muted);"><path d="M184 112l144 144-144 144" /></svg>
-          </div>
-        </div>`).join("");
+        <button type="button" class="re-prop" data-prop-open="${p.id}">
+          <span class="re-prop-icon">${svgMarkup("building", { size: 20 })}</span>
+          <span class="re-prop-text">
+            <strong>${esc(p.name)} <em>Property</em></strong>
+            <small>${esc([p.location, unitsText(p)].filter(Boolean).join(" • "))}</small>
+          </span>
+          ${lineArrow}
+        </button>`).join("");
     }
+  };
+
+  const lineArrow = '<svg class="re-arrow" viewBox="0 0 512 512" aria-hidden="true"><path d="M200 112l144 144-144 144" /></svg>';
+  const unitsText = (p) => {
+    const total = Number(p.units_count) || 0;
+    if (!total) return "No units yet";
+    return `${total} unit${total === 1 ? "" : "s"}, ${Number(p.occupied_count) || 0} occupied`;
+  };
+  const sameId = (a, b) => String(a) === String(b);
+  const unitTenancies = (unitId) => tenancyCache.filter((t) => sameId(t.unit_id, unitId));
+  const currentTenancyOf = (unitId) => unitTenancies(unitId).find((t) => t.status === "active");
+
+  // One unit on one line: its name and who is in it. Opens the unit screen.
+  const unitLine = (u) => {
+    const tenancy = currentTenancyOf(u.id);
+    const owed = tenancy ? computeRentMath(tenancy).balance : 0;
+    const note = u.status === "inactive" ? "Archived" : (tenancy ? tenancy.tenant_name : "Vacant");
+    return `
+      <button type="button" class="re-line" data-unit-open="${u.id}">
+        <strong>${esc(u.name)}</strong>
+        <span class="re-line-note">${esc(note)}</span>
+        ${owed > 0 ? `<span class="re-owed">Owes ${fmt(owed)}</span>` : ""}
+        ${lineArrow}
+      </button>`;
   };
 
   const renderUnits = (list) => {
     unitCache = list || [];
-    if (!unitCache.length) {
-      if (unitsList) unitsList.replaceChildren();
-      if (unitsEmpty) unitsEmpty.hidden = false;
-      return;
-    }
-    if (unitsEmpty) unitsEmpty.hidden = true;
+    if (unitsEmpty) unitsEmpty.hidden = unitCache.length > 0;
     if (unitsList) {
-      unitsList.innerHTML = unitCache.map((u) => {
-        const occupied = u.status === "occupied";
-        const badge = occupied
-          ? `<span class="badge-stock in-stock">Occupied</span>`
-          : `<span class="badge-stock low-stock">Vacant</span>`;
-        const tenantInfo = occupied && u.tenant_name
-          ? `<div style="font-size:0.78rem;color:var(--color-navy);margin-top:3px;">Tenant: <strong>${esc(u.tenant_name)}</strong></div>`
-          : `<div style="font-size:0.75rem;color:var(--color-muted);margin-top:2px;">No tenant assigned</div>`;
-        const assignBtn = !occupied
-          ? `<button type="button" class="btn btn-outline btn-sm" data-unit-new-tenancy="${u.id}" style="padding:3px 8px;font-size:0.74rem;">+ Assign</button>`
-          : "";
-        const chevronBtn = occupied && u.tenancy_id
-          ? `<button type="button" class="icon-button" data-unit-view-tenancy="${u.tenancy_id}" aria-label="View tenancy details" title="View tenancy and payment history" style="width:32px;height:32px;background:#f8fafc;border:1px solid var(--color-line);border-radius:8px;margin-left:4px;">
-              <svg viewBox="0 0 512 512" aria-hidden="true" style="width:14px;height:14px;color:var(--color-navy);"><path d="M184 112l144 144-144 144"/></svg>
-            </button>`
-          : "";
-        const utils = Array.isArray(u.utilities) ? u.utilities.filter((x) => x && x.name && x.value) : [];
-        const amens = Array.isArray(u.amenities) ? u.amenities.filter(Boolean) : [];
-        const utilsHtml = utils.length
-          ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">
-              ${utils.map((x) => `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;background:#f1f5f9;border-radius:4px;font-size:0.72rem;color:var(--color-navy);"><strong style="color:var(--color-muted);">${esc(x.name)}:</strong> ${esc(x.value)}</span>`).join("")}
-            </div>`
-          : "";
-        const amensHtml = amens.length
-          ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">
-              ${amens.map((a) => `<span style="padding:1px 6px;background:#e0f2fe;color:#0369a1;border-radius:4px;font-size:0.7rem;font-weight:600;">${esc(a)}</span>`).join("")}
-            </div>`
-          : "";
+      unitsList.hidden = !unitCache.length;
+      unitsList.innerHTML = unitCache.map(unitLine).join("");
+    }
+    const archived = archivedUnits.filter((u) => sameId(u.property_id, currentProperty?.id));
+    const box = document.querySelector("[data-archived-units]");
+    if (!box) return;
+    box.hidden = !archived.length;
+    box.querySelector("[data-archived-units-count]").textContent = String(archived.length);
+    box.querySelector("[data-archived-units-list]").innerHTML = archived.map(unitLine).join("");
+  };
 
-        return `
-          <div class="re-card-item" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px;">
-            <div style="min-width:0;text-align:left;flex:1 1 auto;cursor:${occupied && u.tenancy_id ? 'pointer' : 'default'};" ${occupied && u.tenancy_id ? `data-unit-view-tenancy="${u.tenancy_id}"` : ""}>
-              <div style="font-weight:800;color:var(--color-navy);font-size:0.92rem;">${esc(u.name)} ${badge}</div>
-              <div style="font-size:0.8rem;color:var(--color-blue);font-weight:700;">${fmt(u.rate)}<span style="color:var(--color-muted);font-weight:500;">${chargeLabel(u.charge_type)}</span></div>
-              ${tenantInfo}
-              ${utilsHtml}
-              ${amensHtml}
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;flex:0 0 auto;">
-              ${assignBtn}
-              <button type="button" class="icon-button" data-unit-edit="${u.id}" aria-label="Edit unit" title="Edit unit" style="width:32px;height:32px;background:#f8fafc;border:1px solid var(--color-line);border-radius:8px;">
-                <svg viewBox="0 0 512 512" aria-hidden="true" style="width:14px;height:14px;color:var(--color-navy);"><path d="M384 224L128 480H32v-96l256-256 96 96zM320 160l64-64 96 96-64 64-96-96z"/></svg>
-              </button>
-              <button type="button" class="icon-button" data-unit-delete="${u.id}" aria-label="Delete unit" title="Delete unit" style="width:32px;height:32px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;">
-                <svg viewBox="0 0 512 512" aria-hidden="true" style="width:14px;height:14px;color:var(--color-danger,#ef4444);"><path d="M112 112l288 288M400 112L112 400"/></svg>
-              </button>
-              ${chevronBtn}
-            </div>
-          </div>`;
-      }).join("");
+  const renderArchivedProperties = () => {
+    const box = document.querySelector("[data-archived-properties]");
+    if (!box) return;
+    box.hidden = !archivedProperties.length;
+    box.querySelector("[data-archived-properties-count]").textContent = String(archivedProperties.length);
+    box.querySelector("[data-archived-properties-list]").innerHTML = archivedProperties.map((p) => `
+      <div class="re-line">
+        <strong>${esc(p.name)}</strong>
+        <span class="re-line-note">${esc(p.location || "")}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-prop-restore="${p.id}">Restore</button>
+      </div>`).join("");
+  };
+
+  // ======================= UNIT SCREEN =======================
+  const unitWorkspace = document.querySelector("[data-unit-workspace]");
+  const unitTenantEl = document.querySelector("[data-unit-tenant]");
+  const unitPanel = document.querySelector("[data-unit-panel]");
+  let currentUnitId = null;
+  let unitTab = "details";
+  let unitPayments = null; // every payment of the open unit, once loaded
+
+  const currentUnit = () => [...allUnits, ...archivedUnits].find((u) => sameId(u.id, currentUnitId));
+
+  const unitTenantHtml = (u, tenancy) => {
+    if (u.status === "inactive") {
+      return `<p>This unit is archived. Its tenants and payments are kept below.</p>
+        <button type="button" class="btn btn-primary full" data-unit-restore="${u.id}">Restore unit</button>`;
+    }
+    if (!tenancy) {
+      return `<p>This unit is vacant.</p>
+        <button type="button" class="btn btn-primary full" data-unit-new-tenancy="${u.id}">Assign tenant</button>`;
+    }
+    const math = computeRentMath(tenancy);
+    const phone = String(tenancy.tenant_phone || "").trim();
+    return `
+      <div class="re-tenant">
+        <div>
+          <small>Current tenant</small>
+          <strong>${esc(tenancy.tenant_name)}</strong>
+          <span>${phone ? `<a href="tel:${esc(phone.replace(/[^+\d]/g, ""))}">${esc(phone)}</a> • ` : ""}Since ${formatDate(tenancy.start_date)}</span>
+        </div>
+      </div>
+      <dl class="re-facts">
+        <div><dt>Owes now</dt><dd class="${math.balance > 0 ? "re-owed" : ""}">${fmt(math.balance)}</dd></div>
+        <div><dt>Next rent due</dt><dd>${esc(math.expectedDateFormatted)}</dd></div>
+      </dl>
+      <button type="button" class="btn btn-primary full" data-quick-pay="${tenancy.id}">Record rent</button>
+      <div class="re-actions">
+        <button type="button" class="btn btn-outline" data-remind-rent="${tenancy.id}">Send reminder</button>
+        <button type="button" class="btn btn-outline" data-tenancy-end="${tenancy.id}">End tenancy</button>
+      </div>`;
+  };
+
+  const unitDetailsHtml = (u, tenancy) => {
+    const utils = (Array.isArray(u.utilities) ? u.utilities : []).filter((x) => x && x.name && x.value);
+    const amens = (Array.isArray(u.amenities) ? u.amenities : []).filter(Boolean);
+    const rows = [
+      ["Rent", `${fmt(u.rate)} per ${u.charge_type === "daily" ? "day" : "month"}`],
+      ...utils.map((x) => [x.name, x.value]),
+      ...(amens.length ? [["Amenities", amens.join(", ")]] : []),
+      ...(u.notes ? [["Notes", u.notes]] : []),
+    ];
+    const used = unitTenancies(u.id).length > 0;
+    const remove = u.status === "inactive" ? "" : (tenancy
+      ? '<p class="re-hint">To archive this unit, end the tenancy first.</p>'
+      : `<button type="button" class="re-quiet-danger" data-unit-delete="${u.id}">${used ? "Archive this unit" : "Delete this unit"}</button>`);
+    return `<dl class="re-details">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${remove}`;
+  };
+
+  const renderUnitScreen = () => {
+    const u = currentUnit();
+    if (!u) { closeWorkspace(unitWorkspace); return; }
+    const tenancy = currentTenancyOf(u.id);
+    const archived = u.status === "inactive";
+    const tenancies = unitTenancies(u.id);
+    const old = tenancies.filter((t) => t.status !== "active");
+    const payments = (unitPayments || paymentsCache).filter((p) => tenancies.some((t) => sameId(t.id, p.tenancy_id)));
+
+    document.querySelector("[data-unit-name]").textContent = u.name;
+    document.querySelector("[data-unit-meta]").textContent = `${u.property_name || currentProperty?.name || "Property"} • ${fmt(u.rate)}${chargeLabel(u.charge_type)}`;
+    const badge = document.querySelector("[data-unit-status]");
+    badge.textContent = archived ? "Archived" : (tenancy ? "Occupied" : "Vacant");
+    badge.className = `badge-stock ${archived ? "out-of-stock" : (tenancy ? "in-stock" : "low-stock")}`;
+    document.querySelector("[data-unit-workspace] [data-unit-edit]").style.visibility = archived ? "hidden" : "";
+    unitTenantEl.innerHTML = unitTenantHtml(u, tenancy);
+
+    const counts = { tenants: old.length, payments: payments.length };
+    unitWorkspace.querySelectorAll("[data-unit-tab]").forEach((tab) => {
+      const key = tab.dataset.unitTab;
+      tab.setAttribute("aria-selected", String(key === unitTab));
+      tab.textContent = { details: "Details", tenants: "Old tenants", payments: "Payments" }[key] + (counts[key] ? ` (${counts[key]})` : "");
+      if (key === unitTab) unitPanel.setAttribute("aria-labelledby", tab.id);
+    });
+    if (unitTab === "details") {
+      unitPanel.innerHTML = unitDetailsHtml(u, tenancy);
+    } else if (unitTab === "tenants") {
+      unitPanel.innerHTML = old.length ? `<div class="re-lines">${old.map((t) => {
+        const owed = computeRentMath(t).balance;
+        return `<button type="button" class="re-row" data-rent-open="${t.id}">
+          <span><strong>${esc(t.tenant_name)}</strong><small>${formatDate(t.start_date)} → ${t.end_date ? formatDate(t.end_date) : "Ended"}</small></span>
+          <span class="re-row-end"><b>Paid ${fmt(t.total_paid)}</b>${owed > 0 ? `<small class="re-owed">Owes ${fmt(owed)}</small>` : ""}</span>
+          ${lineArrow}
+        </button>`;
+      }).join("")}</div>` : '<p class="re-empty">No old tenants yet. When a tenancy ends, it is kept here.</p>';
+    } else {
+      unitPanel.innerHTML = payments.length ? `<div class="re-lines">${payments.map((p) => `
+        <button type="button" class="re-row" data-rent-open="${p.tenancy_id}">
+          <span><strong>${esc(p.tenant_name)}</strong><small>${esc(ZipooDates.text(p.period_label))}</small></span>
+          <span class="re-row-end"><b>${fmt(p.amount)}</b><small>${formatDate(p.paid_date)}${p.account_name ? ` • ${esc(p.account_name)}` : ""}</small></span>
+          ${lineArrow}
+        </button>`).join("")}</div>` : '<p class="re-empty">No rent recorded for this unit yet.</p>';
     }
   };
 
-  const openPropertyDetail = async (id) => {
+  // The main load brings only the latest payments of the whole business, so fetch this unit's own.
+  const loadUnitPayments = async () => {
+    const id = currentUnitId;
     try {
-      const d = await api({ query: `?id=${id}` });
-      currentProperty = d.property;
-      if (propertyDetailName) propertyDetailName.textContent = d.property.name;
-      if (propertyDetailMeta) propertyDetailMeta.textContent = [d.property.type, d.property.location].filter(Boolean).join(" • ") || "No location set";
-      renderUnits(d.property.units || []);
-      if (propertyDetailWorkspace) propertyDetailWorkspace.hidden = false;
-    } catch (err) { await showAppModal("Real Estate", err.message); }
+      const d = await api({ query: `?resource=payments&unit_id=${encodeURIComponent(id)}` });
+      if (id !== currentUnitId) return;
+      unitPayments = d.payments || [];
+      renderUnitScreen();
+    } catch { /* keep showing the latest payments */ }
+  };
+
+  const openUnitScreen = (id) => {
+    currentUnitId = id;
+    unitTab = "details";
+    unitPayments = null;
+    unitWorkspace.hidden = false;
+    unitWorkspace.querySelector(".fullscreen-body").scrollTop = 0;
+    renderUnitScreen();
+    loadUnitPayments();
+  };
+
+  // After a change, redraw whichever screens are open.
+  const refreshOpenScreens = () => {
+    if (currentProperty && propertyDetailWorkspace && !propertyDetailWorkspace.hidden) openPropertyDetail(currentProperty.id);
+    if (currentUnitId && unitWorkspace && !unitWorkspace.hidden) { renderUnitScreen(); loadUnitPayments(); }
+  };
+
+  const postAction = async (fields) => {
+    const b = new FormData();
+    Object.entries(fields).forEach(([key, value]) => b.set(key, String(value)));
+    return api({ body: b });
+  };
+
+  const openPropertyDetail = (id) => {
+    const property = propertyCache.find((p) => sameId(p.id, id));
+    if (!property) { closeWorkspace(propertyDetailWorkspace); return; }
+    currentProperty = { ...property, units: allUnits.filter((u) => sameId(u.property_id, id)) };
+    if (propertyDetailName) propertyDetailName.textContent = property.name;
+    if (propertyDetailMeta) propertyDetailMeta.textContent = ["Property", property.location, unitsText(property)].filter(Boolean).join(" • ");
+    renderUnits(currentProperty.units);
+    if (propertyDetailWorkspace) propertyDetailWorkspace.hidden = false;
   };
 
   // ======================= TENANCIES =======================
@@ -11144,6 +11259,7 @@ const setupRealEstatePage = () => {
       } else {
         if (activeTenantsEmpty) activeTenantsEmpty.hidden = true;
         activeTenantsList.innerHTML = filteredActive.map((t) => {
+          const owed = computeRentMath(t).balance;
           const initial = esc((t.tenant_name || "T").slice(0, 1).toUpperCase());
           const sub = [t.tenant_phone, t.tenant_email, `Started ${formatDate(t.start_date)}`].filter(Boolean).map(esc).join(" • ");
           return `
@@ -11163,7 +11279,8 @@ const setupRealEstatePage = () => {
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;">
                 <span class="badge-stock in-stock" style="font-size:0.72rem;">Active</span>
-                <span style="font-size:0.76rem;font-weight:700;color:var(--color-navy);">${fmt(t.total_paid || 0)}</span>
+                <span style="font-size:0.76rem;font-weight:700;color:var(--color-navy);">Paid ${fmt(t.total_paid || 0)}</span>
+                ${owed > 0 ? `<span style="font-size:0.74rem;font-weight:700;color:var(--color-danger,#ef4444);">Owes ${fmt(owed)}</span>` : ""}
               </div>
             </div>`;
         }).join("");
@@ -11178,6 +11295,7 @@ const setupRealEstatePage = () => {
       } else {
         if (inactiveTenantsEmpty) inactiveTenantsEmpty.hidden = true;
         inactiveTenantsList.innerHTML = filteredInactive.map((t) => {
+          const owed = computeRentMath(t).balance;
           const initial = esc((t.tenant_name || "T").slice(0, 1).toUpperCase());
           const dates = [`Started ${formatDate(t.start_date)}`, t.end_date ? `Ended ${formatDate(t.end_date)}` : "Ended"].filter(Boolean).join(" → ");
           const sub = [t.tenant_phone, dates].filter(Boolean).map(esc).join(" • ");
@@ -11195,7 +11313,8 @@ const setupRealEstatePage = () => {
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;">
                 <span class="badge-stock out-of-stock" style="font-size:0.72rem;">Ended</span>
-                <span style="font-size:0.76rem;font-weight:700;color:var(--color-muted);">${fmt(t.total_paid || 0)}</span>
+                <span style="font-size:0.76rem;font-weight:700;color:var(--color-muted);">Paid ${fmt(t.total_paid || 0)}</span>
+                ${owed > 0 ? `<span style="font-size:0.74rem;font-weight:700;color:var(--color-danger,#ef4444);">Owes ${fmt(owed)}</span>` : ""}
               </div>
             </div>`;
         }).join("");
@@ -11246,12 +11365,17 @@ const setupRealEstatePage = () => {
       if (typeof data.sms_balance !== "undefined") currentSmsBalance = Number(data.sms_balance) || 0;
       if (data.landlord) currentLandlordContact = data.landlord;
       updateSummaryUI(data.summary);
+      allUnits = data.units || [];
+      archivedUnits = data.archived_units || [];
+      archivedProperties = data.archived_properties || [];
       renderProperties(data.properties || []);
+      renderArchivedProperties();
       renderUpcomingPayments(data.tenants || []);
       renderTenantsDirectory();
       renderTenancies(data.tenancies || []);
       renderHistory(data.payments || []);
       renderStaff(data.staff || []);
+      refreshOpenScreens();
     } catch {
       /* offline fallback */
     }
@@ -11304,11 +11428,13 @@ const setupRealEstatePage = () => {
       b.set("type", propertyForm.elements.type.value);
       b.set("location", propertyForm.elements.location.value.trim());
       b.set("notes", propertyForm.elements.notes.value.trim());
+      const known = new Set(propertyCache.map((p) => String(p.id)));
       const d = await api({ body: b });
-      renderProperties(d.properties || propertyCache);
+      await loadAll();
       if (propertyFormModal) propertyFormModal.hidden = true;
-      if (id && currentProperty && String(currentProperty.id) === String(id) && propertyDetailWorkspace && !propertyDetailWorkspace.hidden) await openPropertyDetail(id);
-      loadAll();
+      // A new property has no units yet, so go straight to where they are added.
+      const added = id ? null : (d.properties || []).find((p) => !known.has(String(p.id)));
+      if (added) openPropertyDetail(added.id);
     } catch (err) { if (propertyFormError) { propertyFormError.textContent = err.message; propertyFormError.hidden = false; } }
     finally { if (propertyFormSubmit) propertyFormSubmit.disabled = false; }
   });
@@ -11451,10 +11577,9 @@ const setupRealEstatePage = () => {
       // Collect amenities
       b.set("amenities", JSON.stringify(getSelectedAmenities()));
 
-      const d = await api({ body: b });
-      renderUnits(d.units || unitCache);
+      await api({ body: b });
+      await loadAll();
       if (unitFormModal) unitFormModal.hidden = true;
-      loadAll();
     } catch (err) { if (unitFormError) { unitFormError.textContent = err.message; unitFormError.hidden = false; } }
     finally { if (unitFormSubmit) unitFormSubmit.disabled = false; }
   });
@@ -11468,7 +11593,7 @@ const setupRealEstatePage = () => {
   document.querySelector("[data-prop-edit]")?.addEventListener("click", () => currentProperty && openPropertyForm(currentProperty));
   document.querySelector("[data-prop-delete]")?.addEventListener("click", async () => {
     if (!currentProperty) return;
-    const ok = await showConfirmModal({ title: "Delete property", message: `Delete "${currentProperty.name}" and its units? This cannot be undone.`, confirmLabel: "Delete", danger: true });
+    const ok = await showConfirmModal({ title: "Remove property", message: `Remove "${currentProperty.name}" and its units? If it was ever rented it goes to Archived properties, where you can restore it. If not, it is deleted for good.`, confirmLabel: "Remove", danger: true });
     if (!ok) return;
     try {
       const b = new FormData(); b.set("action", "property_delete"); b.set("property_id", String(currentProperty.id));
@@ -11478,33 +11603,70 @@ const setupRealEstatePage = () => {
     } catch (err) { await showAppModal("Real Estate", err.message); }
   });
 
-  unitsList?.addEventListener("click", async (e) => {
-    const viewTenancyId = e.target.closest("[data-unit-view-tenancy]")?.dataset.unitViewTenancy;
-    if (viewTenancyId) {
-      e.stopPropagation();
-      openTenancyDetail(viewTenancyId);
-      return;
-    }
-    const newTenancyUnitId = e.target.closest("[data-unit-new-tenancy]")?.dataset.unitNewTenancy;
-    if (newTenancyUnitId) {
-      e.stopPropagation();
-      openTenancyForm(newTenancyUnitId);
-      return;
-    }
-    const editId = e.target.closest("[data-unit-edit]")?.dataset.unitEdit;
-    const delId = e.target.closest("[data-unit-delete]")?.dataset.unitDelete;
-    if (editId) { const u = unitCache.find((x) => String(x.id) === String(editId)); if (u) openUnitForm(u); return; }
-    if (delId) {
-      const u = unitCache.find((x) => String(x.id) === String(delId));
-      const ok = await showConfirmModal({ title: "Delete unit", message: `Delete "${u?.name || "this unit"}"?`, confirmLabel: "Delete", danger: true });
-      if (!ok) return;
-      try {
-        const b = new FormData(); b.set("action", "unit_delete"); b.set("unit_id", delId);
-        const d = await api({ body: b });
-        renderUnits(d.units || []);
-        loadAll();
-      } catch (err) { await showAppModal("Real Estate", err.message); }
-    }
+  propertyDetailWorkspace?.addEventListener("click", (e) => {
+    const id = e.target.closest("[data-unit-open]")?.dataset.unitOpen;
+    if (id) openUnitScreen(id);
+  });
+  document.querySelector("[data-archived-properties]")?.addEventListener("click", async (e) => {
+    const button = e.target.closest("[data-prop-restore]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await postAction({ action: "property_restore", property_id: button.dataset.propRestore });
+      await loadAll();
+    } catch (err) { button.disabled = false; await showAppModal("Real Estate", err.message); }
+  });
+
+  // Unit screen actions
+  document.querySelector("[data-unit-workspace-close]")?.addEventListener("click", () => { closeWorkspace(unitWorkspace); currentUnitId = null; });
+  unitWorkspace?.querySelector(".re-tabs").addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const tabs = [...unitWorkspace.querySelectorAll("[data-unit-tab]")];
+    const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+  unitWorkspace?.addEventListener("click", async (e) => {
+    const button = e.target.closest("button");
+    const u = currentUnit();
+    if (!button || !u) return;
+    const data = button.dataset;
+    if (data.unitTab) { unitTab = data.unitTab; renderUnitScreen(); return; }
+    if ("unitEdit" in data) { openUnitForm(u); return; }
+    if (data.unitNewTenancy) { openTenancyForm(data.unitNewTenancy); return; }
+    if (data.quickPay) { openRentForm(data.quickPay); return; }
+    if (data.remindRent) { openRentReminder(data.remindRent); return; }
+    if (data.rentOpen) { openTenancyDetail(data.rentOpen); return; }
+    try {
+      if (data.tenancyEnd) {
+        const tenancy = tenancyCache.find((t) => sameId(t.id, data.tenancyEnd));
+        const owed = tenancy ? computeRentMath({ ...tenancy, status: "ended", end_date: isoDate(new Date()) }).balance : 0;
+        const ok = await showConfirmModal({
+          title: "End tenancy",
+          message: `End ${tenancy?.tenant_name || "this tenant"}'s tenancy today? ${owed > 0 ? `They will still owe ${fmt(owed)}, which you can record under Old tenants. ` : ""}The unit becomes vacant.`,
+          confirmLabel: "End tenancy", danger: true,
+        });
+        if (!ok) return;
+        await postAction({ action: "tenancy_end", tenancy_id: data.tenancyEnd });
+        await loadAll();
+      } else if (data.unitRestore) {
+        await postAction({ action: "unit_restore", unit_id: data.unitRestore });
+        await loadAll();
+      } else if (data.unitDelete) {
+        const used = unitTenancies(u.id).length > 0;
+        const ok = await showConfirmModal({
+          title: used ? "Archive unit" : "Delete unit",
+          message: used ? `Archive "${u.name}"? Its tenants and payments are kept, and you can restore it later.` : `Delete "${u.name}"? It was never rented, so nothing is kept.`,
+          confirmLabel: used ? "Archive" : "Delete", danger: true,
+        });
+        if (!ok) return;
+        await postAction({ action: "unit_delete", unit_id: data.unitDelete });
+        closeWorkspace(unitWorkspace);
+        currentUnitId = null;
+        await loadAll();
+      }
+    } catch (err) { await showAppModal("Real Estate", err.message); }
   });
 
   // 3. Tenancy Form
@@ -11624,101 +11786,72 @@ const setupRealEstatePage = () => {
   const rentTenancySel = document.querySelector("[data-rent-tenancy]");
   const rentAccountWrap = document.querySelector("[data-rent-account-select]");
   const rentAccountSel = document.querySelector("[data-rent-account]");
-  const rentPeriodWrap = document.querySelector("[data-rent-period-wrap]");
-  const rentPeriodDisplay = document.querySelector("[data-rent-period-display]");
-  const rentPeriodPop = document.querySelector("[data-rent-period-pop]");
-  const rentPeriodFrom = document.querySelector("[data-rent-period-from]");
-  const rentPeriodTo = document.querySelector("[data-rent-period-to]");
+  const rentPeriodCount = document.querySelector("[data-rent-period-count]");
+  const rentPeriodLabel = document.querySelector("[data-rent-period-label]");
   const rentPeriodHint = document.querySelector("[data-rent-period-hint]");
   const rentAmountInput = document.querySelector("[data-rent-amount]");
   const rentFormError = document.querySelector("[data-rent-form-error]");
   const rentFormSubmit = document.querySelector("[data-rent-form-submit]");
-  let activeTenanciesCache = [];
+  let activeTenanciesCache = []; // also ended ones that still owe rent
 
   const parseDate = (s) => { if (!s) return null; const d = new Date(`${s}T00:00:00`); return isNaN(d.getTime()) ? null : d; };
   const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const addMonths = (d, n) => { const r = new Date(d); const day = r.getDate(); r.setMonth(r.getMonth() + n); if (r.getDate() < day) r.setDate(0); return r; };
   const addDays = (d, n) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
-  const periodsBetween = (from, to, ct) => {
-    if (!from || !to || to <= from) return 0;
-    if (ct === "daily") return Math.max(1, Math.round((to - from) / 86400000));
-    return Math.max(1, (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth()));
-  };
-  const endFromPeriods = (from, n, ct) => (ct === "daily" ? addDays(from, n) : addMonths(from, n));
   const currentRentTenancy = () => activeTenanciesCache.find((x) => String(x.id) === String(rentTenancySel?.value));
-  const periodUnit = (ct, n) => `${n} ${ct === "daily" ? "day" : "month"}${n > 1 ? "s" : ""}`;
-  let rentSyncing = false;
 
-  const updatePeriodDisplay = () => {
-    if (!rentPeriodDisplay) return;
-    const f = rentPeriodFrom?.value;
-    const t = rentPeriodTo?.value;
-    rentPeriodDisplay.value = f && t ? ZipooDates.text(`${f}  →  ${t}`) : (f ? `${ZipooDates.day(f)}  →  …` : "");
+  // The period a payment settles, counted on from what is already paid. The server works out the same one.
+  const rentPeriodFor = (ten, amount) => {
+    const start = parseDate(ten.start_date);
+    const rate = Math.round(ten.rate * 100);
+    if (!start || rate <= 0 || amount <= 0) return "";
+    const before = Math.round(num(ten.total_paid) * 100);
+    const after = before + Math.round(amount * 100);
+    const from = rentPeriodDate(start, Math.floor(before / rate), ten.charge_type);
+    const to = addDays(rentPeriodDate(start, Math.ceil(after / rate), ten.charge_type), -1);
+    return `${formatDate(from)} → ${formatDate(to)}${after % rate ? " (part paid)" : ""}`;
   };
-  const setPeriodHint = (ten, n, amt) => {
-    if (rentPeriodHint) rentPeriodHint.textContent = (ten && n > 0) ? `${periodUnit(ten.charge_type, n)} × ${fmt(ten.rate)} = ${fmt(amt)}` : "";
-  };
-  const recalcFromRange = () => {
-    if (rentSyncing) return;
+  const updateRentHint = () => {
+    if (!rentPeriodHint) return;
     const ten = currentRentTenancy();
-    updatePeriodDisplay();
-    if (!ten) return;
-    const n = periodsBetween(parseDate(rentPeriodFrom.value), parseDate(rentPeriodTo.value), ten.charge_type);
-    if (n > 0) {
-      const amt = Math.round(ten.rate * n * 100) / 100;
-      rentSyncing = true;
-      if (rentAmountInput) rentAmountInput.value = groupThousands(String(amt));
-      rentSyncing = false;
-      setPeriodHint(ten, n, amt);
-    } else {
-      setPeriodHint(null, 0, 0);
-    }
+    const amount = num(rentAmountInput?.value);
+    if (!ten) { rentPeriodHint.textContent = ""; return; }
+    const owed = computeRentMath(ten).balance;
+    const left = Math.max(0, owed - amount);
+    const period = rentPeriodFor(ten, amount);
+    rentPeriodHint.textContent = [
+      owed > 0 ? `Owes ${fmt(owed)} now` : "Nothing owed now",
+      period ? `Covers ${period}` : "",
+      owed > 0 && amount > 0 ? (left > 0 ? `${fmt(left)} still owed after this` : "Fully paid after this") : "",
+    ].filter(Boolean).join(" • ");
   };
-  const recalcFromAmount = () => {
-    if (rentSyncing) return;
+  const onRentAmount = () => {
     const ten = currentRentTenancy();
-    if (!ten || !(ten.rate > 0)) return;
-    const amt = num(rentAmountInput.value);
-    const n = Math.max(1, Math.round(amt / ten.rate));
-    let from = parseDate(rentPeriodFrom.value);
-    if (!from) { from = new Date(); rentPeriodFrom.value = isoDate(from); }
-    rentSyncing = true;
-    rentPeriodTo.value = isoDate(endFromPeriods(from, n, ten.charge_type));
-    rentSyncing = false;
-    updatePeriodDisplay();
-    setPeriodHint(ten, n, amt);
+    const count = ten?.rate > 0 ? num(rentAmountInput.value) / ten.rate : 0;
+    if (rentPeriodCount) rentPeriodCount.value = count > 0 && Number.isInteger(count) ? String(count) : "";
+    updateRentHint();
   };
   const onRentTenancyChange = () => {
     const ten = currentRentTenancy();
-    const from = new Date();
-    if (rentPeriodFrom) rentPeriodFrom.value = isoDate(from);
-    if (!ten) { if (rentPeriodTo) rentPeriodTo.value = ""; updatePeriodDisplay(); setPeriodHint(null, 0, 0); return; }
-    rentSyncing = true;
-    if (rentPeriodTo) rentPeriodTo.value = isoDate(endFromPeriods(from, 1, ten.charge_type));
-    if (rentAmountInput) rentAmountInput.value = groupThousands(String(ten.rate));
-    rentSyncing = false;
-    updatePeriodDisplay();
-    setPeriodHint(ten, 1, ten.rate);
+    if (rentPeriodLabel) rentPeriodLabel.textContent = ten?.charge_type === "daily" ? "Days" : "Months";
+    if (rentAmountInput) rentAmountInput.value = ten ? groupThousands(String(computeRentMath(ten).balance || ten.rate)) : "";
+    onRentAmount();
   };
 
   const openRentForm = async (preselectTenancyId = "") => {
     rentForm?.reset();
     if (rentFormError) rentFormError.hidden = true;
     if (rentForm) rentForm.elements.paid_date.value = todayStr();
-    if (rentPeriodFrom) rentPeriodFrom.value = "";
-    if (rentPeriodTo) rentPeriodTo.value = "";
-    if (rentPeriodPop) rentPeriodPop.hidden = true;
-    updatePeriodDisplay();
     if (rentPeriodHint) rentPeriodHint.textContent = "";
     try {
       const [tenD, accRes] = await Promise.all([
         api({ query: "?resource=tenancies" }),
         fetch(`${getBasePath()}api/accounts.php`).then((r) => r.json()).catch(() => ({ accounts: [] })),
       ]);
-      activeTenanciesCache = (tenD.tenancies || []).filter((t) => t.status === "active");
+      activeTenanciesCache = (tenD.tenancies || []).filter((t) => t.status === "active" || computeRentMath(t).balance > 0);
       const tenancyOptions = activeTenanciesCache.map((t) => ({
         value: String(t.id),
-        label: `${t.tenant_name} — ${t.property_name}/${t.unit_name} (${fmt(t.rate)}${chargeLabel(t.charge_type)})`,
+        label: `${t.tenant_name} — ${t.property_name}/${t.unit_name} (${fmt(t.rate)}${chargeLabel(t.charge_type)})${t.status === "active" ? "" : " • Ended"}`,
       }));
       const hasPreselect = preselectTenancyId && activeTenanciesCache.some((t) => String(t.id) === String(preselectTenancyId));
       const firstTenancy = hasPreselect ? String(preselectTenancyId) : (activeTenanciesCache[0] ? String(activeTenanciesCache[0].id) : "");
@@ -11736,15 +11869,16 @@ const setupRealEstatePage = () => {
   };
 
   rentTenancySel?.addEventListener("change", onRentTenancyChange);
-  rentPeriodFrom?.addEventListener("change", recalcFromRange);
-  rentPeriodTo?.addEventListener("change", recalcFromRange);
+  rentPeriodCount?.addEventListener("input", () => {
+    const ten = currentRentTenancy();
+    const count = Math.floor(num(rentPeriodCount.value));
+    if (!ten || count <= 0 || !rentAmountInput) return;
+    rentAmountInput.value = groupThousands(String(Math.round(ten.rate * count * 100) / 100));
+    updateRentHint();
+  });
   rentAmountInput?.addEventListener("input", () => {
     rentAmountInput.value = groupThousands(rentAmountInput.value);
-    recalcFromAmount();
-  });
-  rentPeriodDisplay?.addEventListener("click", () => { if (rentPeriodPop) rentPeriodPop.hidden = !rentPeriodPop.hidden; });
-  document.addEventListener("click", (e) => {
-    if (rentPeriodWrap && rentPeriodPop && !rentPeriodPop.hidden && !rentPeriodWrap.contains(e.target)) rentPeriodPop.hidden = true;
+    onRentAmount();
   });
 
   document.querySelectorAll("[data-open-record-rent]").forEach((b) => b.addEventListener("click", () => openRentForm()));
@@ -11788,18 +11922,15 @@ const setupRealEstatePage = () => {
     const amount = num(rentAmountInput ? rentAmountInput.value : rentForm.elements.amount.value);
     if (!tenancyId) { if (rentFormError) { rentFormError.textContent = "Select a tenancy."; rentFormError.hidden = false; } return; }
     if (amount <= 0) { if (rentFormError) { rentFormError.textContent = "Enter an amount greater than zero."; rentFormError.hidden = false; } return; }
-    const periodFrom = rentPeriodFrom?.value || "";
-    const periodTo = rentPeriodTo?.value || "";
-    const periodLabel = ZipooDates.text((periodFrom && periodTo) ? `${periodFrom} → ${periodTo}` : periodFrom);
     if (rentFormSubmit) rentFormSubmit.disabled = true;
     try {
       const b = new FormData();
       b.set("action", "rent_payment_create");
       b.set("tenancy_id", tenancyId);
       b.set("amount", String(amount));
-      b.set("period_label", periodLabel);
-      b.set("period_start", periodFrom);
-      b.set("period_end", periodTo);
+      // Shown until an offline payment is sent. The server works out the period itself.
+      const ten = currentRentTenancy();
+      b.set("period_label", ten ? rentPeriodFor(ten, amount) : "");
       b.set("paid_date", rentForm.elements.paid_date.value || todayStr());
       if (rentAccountSel?.value) b.set("account_id", rentAccountSel.value);
       b.set("notes", rentForm.elements.notes.value.trim());
@@ -11837,15 +11968,20 @@ const setupRealEstatePage = () => {
     if (tdRate) tdRate.textContent = `${fmt(t.rate)}${chargeLabel(t.charge_type)}`;
     if (tdTotal) tdTotal.textContent = fmt(t.total_paid || 0);
     const tdNextPayment = document.querySelector("[data-td-next-payment]");
-    const math = computeRentMath(t.start_date, t.rate, t.charge_type, t.total_paid, t.paid_until);
+    const math = computeRentMath(t);
     if (tdPaidUntil) tdPaidUntil.textContent = math.paidUntilFormatted;
+    const tdBalance = document.querySelector("[data-td-balance]");
+    if (tdBalance) {
+      tdBalance.textContent = fmt(math.balance);
+      tdBalance.style.color = math.balance > 0 ? "var(--color-danger,#ef4444)" : "";
+    }
     if (tdRemaining) {
       tdRemaining.textContent = active ? math.statusText : "Ended";
       if (tdNextPayment) {
         tdNextPayment.textContent = active ? math.nextPaymentText : "Tenancy ended";
       }
     }
-    if (tdRecordBtn) tdRecordBtn.hidden = !active;
+    if (tdRecordBtn) tdRecordBtn.hidden = !active && !(math.balance > 0);
     if (tdEndBtn) tdEndBtn.hidden = !active;
 
     // Unit Utilities & Amenities in Tenancy Detail
@@ -11881,9 +12017,7 @@ const setupRealEstatePage = () => {
     if (tdPaymentsEmpty) tdPaymentsEmpty.hidden = true;
     if (tdPayments) {
       tdPayments.innerHTML = list.map((pmt) => {
-        const period = (pmt.period_start && pmt.period_end)
-          ? `${formatDate(pmt.period_start)} → ${formatDate(pmt.period_end)}`
-          : ZipooDates.text(pmt.period_label);
+        const period = ZipooDates.text(pmt.period_label);
         const sub = [period, `paid ${formatDate(pmt.paid_date)}`, pmt.account_name].filter(Boolean).map(esc).join(" • ");
         return `
           <div class="settings-list-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;margin-bottom:6px;">
@@ -12063,7 +12197,7 @@ const setupRealEstatePage = () => {
     if (reminderFormError) reminderFormError.hidden = true;
     if (reminderTenancyIdInput) reminderTenancyIdInput.value = String(t.tenancy_id || t.id);
 
-    const math = t._math || computeRentMath(t.start_date, t.rate, t.charge_type, t.total_paid, t.paid_until);
+    const math = t._math || computeRentMath(t);
 
     if (reminderUnitSubtitle) {
       reminderUnitSubtitle.textContent = `${t.property_name || ""} • ${t.unit_name || ""}`;
@@ -12099,7 +12233,9 @@ const setupRealEstatePage = () => {
     if (reminderEmailWrap) reminderEmailWrap.hidden = false;
 
     const formattedRate = `${fmt(t.rate)}${chargeLabel(t.charge_type)}`;
-    const msg = `Dear ${t.tenant_name}, rent reminder for ${t.property_name} (${t.unit_name}). Rent ${formattedRate} is expected by ${math.expectedDateFormatted}. Please make payment on time. Thank you!`;
+    const msg = math.balance > 0
+      ? `Dear ${t.tenant_name}, rent reminder for ${t.property_name} (${t.unit_name}). You owe ${fmt(math.balance)}, due since ${math.expectedDateFormatted}. Please make payment. Thank you!`
+      : `Dear ${t.tenant_name}, rent reminder for ${t.property_name} (${t.unit_name}). Rent ${formattedRate} is expected by ${math.expectedDateFormatted}. Please make payment on time. Thank you!`;
     if (reminderSmsMessage) {
       reminderSmsMessage.value = msg;
       updateSmsCharCount();
@@ -12439,6 +12575,7 @@ const setupBusinessModules = async () => {
   };
   try {
     state = await request("list");
+    updateAccess(state);
     if (main && state.graceUntil) {
       const reminder = element("p", "Payment overdue. Renew by " + ZipooDates.day(state.graceUntil) + " to keep access. ");
       reminder.style.cssText = "width:100%;background:#fff4d6;color:#75420b;border-radius:12px;padding:12px;font-size:14px;margin:0";
@@ -12462,7 +12599,8 @@ const setupBusinessModules = async () => {
         if (!available) link.style.setProperty("display", "none", "important");
         else if (key === "laundry") link.style.removeProperty("display");
       });
-      if (available && settings) {
+      const allowed = { trade: "sales.view sales.create", property: "real_estate.view" }[key];
+      if (available && settings && (!allowed || roleCan(allowed))) {
         bar.append(button(mod.label, () => location.assign(getBasePath() + mod.routes[0])));
       }
     }
@@ -12827,7 +12965,103 @@ const setupDashboardPage = () => {
   loadDashboard();
 };
 
+/* Hide what the person's role does not allow. The server makes the real check
+   (see require_any_permission); this only keeps buttons that would be refused off the screen.
+   Each row: selector, then the permissions of which any one is enough. "owner" means the owner only.
+   Style rules are used so that buttons drawn later are covered too. */
+const ACCESS_RULES = [
+  // Links between screens
+  ['a[href$="/sales"], a[href*="/sales?workspace=reports"], a[href*="/sales?workspace=pos"]', "sales.view sales.create"],
+  ['a[href*="/sales?workspace=history"]', "sales.view sales.create laundry.manage real_estate.view"],
+  ['a[href*="/sales?workspace=debts"], [data-open-debts-workspace]', "sales.debts.view"],
+  ['a[href*="/sales?workspace=shift"]', "sales.shifts.view sales.shifts.manage sales.create"],
+  ['a[href*="/sales?workspace=reports"], [data-open-reports-workspace]', "sales.reports.view"],
+  ['a[href$="/stock"], a[href*="/stock?workspace=items"], [data-open-items-workspace]', "products.view stock.view purchasing.view sales.create"],
+  ['a[href*="/stock?workspace=purchasing"], [data-open-purchasing-workspace]', "purchasing.view"],
+  ['a[href$="/customers"]', "customers.view"],
+  ['a[href$="/suppliers"]', "suppliers.view purchasing.view"],
+  ['a[href$="/expenses"], a[href*="/expenses?"]', "expenses.view expenses.manage"],
+  ['a[href$="/realestate"]', "real_estate.view"],
+  ['a[href$="/reports"]', "sales.reports.view"],
+  ['a[href$="/bank"]', "bank_cash.view"],
+  ['a[href$="/users"]', "settings.users.manage"],
+  ['a[href$="/roles"]', "settings.roles.manage"],
+  ['a[href$="/billing"]', "owner"],
+  // Sales
+  ['a.dashboard-pos-banner, [data-open-pos-workspace], [data-pos-checkout], [data-pos-complete-sale], [data-open-create-invoice]', "sales.create"],
+  ['[data-open-invoices-workspace], [data-open-sales-history-workspace]', "sales.view sales.create"],
+  ['[data-open-shift-workspace]', "sales.shifts.view sales.shifts.manage sales.create"],
+  ['[data-start-shift-open], [data-close-shift-open]', "sales.shifts.manage sales.create"],
+  ['[data-report-export]', "sales.reports.view"],
+  ['[data-invoice-mark-sent-btn]', "sales.edit sales.create"],
+  ['[data-invoice-mark-paid-btn]', "sales.receive_payment sales.debts.manage"],
+  ['[data-invoice-edit-btn]', "sales.edit"],
+  ['[data-invoice-cancel-btn], [data-invoice-uncancel-btn], [data-invoice-delete-btn]', "sales.delete"],
+  // Stock
+  ['[data-stock-quick-add], [data-open-create-item]', "products.create"],
+  ['[data-item-detail-edit-btn]', "products.edit"],
+  ['[data-item-detail-delete-btn]', "products.delete"],
+  ['[data-item-detail-adjust-btn], [data-open-stock-adjust]', "stock.movements.manage"],
+  ['[data-open-movements-workspace]', "stock.movements.view"],
+  ['[data-open-warehouses-workspace]', "warehouses.view"],
+  ['[data-open-create-warehouse], [data-wh-set-default], [data-wh-edit], [data-wh-delete], [data-wh-transfer]', "warehouses.manage"],
+  ['[data-open-create-po], [data-po-receive-btn], [data-po-email-btn], [data-po-cancel-btn], [data-po-uncancel-btn]', "purchasing.manage"],
+  // Customers and suppliers
+  ['[data-open-create-customer], [data-detail-edit-btn], [data-detail-delete-btn]', "customers.manage"],
+  ['[data-open-create-supplier], [data-supplier-detail-edit-btn], [data-supplier-detail-delete-btn]', "suppliers.manage"],
+  ['.profile-topup', "sales.receive_payment laundry.manage"],
+  // Expenses, payroll and accounts
+  ['[data-expense-open], [data-acc-expense]', "expenses.manage"],
+  ['[data-open-payroll-workspace]', "settings.users.manage"],
+  ['[data-payroll-prepare], [data-payroll-pay], [data-payroll-save]', "owner"],
+  ['[data-expense-category-form], [data-expense-category-status], [data-expense-category-delete]', "owner"],
+  ['[data-acc-deposit], [data-acc-withdraw]', "bank_cash.manage"],
+  ['[data-open-create-account], [data-acc-transfer], [data-acc-edit], [data-acc-setdefault], [data-acc-delete]', "owner"],
+  // Rentals
+  [`[data-open-create-property], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-delete],
+    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
+    [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
+  // Settings, with the headings of groups that would be left empty
+  ['[data-open-smtp-settings]', "settings.smtp.manage"],
+  ['[data-open-sms-settings], [data-open-sender-id-modal]', "settings.sms.manage"],
+  ['[data-system-settings-accordion]', "settings.smtp.manage settings.sms.manage"],
+  ['.set-card:has(a[href$="/bank"])', "bank_cash.view"],
+  ['.set-title:has(+ .set-card a[href$="/bank"])', "bank_cash.view"],
+  ['.set-card:has(a[href$="/users"])', "settings.users.manage settings.roles.manage"],
+  ['.set-title:has(+ .set-card a[href$="/users"])', "settings.users.manage settings.roles.manage"],
+];
+
+// True when the role has any of these permissions, or when they are not known yet.
+const roleCan = (anyOf) => {
+  const user = readStoredJson("zipoo.user", null) || {};
+  if (!Array.isArray(user.permissions) || user.role === "superAdmin") return true;
+  return anyOf.split(" ").some((permission) => user.permissions.includes(permission));
+};
+
+const applyAccessRules = () => {
+  let style = document.querySelector("style[data-access-rules]");
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("data-access-rules", "");
+    document.head.append(style);
+  }
+  style.textContent = ACCESS_RULES.filter(([, anyOf]) => !roleCan(anyOf))
+    .map(([selector]) => `${selector} { display: none !important; }`).join("\n");
+  // The Sales tab opens the till. Someone who may only look at sales gets the sales screen instead.
+  const till = document.querySelector('.bottom-nav-item[href$="/sales?workspace=pos"]');
+  if (till && !roleCan("sales.create")) till.setAttribute("href", till.getAttribute("href").split("?")[0]);
+};
+
+// The owner may have changed the role since this person signed in.
+const updateAccess = ({ role, permissions }) => {
+  const user = readStoredJson("zipoo.user", null);
+  if (!user || !role || !Array.isArray(permissions)) return;
+  localStorage.setItem("zipoo.user", JSON.stringify({ ...user, role, permissions }));
+  applyAccessRules();
+};
+
 document.addEventListener("DOMContentLoaded", () => {
+  applyAccessRules();
   document.querySelectorAll("[data-lang]").forEach((button) => {
     button.addEventListener("click", () => setLanguage(button.dataset.lang));
   });

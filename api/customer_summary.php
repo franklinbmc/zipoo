@@ -132,14 +132,13 @@ try {
     $rentals = [];
     if (in_array('property', $enabled, true) && $id && ($allowed === null || in_array('real_estate.view', $allowed, true))) {
         $section(function () use ($pdo, $bid, $id, $record, &$rentals) {
-            $stmt = $pdo->prepare('SELECT t.id, t.status, t.rate, t.charge_type, t.start_date, u.name AS unit,
-                    (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid,
-                    (SELECT MAX(period_end) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS paid_until
-                FROM tbl_tenancies t JOIN tbl_property_units u ON u.id=t.unit_id WHERE t.business_id=? AND t.customer_id=? ORDER BY t.id DESC');
+            $stmt = $pdo->prepare('SELECT t.id, t.status, t.rate, t.charge_type, t.start_date, COALESCE(u.name, "Deleted unit") AS unit,
+                    (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid
+                FROM tbl_tenancies t LEFT JOIN tbl_property_units u ON u.id=t.unit_id WHERE t.business_id=? AND t.customer_id=? ORDER BY t.id DESC');
             $stmt->execute([$bid, $id]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $t) {
                 $math = compute_tenancy_rent_math((string) $t['start_date'], (float) $t['rate'], (string) $t['charge_type'],
-                    (float) $t['total_paid'], $t['paid_until']);
+                    (float) $t['total_paid']);
                 $rentals[] = ['unit' => $t['unit'], 'rate' => (float) $t['rate'], 'charge_type' => $t['charge_type'],
                     'active' => $t['status'] === 'active', 'due' => $math['expected_date'], 'late' => $t['status'] === 'active' && $math['days_diff'] < 0];
             }
