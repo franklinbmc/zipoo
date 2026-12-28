@@ -61,7 +61,7 @@
               <form class="settings-form sms-basic-form" action="/api/saas-settings.php" method="post" data-settings-form>
                 <input type="hidden" name="group" value="sms">
                 <label class="full-span"><span>MEGASMS API BASE URL</span><input type="url" name="api_url" value="https://megasms.co.tz/api/v1" data-setting="sms.api_url"></label>
-                <label><span>MEGASMS API TOKEN / KEY</span><input type="password" name="api_key" placeholder="MegaSMS Bearer API Token" data-setting="sms.api_key"></label>
+                <label><span>MEGASMS API TOKEN / KEY</span><input type="password" name="api_key" autocomplete="new-password" placeholder="MegaSMS Bearer API Token" data-setting="sms.api_key"></label>
                 <label><span>APPROVED SENDER ID</span><input type="text" name="sender_id" value="MEGASMS" data-setting="sms.sender_id"></label>
                 <p class="inline-status" hidden data-settings-status></p>
                 <button class="btn btn-primary" type="submit">Save SMS Settings</button>
@@ -86,7 +86,7 @@
               <label><span>SMTP Host</span><input type="text" name="smtp_host" placeholder="smtp.example.com" data-setting="smtp.smtp_host"></label>
               <label><span>SMTP Port</span><input type="text" inputmode="numeric" name="smtp_port" placeholder="587" data-setting="smtp.smtp_port"></label>
               <label><span>SMTP Username</span><input type="text" name="smtp_username" placeholder="mailer@example.com" data-setting="smtp.smtp_username"></label>
-              <label><span>SMTP Password</span><input type="password" name="smtp_password" placeholder="••••••••" data-setting="smtp.smtp_password"></label>
+              <label><span>SMTP Password</span><input type="password" name="smtp_password" autocomplete="new-password" placeholder="••••••••" data-setting="smtp.smtp_password"></label>
               <label><span>From Email</span><input type="email" name="from_email" placeholder="no-reply@zipoo.local" data-setting="smtp.from_email"></label>
               <label><span>Encryption</span><select class="css-formatted-select" name="smtp_encryption" data-setting="smtp.smtp_encryption"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">None</option></select></label>
               <p class="inline-status" hidden data-settings-status></p>
@@ -161,6 +161,6 @@
   </div>
   <script src="/assets/js/saas-shell.js?v=205" defer></script>
   <script src="/assets/js/saas-pages.js?v=205" defer></script>
-  <script src="/assets/js/saas.js?v=205" defer></script>
+  <script src="/assets/js/saas.js?v=206" defer></script>
 </body>
 </html>

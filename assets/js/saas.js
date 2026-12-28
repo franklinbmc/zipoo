@@ -49,6 +49,7 @@ const SAAS_SW_TRANSLATIONS = {
   "Unable to delete.": "Imeshindikana kufuta.",
   "Saving...": "Inahifadhi...",
   "Settings saved.": "Mipangilio imehifadhiwa.",
+  "Saved. Leave empty to keep it.": "Imehifadhiwa. Acha wazi ili ibaki.",
   "Unable to save settings.": "Imeshindikana kuhifadhi mipangilio.",
   "Expand sidebar": "Panua menyu ya pembeni",
   "Collapse sidebar": "Kunja menyu ya pembeni",
@@ -1812,6 +1813,16 @@ const loadSaasSettings = async () => {
   fields.forEach((field) => {
     const [group, key] = field.dataset.setting.split(".");
     const value = payload.settings?.[group]?.[key];
+    if (field.type === "password") {
+      // The server never sends secrets back, only whether one is saved.
+      field.value = "";
+      if (payload.settings?.[group]?.[`${key}_saved`]) {
+        // The translator restores its remembered text, so that has to change too.
+        field.dataset.i18nAutoPlaceholder = "Saved. Leave empty to keep it.";
+        field.placeholder = field.dataset.i18nAutoPlaceholder;
+      }
+      return;
+    }
     if (value !== undefined && field.type !== "file") {
       field.value = value;
     }

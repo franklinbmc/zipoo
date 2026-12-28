@@ -19,6 +19,28 @@ function respond(int $status, array $payload): void
     exit;
 }
 
+/** Secrets that never go back to the browser, each with the setting that decides where it is sent. */
+const SECRET_SETTINGS = [
+    'sms' => ['api_key', 'api_url', 'SMS API key', 'API URL'],
+    'smtp' => ['smtp_password', 'smtp_host', 'SMTP password', 'SMTP host'],
+];
+
+/** An empty secret keeps the saved one, unless it would then be sent to a different server. */
+function keep_saved_secret(PDO $pdo, string $group, array $settings): array
+{
+    [$secret, $destination, $secretLabel, $destinationLabel] = SECRET_SETTINGS[$group];
+    if ($settings[$secret] !== '') {
+        return $settings;
+    }
+    $saved = load_group_settings($pdo, $group);
+    if (($saved[$secret] ?? '') !== ''
+        && rtrim($settings[$destination], '/') !== rtrim((string) ($saved[$destination] ?? ''), '/')) {
+        respond(422, ['ok' => false, 'message' => "Enter the $secretLabel again to change the $destinationLabel."]);
+    }
+    unset($settings[$secret]);
+    return $settings;
+}
+
 function save_settings(PDO $pdo, string $group, array $settings): void
 {
     $stmt = $pdo->prepare(
@@ -218,10 +240,15 @@ try {
     $pdo = db();
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        $rows = $pdo->query('SELECT setting_group, setting_key, setting_value FROM tbl_saas_settings')->fetchAll();
+        $rows = $pdo->query('SELECT setting_group, setting_key, setting_value FROM tbl_saas_settings
+            WHERE setting_group IN ("sms", "smtp", "platform")')->fetchAll();
         $settings = [];
         foreach ($rows as $row) {
             $settings[$row['setting_group']][$row['setting_key']] = $row['setting_value'];
+        }
+        foreach (SECRET_SETTINGS as $group => [$secret]) {
+            $settings[$group][$secret . '_saved'] = ($settings[$group][$secret] ?? '') !== '';
+            unset($settings[$group][$secret]);
         }
         foreach (['platform_logo', 'platform_icon'] as $key) {
             if (!empty($settings['platform'][$key])) {
@@ -249,23 +276,23 @@ try {
     }
 
     if ($group === 'sms') {
-        save_settings($pdo, 'sms', [
+        save_settings($pdo, 'sms', keep_saved_secret($pdo, 'sms', [
             'provider_name' => trim((string) ($_POST['provider_name'] ?? '')),
             'sender_id' => trim((string) ($_POST['sender_id'] ?? '')),
             'api_url' => trim((string) ($_POST['api_url'] ?? '')),
-            'api_key' => (string) ($_POST['api_key'] ?? ''),
-        ]);
+            'api_key' => trim((string) ($_POST['api_key'] ?? '')),
+        ]));
     }
 
     if ($group === 'smtp') {
-        save_settings($pdo, 'smtp', [
+        save_settings($pdo, 'smtp', keep_saved_secret($pdo, 'smtp', [
             'smtp_host' => trim((string) ($_POST['smtp_host'] ?? '')),
             'smtp_port' => trim((string) ($_POST['smtp_port'] ?? '')),
             'smtp_username' => trim((string) ($_POST['smtp_username'] ?? '')),
             'smtp_password' => (string) ($_POST['smtp_password'] ?? ''),
             'from_email' => trim((string) ($_POST['from_email'] ?? '')),
             'smtp_encryption' => trim((string) ($_POST['smtp_encryption'] ?? 'tls')),
-        ]);
+        ]));
     }
 
     if ($group === 'platform') {
