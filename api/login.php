@@ -112,6 +112,7 @@ try {
 
     session_regenerate_id(true);
     $_SESSION['zipoo_user_id'] = (int) $user['id'];
+    remember_password_version($pdo, 'tbl_users', (int) $user['id']);
     $_SESSION['zipoo_business_id'] = $currentBusiness !== null ? (int) $currentBusiness['id'] : null;
     $currentBusinessId = $currentBusiness !== null ? (int) $currentBusiness['id'] : 0;
     $role = $currentBusinessId > 0 ? user_role_for_business($pdo, $currentBusinessId, (int) $user['id']) : 'viewer';

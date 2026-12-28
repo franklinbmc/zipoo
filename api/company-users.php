@@ -470,6 +470,10 @@ try {
                 ':photo_path' => $photoPath,
                 ':pwd' => password_hash($password, PASSWORD_DEFAULT),
             ]);
+            end_password_sessions($pdo, 'tbl_users', $targetUserId);
+            if ($targetUserId === (int) ($_SESSION['zipoo_user_id'] ?? 0)) {
+                remember_password_version($pdo, 'tbl_users', $targetUserId);
+            }
         } else {
             $stmt = $pdo->prepare(
                 'UPDATE tbl_users 

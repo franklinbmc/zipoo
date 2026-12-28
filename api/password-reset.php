@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/rate_limit_lib.php';
+require_once __DIR__ . '/app_origin_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
@@ -53,21 +54,6 @@ function load_group_settings(PDO $pdo, string $group): array
         $settings[$row['setting_key']] = $row['setting_value'];
     }
     return $settings;
-}
-
-function app_origin(): string
-{
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    return $scheme . '://' . $host;
-}
-
-function is_local_env(): bool
-{
-    // Both must hold: Host is client-supplied, and a proxy can make REMOTE_ADDR loopback.
-    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-    return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
-        && preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/iD', $host) === 1;
 }
 
 /** Allows five guesses per code. Unknown accounts are limited alike, so the answer reveals nothing. */
@@ -384,6 +370,7 @@ try {
         try {
             $pdo->prepare('UPDATE tbl_users SET password_hash = :pwd, updated_at = NOW() WHERE id = :uid')
                 ->execute([':pwd' => $newHash, ':uid' => $userId]);
+            end_password_sessions($pdo, 'tbl_users', $userId);
 
             $pdo->prepare('UPDATE tbl_user_password_resets SET used_at = NOW() WHERE user_id = :uid AND used_at IS NULL')
                 ->execute([':uid' => $userId]);

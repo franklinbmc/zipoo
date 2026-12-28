@@ -103,6 +103,7 @@ try {
     rate_limit_success($pdo, [$dayLimit, $codeLimit]);
     session_regenerate_id(true);
     $_SESSION['zipoo_user_id'] = $userId;
+    remember_password_version($pdo, 'tbl_users', $userId);
     $_SESSION['zipoo_business_id'] = $businessId;
     unset($_SESSION['zipoo_pending_user_id']);
     respond(200, [

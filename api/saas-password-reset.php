@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/rate_limit_lib.php';
+require_once __DIR__ . '/app_origin_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
@@ -73,13 +74,6 @@ function saas_admin_active_sql(PDO $pdo, string $alias = ''): string
         return $prefix . 'is_active = 1';
     }
     return $prefix . 'status = "active"';
-}
-
-function app_origin(): string
-{
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    return $scheme . '://' . $host;
 }
 
 function send_reset_email(PDO $pdo, string $email, string $name, string $resetUrl): void
@@ -191,6 +185,7 @@ try {
         try {
             $pdo->prepare('UPDATE tbl_saas_admins SET password_hash = :pwd, updated_at = NOW() WHERE id = :id')
                 ->execute([':pwd' => password_hash($password, PASSWORD_DEFAULT), ':id' => (int) $reset['admin_id']]);
+            end_password_sessions($pdo, 'tbl_saas_admins', (int) $reset['admin_id']);
             $pdo->prepare('UPDATE tbl_saas_password_resets SET used_at = NOW() WHERE admin_id = :admin AND used_at IS NULL')
                 ->execute([':admin' => (int) $reset['admin_id']]);
             $pdo->commit();

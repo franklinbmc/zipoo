@@ -56,7 +56,9 @@ try {
     }
     login_limits_success($pdo, $limits);
 
+    session_regenerate_id(true);
     $_SESSION['saas_admin_id'] = (int) $admin['id'];
+    remember_password_version($pdo, 'tbl_saas_admins', (int) $admin['id']);
     $_SESSION['saas_admin_name'] = $admin['full_name'];
     $pdo->prepare('UPDATE tbl_saas_admins SET last_login_at = NOW() WHERE id = :id')->execute([':id' => $admin['id']]);
 

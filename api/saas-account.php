@@ -26,6 +26,9 @@ try {
     }
     $pdo->prepare('UPDATE tbl_saas_admins SET password_hash = ? WHERE id = ?')
         ->execute([password_hash($new, PASSWORD_DEFAULT), $adminId]);
+    end_password_sessions($pdo, 'tbl_saas_admins', $adminId);
+    // This device stays signed in; the others do not.
+    remember_password_version($pdo, 'tbl_saas_admins', $adminId);
     session_regenerate_id(true);
     saas_respond(200, ['ok' => true, 'message' => 'Password changed.']);
 } catch (Throwable $error) {

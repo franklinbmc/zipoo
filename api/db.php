@@ -80,7 +80,28 @@ function safe_session_start(): void
     @session_start();
 }
 
-/** Signs out sessions (including other devices) of deactivated or inactive users. */
+require_once __DIR__ . '/password_version_lib.php';
+
+/** Signs out an admin whose password changed since this session began, with any support session they opened. */
+function drop_stale_admin_session(): void
+{
+    $adminId = (int) ($_SESSION['saas_admin_id'] ?? 0);
+    if ($adminId <= 0) {
+        return;
+    }
+    try {
+        if (!password_version_is_current(db(), 'tbl_saas_admins', $adminId)) {
+            unset($_SESSION['saas_admin_id'], $_SESSION['saas_admin_name']);
+            if (!empty($_SESSION['zipoo_impersonating'])) {
+                $_SESSION = [];
+            }
+        }
+    } catch (PDOException) {
+        // The endpoint reports database failures itself.
+    }
+}
+
+/** Signs out sessions (including other devices) of deactivated or inactive users, and after a password change. */
 function drop_blocked_session(): void
 {
     $userId = (int) ($_SESSION['zipoo_user_id'] ?? 0);
@@ -90,7 +111,8 @@ function drop_blocked_session(): void
     require_once __DIR__ . '/account_status_lib.php';
     try {
         $pdo = db();
-        if (account_is_deactivated($pdo, $userId) || staff_is_inactive($pdo, $userId)) {
+        if (account_is_deactivated($pdo, $userId) || staff_is_inactive($pdo, $userId)
+            || !password_version_is_current($pdo, 'tbl_users', $userId)) {
             unset($_SESSION['zipoo_user_id'], $_SESSION['zipoo_business_id']);
             return;
         }
@@ -118,4 +140,5 @@ require_once __DIR__ . '/auto_migrate.php';
 if (PHP_SAPI !== 'cli') {
     auto_migrate();
 }
+drop_stale_admin_session();
 drop_blocked_session();
