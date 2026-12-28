@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=182">
-  <script src="/assets/js/offline.js?v=12"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=183">
+  <script src="/assets/js/offline.js?v=13"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -218,26 +218,22 @@
       <div class="fullscreen-body re-screen">
         <div class="re-head"><p data-property-detail-meta>-</p></div>
         <section class="stock-kpi-grid re-stats" aria-label="Property summary" data-property-stats></section>
-        <div class="re-split">
-          <div>
-            <section>
-              <h3 class="re-title">Units</h3>
-              <div class="re-lines" data-units-list></div>
-              <div class="re-empty" hidden data-units-empty>
-                <p>No units yet. Add the rooms, apartments or shops you rent out.</p>
-                <button class="btn btn-primary btn-sm" type="button" data-open-create-unit>Add Unit</button>
-              </div>
-            </section>
-            <details class="re-archive" hidden data-archived-units>
-              <summary>Archived units (<span data-archived-units-count>0</span>)</summary>
-              <div class="re-lines" data-archived-units-list></div>
-            </details>
+        <section>
+          <h3 class="re-title">Property details</h3>
+          <dl class="re-details re-details-wide" data-property-details></dl>
+        </section>
+        <section>
+          <h3 class="re-title">Units</h3>
+          <div class="re-lines" data-units-list></div>
+          <div class="re-empty" hidden data-units-empty>
+            <p>No units yet. Add the rooms, apartments or shops you rent out.</p>
+            <button class="btn btn-primary btn-sm" type="button" data-open-create-unit>Add Unit</button>
           </div>
-          <section>
-            <h3 class="re-title">Property details</h3>
-            <dl class="re-details" data-property-details></dl>
-          </section>
-        </div>
+        </section>
+        <details class="re-archive" hidden data-archived-units>
+          <summary>Archived units (<span data-archived-units-count>0</span>)</summary>
+          <div class="re-lines" data-archived-units-list></div>
+        </details>
       </div>
     </section>
   </div>
@@ -296,7 +292,7 @@
         </div>
 
         <section class="stock-kpi-grid tenancy-detail-kpis" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
-          <div class="stock-kpi-card"><span class="kpi-label">Rent</span><strong class="kpi-val" data-td-rate>-</strong></div>
+          <div class="stock-kpi-card"><span class="kpi-label">Rent</span><strong class="kpi-val" data-td-rate>-</strong><small data-td-rate-next hidden style="color:var(--color-muted);"></small></div>
           <div class="stock-kpi-card"><span class="kpi-label">Total Paid</span><strong class="kpi-val" data-td-total>-</strong></div>
           <div class="stock-kpi-card"><span class="kpi-label">Balance Owed</span><strong class="kpi-val" data-td-balance>-</strong></div>
           <div class="stock-kpi-card"><span class="kpi-label">Paid Until</span><strong class="kpi-val" data-td-paiduntil>-</strong></div>
@@ -319,7 +315,8 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
           <button class="btn btn-primary full" type="button" data-td-record>Record Rent</button>
           <button class="btn btn-outline full" type="button" data-td-remind>Send Reminder</button>
-          <button class="btn btn-outline full" type="button" data-td-lease hidden style="grid-column:1 / -1;">Set lease end</button>
+          <button class="btn btn-outline full" type="button" data-td-rent-change hidden>Change rent</button>
+          <button class="btn btn-outline full" type="button" data-td-lease hidden>Set lease end</button>
           <button class="btn btn-danger-outline full" type="button" data-td-end hidden style="grid-column:1 / -1;">End Tenancy</button>
         </div>
 
@@ -414,6 +411,7 @@
             <select class="css-formatted-select" name="charge_type">
               <option value="monthly">Monthly</option>
               <option value="daily">Daily</option>
+              <option value="yearly">Annually</option>
             </select>
           </label>
           <label class="form-field">
@@ -421,6 +419,7 @@
             <input type="text" inputmode="numeric" name="rate" step="0.01" min="0" placeholder="0.00" required>
           </label>
         </div>
+        <small data-unit-rate-hint hidden style="color:var(--color-muted);">This is the rent for the next tenant. To change the current tenant's rent, use Change next to Rent on the unit.</small>
         <label class="form-field">
           <span>Notes</span>
           <textarea name="notes" rows="2" placeholder="Optional details..."></textarea>
@@ -588,6 +587,37 @@
         </div>
         <p class="inline-error" hidden data-lease-form-error></p>
         <button class="btn btn-primary full" type="submit" data-lease-form-submit>Save</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Modal: Change rent -->
+  <div class="fullscreen-modal" hidden data-rate-form-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-rate-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-rate-form-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="re-rate-title">Change rent</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <form class="fullscreen-body" data-rate-form novalidate>
+        <p data-rate-form-info style="margin:0;color:var(--color-muted);font-size:0.9rem;"></p>
+        <label class="form-field">
+          <span>New rent <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
+          <input type="text" inputmode="numeric" name="rate" placeholder="0.00" required>
+        </label>
+        <label class="form-field">
+          <span>Starts from <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
+          <input type="date" name="from" required>
+        </label>
+        <p data-rate-form-hint aria-live="polite" style="margin:-4px 0 0;color:var(--color-muted);font-size:0.85rem;"></p>
+        <p class="inline-error" hidden data-rate-form-error></p>
+        <button class="btn btn-primary full" type="submit" data-rate-form-submit>Save new rent</button>
+        <div data-rate-list-wrap hidden>
+          <h3 class="re-title">Rent changes</h3>
+          <div data-rate-list style="display:grid;gap:8px;"></div>
+        </div>
       </form>
     </section>
   </div>
@@ -843,6 +873,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=226" defer></script>
+  <script src="/assets/js/app.js?v=227" defer></script>
 </body>
 </html>

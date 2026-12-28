@@ -514,7 +514,8 @@ const applyAutoTranslations = (language, root = document.body) => {
 
     ["placeholder", "aria-label", "title", "value"].forEach((attr) => {
       if (!element.hasAttribute?.(attr)) return;
-      if (attr === "value" && !["BUTTON", "INPUT"].includes(element.tagName)) return;
+      // Only a button's value is text. A picker keeps its choice in a hidden input, which must never be put back.
+      if (attr === "value" && !element.matches("input[type='button'], input[type='submit'], input[type='reset']")) return;
       const dataKey = `i18nAuto${attr.replace(/(^|-)([a-z])/g, (_, __, c) => c.toUpperCase())}`;
       if (!element.dataset[dataKey]) element.dataset[dataKey] = element.getAttribute(attr) || "";
       const translated = translateAutoText(element.dataset[dataKey], language);
@@ -10640,6 +10641,39 @@ const setupRealEstatePage = () => {
 
   const rentPeriodDate = (start, count, ct) => (ct === "daily" ? addDays(start, count) : addMonths(start, ct === "yearly" ? count * 12 : count));
 
+  const rentPeriodWord = (ct) => ({ daily: "day", yearly: "year" }[ct] || "month");
+
+  // Rent changes, worked out the same way as in api/realestate_lib.php. A period costs the rent in force when it starts.
+  const rentRates = (t) => (t.rates?.length ? t.rates : [{ from: t.start_date, rate: Number(t.rate) || 0 }]);
+  const rentRateOn = (t, date) => rentRates(t).reduce((rate, x, i) => (i === 0 || x.from <= date ? Number(x.rate) : rate), 0);
+  const rentNow = (t) => { const today = isoDate(new Date()); return rentRateOn(t, t.status === "ended" && t.end_date && t.end_date < today ? t.end_date : today); };
+  const nextRentChange = (t) => rentRates(t).slice(1).find((x) => x.from > isoDate(new Date()));
+  const rentPeriodsDue = (start, until, ct) => {
+    if (until < start) return 0;
+    if (ct === "daily") return Math.round((until - start) / 86400000) + 1;
+    const months = (until.getFullYear() - start.getFullYear()) * 12 + until.getMonth() - start.getMonth();
+    const count = ct === "yearly" ? Math.floor(months / 12) : months;
+    return rentPeriodDate(start, count, ct) <= until ? count + 1 : count;
+  };
+  // The rents as [number of periods before it, cents].
+  const rentSteps = (t) => {
+    const start = parseDate(t.start_date);
+    return rentRates(t).map((x, i) => [i && start ? rentPeriodsDue(start, addDays(parseDate(x.from), -1), t.charge_type) : 0, Math.round((Number(x.rate) || 0) * 100)]);
+  };
+  // Cents charged for the first `count` periods.
+  const rentCost = (steps, count) => steps.reduce((total, [index, cents], i) => total + Math.max(0, Math.min(count, steps[i + 1]?.[0] ?? count) - index) * cents, 0);
+  // How many periods the money settles in full, and the cents left over.
+  const rentCovered = (steps, paid, periodsDue) => {
+    for (let i = 0; i < steps.length; i++) {
+      const [index, cents] = steps[i];
+      const length = steps[i + 1] ? steps[i + 1][0] - index : Infinity;
+      const count = cents > 0 ? Math.floor(paid / cents) : (length === Infinity ? Math.max(0, periodsDue - index) : length);
+      if (length === Infinity || count < length) return [index + count, paid - count * cents];
+      paid -= length * cents;
+    }
+    return [0, paid];
+  };
+
   // The same calculation as compute_tenancy_rent_math in api/realestate_lib.php: money settles the oldest unpaid period first.
   const computeRentMath = (t) => {
     const chargeType = t.charge_type;
@@ -10661,25 +10695,18 @@ const setupRealEstatePage = () => {
 
     // 2. Periods started so far. An ended tenancy is not charged from its end date on.
     const cents = (v) => Math.round((Number(v) || 0) * 100);
-    const rateCents = cents(t.rate);
+    const steps = rentSteps(t);
     const paidCents = Math.max(0, cents(t.total_paid));
     let periodsDue = 0;
     if (start) {
       const until = t.status === "ended" ? new Date(Math.min(today, addDays(parseDate(t.end_date) || today, -1))) : today;
-      if (until >= start) {
-        if (chargeType === "daily") {
-          periodsDue = Math.round((until - start) / 86400000) + 1;
-        } else {
-          const months = (until.getFullYear() - start.getFullYear()) * 12 + until.getMonth() - start.getMonth();
-          periodsDue = chargeType === "yearly" ? Math.floor(months / 12) : months;
-          if (rentPeriodDate(start, periodsDue, chargeType) <= until) periodsDue++;
-        }
-      }
+      periodsDue = rentPeriodsDue(start, until, chargeType);
     }
 
     // 3. Periods paid for, the first unpaid date and the money still owed
-    const periodsCovered = rateCents > 0 ? Math.floor(paidCents / rateCents) : periodsDue;
-    const balance = Math.max(0, periodsDue * rateCents - paidCents) / 100;
+    const [periodsCovered] = rentCovered(steps, paidCents, periodsDue);
+    const balance = Math.max(0, rentCost(steps, periodsDue) - paidCents) / 100;
+    const nextRate = (rentCost(steps, periodsCovered + 1) - rentCost(steps, periodsCovered)) / 100;
     const expectedDate = start ? rentPeriodDate(start, periodsCovered, chargeType) : null;
     const paidUntilDate = expectedDate && periodsCovered > 0 ? addDays(expectedDate, -1) : null;
 
@@ -10737,6 +10764,8 @@ const setupRealEstatePage = () => {
 
     return {
       stayDurationText,
+      periodsDue,
+      nextRate,
       periodsCovered,
       coveredText,
       expectedDate,
@@ -10864,7 +10893,7 @@ const setupRealEstatePage = () => {
                   <span style="font-size:0.78rem;font-weight:600;color:var(--color-muted);">(${esc(r.property_name)} • ${esc(r.unit_name)})</span>
                 </div>
                 <div style="font-size:0.8rem;color:var(--color-blue);font-weight:700;margin:3px 0;">
-                  ${fmt(r.rate)}<span style="color:var(--color-muted);font-weight:500;">${chargeLabel(r.charge_type)}</span>
+                  ${fmt(rentNow(r))}<span style="color:var(--color-muted);font-weight:500;">${chargeLabel(r.charge_type)}</span>
                   &bull; <span style="color:var(--color-navy);">${esc(math.deadlineText)}</span>${contractDeadline}
                 </div>
               </div>
@@ -11025,6 +11054,7 @@ const setupRealEstatePage = () => {
     const math = computeRentMath(tenancy);
     const phone = String(tenancy.tenant_phone || "").trim();
     const lease = leaseInfo(tenancy);
+    const change = nextRentChange(tenancy);
     return `
       <div class="re-tenant">
         <div>
@@ -11037,6 +11067,10 @@ const setupRealEstatePage = () => {
         <div><dt>Owes now</dt><dd class="${math.balance > 0 ? "re-owed" : ""}">${fmt(math.balance)}</dd></div>
         <div><dt>Next rent due</dt><dd>${esc(math.expectedDateFormatted)}</dd></div>
       </dl>
+      <div class="re-lease">
+        <span><small>Rent</small><strong>${fmt(rentNow(tenancy))}${chargeLabel(tenancy.charge_type)}</strong>${change ? `<em>${fmt(change.rate)} from ${formatDate(change.from)}</em>` : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-rate-edit="${tenancy.id}">Change</button>
+      </div>
       <div class="re-lease${lease?.soon ? " soon" : ""}">
         <span><small>Lease ends</small><strong>${lease ? formatDate(tenancy.end_date) : "No fixed end"}</strong>${lease?.soon ? `<em>${lease.text}</em>` : ""}</span>
         <button type="button" class="btn btn-outline btn-sm" data-lease-edit="${tenancy.id}">${lease ? "Renew" : "Set date"}</button>
@@ -11048,12 +11082,15 @@ const setupRealEstatePage = () => {
       </div>`;
   };
 
-  const unitDetailsHtml = (u) => {
+  const unitDetailsHtml = (u, tenancy) => {
     const utils = (Array.isArray(u.utilities) ? u.utilities : []).filter((x) => x && x.name && x.value);
     const amens = (Array.isArray(u.amenities) ? u.amenities : []).filter(Boolean);
     const list = (rows) => `<dl class="re-details">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+    const rent = (rate, ct) => `${fmt(rate)} per ${rentPeriodWord(ct)}`;
+    const same = tenancy && rentNow(tenancy) === Number(u.rate) && tenancy.charge_type === u.charge_type;
     const rows = [
-      ["Rent", `${fmt(u.rate)} per ${u.charge_type === "daily" ? "day" : "month"}`],
+      ...(tenancy ? [["Rent", rent(rentNow(tenancy), tenancy.charge_type)]] : []),
+      ...(same ? [] : [[tenancy ? "Rent for the next tenant" : "Rent", rent(u.rate, u.charge_type)]]),
       ...(u.notes ? [["Notes", u.notes]] : []),
     ];
     // Added from the menu at the top, and shown only once there is something to show.
@@ -11072,7 +11109,7 @@ const setupRealEstatePage = () => {
     const payments = (unitPayments || paymentsCache).filter((p) => tenancies.some((t) => sameId(t.id, p.tenancy_id)));
 
     document.querySelector("[data-unit-name]").textContent = `${u.name} - Unit`;
-    document.querySelector("[data-unit-meta]").textContent = `${u.property_name || currentProperty?.name || "Property"} • ${fmt(u.rate)}${chargeLabel(u.charge_type)}`;
+    document.querySelector("[data-unit-meta]").textContent = `${u.property_name || currentProperty?.name || "Property"} • ${fmt(tenancy ? rentNow(tenancy) : u.rate)}${chargeLabel((tenancy || u).charge_type)}`;
     const badge = document.querySelector("[data-unit-status]");
     badge.textContent = archived ? "Archived" : (tenancy ? "Occupied" : "Vacant");
     badge.className = `badge-stock ${archived ? "out-of-stock" : (tenancy ? "in-stock" : "low-stock")}`;
@@ -11090,7 +11127,7 @@ const setupRealEstatePage = () => {
       if (key === unitTab) unitPanel.setAttribute("aria-labelledby", tab.id);
     });
     if (unitTab === "details") {
-      unitPanel.innerHTML = unitDetailsHtml(u);
+      unitPanel.innerHTML = unitDetailsHtml(u, tenancy);
     } else if (unitTab === "tenants") {
       unitPanel.innerHTML = old.length ? `<div class="re-lines">${old.map((t) => {
         const owed = computeRentMath(t).balance;
@@ -11150,7 +11187,7 @@ const setupRealEstatePage = () => {
     if (!stats || !details) return;
     const today = new Date();
     const monthDays = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-    const perMonth = (x) => (x.charge_type === "daily" ? x.rate * monthDays : x.rate);
+    const perMonth = (x) => (x.charge_type === "daily" ? rentNow(x) * monthDays : (x.charge_type === "yearly" ? Math.round(rentNow(x) / 12) : rentNow(x)));
     const sum = (list, value) => list.reduce((total, x) => total + (Number(value(x)) || 0), 0);
     const tenancies = tenancyCache.filter((t) => sameId(t.property_id, p.id)).map((t) => ({ t, math: computeRentMath(t) }));
     const active = tenancies.filter(({ t }) => t.status === "active");
@@ -11229,7 +11266,7 @@ const setupRealEstatePage = () => {
           <div style="min-width:0;text-align:left;">
             <div style="font-weight:800;color:var(--color-navy);font-size:0.92rem;">${esc(t.tenant_name)} ${badge}</div>
             <div style="font-size:0.78rem;color:var(--color-muted);">${esc(t.property_name)} • ${esc(t.unit_name)}</div>
-            <div style="font-size:0.78rem;color:var(--color-blue);font-weight:700;">${fmt(t.rate)}<span style="color:var(--color-muted);font-weight:500;">${chargeLabel(t.charge_type)}</span> • from ${formatDate(t.start_date)}</div>
+            <div style="font-size:0.78rem;color:var(--color-blue);font-weight:700;">${fmt(rentNow(t))}<span style="color:var(--color-muted);font-weight:500;">${chargeLabel(t.charge_type)}</span> • from ${formatDate(t.start_date)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex:0 0 auto;">
             ${endBtn}
@@ -11360,7 +11397,7 @@ const setupRealEstatePage = () => {
                   <div style="font-weight:800;color:var(--color-navy);font-size:0.92rem;">${esc(t.tenant_name)}</div>
                   <div style="font-size:0.78rem;color:var(--color-blue);font-weight:700;margin:2px 0;">
                     ${esc(t.property_name)} • ${esc(t.unit_name)}
-                    <span style="color:var(--color-muted);font-weight:500;">(${fmt(t.rate)}${chargeLabel(t.charge_type)})</span>
+                    <span style="color:var(--color-muted);font-weight:500;">(${fmt(rentNow(t))}${chargeLabel(t.charge_type)})</span>
                   </div>
                   <div style="font-size:0.74rem;color:var(--color-muted);">${sub}</div>
                 </div>
@@ -11600,6 +11637,8 @@ const setupRealEstatePage = () => {
       unitForm.elements.rate.value = u.rate ? groupThousands(String(u.rate)) : "";
       unitForm.elements.notes.value = u.notes || "";
     }
+    const rateHint = document.querySelector("[data-unit-rate-hint]");
+    if (rateHint) rateHint.hidden = !(u && currentTenancyOf(u.id));
     if (unitFormModal) unitFormModal.hidden = false;
   };
   attachThousandsFormatting(unitForm?.elements.rate);
@@ -11765,6 +11804,7 @@ const setupRealEstatePage = () => {
     if (data.quickPay) { openRentForm(data.quickPay); return; }
     if (data.remindRent) { openRentReminder(data.remindRent); return; }
     if (data.rentOpen) { openTenancyDetail(data.rentOpen); return; }
+    if (data.rateEdit) { openRateForm(tenancyCache.find((t) => sameId(t.id, data.rateEdit))); return; }
     if (data.leaseEdit) { openLeaseForm(tenancyCache.find((t) => sameId(t.id, data.leaseEdit))); return; }
     try {
       if (data.tenancyEnd) {
@@ -11999,16 +12039,121 @@ const setupRealEstatePage = () => {
   const addDays = (d, n) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
   const currentRentTenancy = () => activeTenanciesCache.find((x) => String(x.id) === String(rentTenancySel?.value));
 
+  // Change rent: a new price from a date on. Earlier periods keep theirs.
+  const rateFormModal = document.querySelector("[data-rate-form-modal]");
+  const rateForm = document.querySelector("[data-rate-form]");
+  const rateFormError = document.querySelector("[data-rate-form-error]");
+  let rateTenancy = null;
+
+  // A new rent starts with a period, so any other date moves to the next one.
+  const rentChangeStart = (t, date) => {
+    const start = parseDate(t.start_date);
+    return isoDate(rentPeriodDate(start, rentPeriodsDue(start, addDays(parseDate(date), -1), t.charge_type), t.charge_type));
+  };
+  const updateRateHint = () => {
+    const hint = document.querySelector("[data-rate-form-hint]");
+    const t = rateTenancy;
+    const rate = num(rateForm.elements.rate.value);
+    const picked = rateForm.elements.from.value;
+    hint.textContent = "";
+    if (!(rate > 0) || !parseDate(picked) || picked <= t.start_date) return;
+    const from = rentChangeStart(t, picked);
+    const old = rentRateOn(t, from);
+    const word = rentPeriodWord(t.charge_type);
+    const later = rentRates(t).slice(1).find((x) => x.from > from);
+    const before = computeRentMath(t);
+    const after = computeRentMath({ ...t, rates: [...rentRates(t).filter((x, i) => i === 0 || x.from !== from), { from, rate }].sort((a, b) => (a.from < b.from ? -1 : 1)) });
+    hint.textContent = [
+      from !== picked ? `Starts on ${formatDate(from)}, when the next rent ${word} begins.` : "",
+      rate === old ? "This is already the rent from then." : `${fmt(Math.abs(rate - old))} ${rate > old ? "more" : "less"} per ${word} from ${formatDate(from)}${later ? ` until ${formatDate(later.from)}` : ""}. Earlier ${word}s keep their rent.`,
+      after.balance !== before.balance ? `Owes now changes from ${fmt(before.balance)} to ${fmt(after.balance)}.` : "",
+      after.balance === 0 && after.expectedDateFormatted !== before.expectedDateFormatted ? `Rent already paid will last until ${after.paidUntilFormatted} instead of ${before.paidUntilFormatted}.` : "",
+    ].filter(Boolean).join(" ");
+  };
+  const renderRateList = () => {
+    const rates = rentRates(rateTenancy);
+    document.querySelector("[data-rate-list]").innerHTML = rates.map((x, i) => `
+      <div class="re-lease">
+        <span><small>From ${formatDate(x.from)}</small><strong>${fmt(x.rate)}${chargeLabel(rateTenancy.charge_type)}</strong></span>
+        ${i ? `<button type="button" class="btn btn-danger-outline btn-sm" data-rate-remove="${esc(x.from)}">Remove</button>` : ""}
+      </div>`).reverse().join("");
+    document.querySelector("[data-rate-list-wrap]").hidden = rates.length < 2;
+  };
+  const openRateForm = (tenancy) => {
+    if (!tenancy || !rateForm) return;
+    rateTenancy = tenancy;
+    rateForm.reset();
+    rateFormError.hidden = true;
+    const math = computeRentMath(tenancy);
+    const start = parseDate(tenancy.start_date);
+    // The first period that has neither started nor been paid for.
+    rateForm.elements.from.value = isoDate(rentPeriodDate(start, Math.max(1, math.periodsDue, math.periodsCovered), tenancy.charge_type));
+    document.querySelector("[data-rate-form-info]").textContent = `${tenancy.tenant_name} • ${tenancy.property_name}, ${tenancy.unit_name}. The rent now is ${fmt(rentNow(tenancy))}${chargeLabel(tenancy.charge_type)}.`;
+    renderRateList();
+    updateRateHint();
+    rateFormModal.hidden = false;
+  };
+  const saveRate = async (body) => {
+    await postAction({ tenancy_id: rateTenancy.id, ...body });
+    await loadAll();
+    if (!tenancyDetailWorkspace.hidden) await openTenancyDetail(rateTenancy.id);
+    rateTenancy = tenancyCache.find((t) => sameId(t.id, rateTenancy.id)) || rateTenancy;
+  };
+  attachThousandsFormatting(rateForm?.elements.rate);
+  rateForm?.addEventListener("input", updateRateHint);
+  document.querySelector("[data-rate-form-close]")?.addEventListener("click", () => { rateFormModal.hidden = true; });
+  document.querySelector("[data-rate-list]")?.addEventListener("click", async (e) => {
+    const button = e.target.closest("[data-rate-remove]");
+    if (!button) return;
+    const from = button.dataset.rateRemove;
+    const after = computeRentMath({ ...rateTenancy, rates: rentRates(rateTenancy).filter((x, i) => i === 0 || x.from !== from) }).balance;
+    const owes = computeRentMath(rateTenancy).balance;
+    const ok = await showConfirmModal({
+      title: "Remove rent change",
+      message: `Remove the rent of ${fmt(rentRateOn(rateTenancy, from))} from ${formatDate(from)}? The rent before it continues.${after !== owes ? ` Owes now changes from ${fmt(owes)} to ${fmt(after)}.` : ""}`,
+      confirmLabel: "Remove", danger: true,
+    });
+    if (!ok) return;
+    rateFormError.hidden = true;
+    button.disabled = true;
+    try {
+      await saveRate({ action: "tenancy_rate_remove", from });
+      openRateForm(rateTenancy);
+    } catch (err) { rateFormError.textContent = err.message; rateFormError.hidden = false; button.disabled = false; }
+  });
+  rateForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submit = rateForm.querySelector("[data-rate-form-submit]");
+    const rate = num(rateForm.elements.rate.value);
+    const picked = rateForm.elements.from.value;
+    rateFormError.hidden = true;
+    submit.disabled = true;
+    try {
+      if (!(rate > 0)) throw new Error("Enter the new rent.");
+      if (!parseDate(picked)) throw new Error("Choose the date the new rent starts.");
+      if (picked <= rateTenancy.start_date) throw new Error("Choose a date after the tenancy started.");
+      const from = rentChangeStart(rateTenancy, picked);
+      if (rentRateOn(rateTenancy, from) === rate) throw new Error("The rent is already that amount from then.");
+      await saveRate({ action: "tenancy_rate", from, rate });
+      rateFormModal.hidden = true;
+    } catch (err) { rateFormError.textContent = err.message; rateFormError.hidden = false; }
+    finally { submit.disabled = false; }
+  });
+
   // The period a payment settles, counted on from what is already paid. The server works out the same one.
   const rentPeriodFor = (ten, amount) => {
     const start = parseDate(ten.start_date);
-    const rate = Math.round(ten.rate * 100);
-    if (!start || rate <= 0 || amount <= 0) return "";
+    if (!start || amount <= 0) return "";
+    const steps = rentSteps(ten);
     const before = Math.round(num(ten.total_paid) * 100);
-    const after = before + Math.round(amount * 100);
-    const from = rentPeriodDate(start, Math.floor(before / rate), ten.charge_type);
-    const to = addDays(rentPeriodDate(start, Math.ceil(after / rate), ten.charge_type), -1);
-    return `${formatDate(from)} → ${formatDate(to)}${after % rate ? " (part paid)" : ""}`;
+    const [first] = rentCovered(steps, before, 0);
+    let [last, rest] = rentCovered(steps, before + Math.round(amount * 100), 0);
+    const part = rest > 0 && rentCost(steps, last + 1) > rentCost(steps, last);
+    if (part) last++;
+    if (last <= first) return "";
+    const from = rentPeriodDate(start, first, ten.charge_type);
+    const to = addDays(rentPeriodDate(start, last, ten.charge_type), -1);
+    return `${formatDate(from)} → ${formatDate(to)}${part ? " (part paid)" : ""}`;
   };
   const updateRentHint = () => {
     if (!rentPeriodHint) return;
@@ -12024,16 +12169,28 @@ const setupRealEstatePage = () => {
       owed > 0 && amount > 0 ? (left > 0 ? `${fmt(left)} still owed after this` : "Fully paid after this") : "",
     ].filter(Boolean).join(" • ");
   };
+  // What the next `count` periods cost, each at its own rent.
+  const rentForPeriods = (ten, count) => {
+    const steps = rentSteps(ten);
+    const [first] = rentCovered(steps, Math.round(num(ten.total_paid) * 100), 0);
+    return (rentCost(steps, first + count) - rentCost(steps, first)) / 100;
+  };
   const onRentAmount = () => {
     const ten = currentRentTenancy();
-    const count = ten?.rate > 0 ? num(rentAmountInput.value) / ten.rate : 0;
-    if (rentPeriodCount) rentPeriodCount.value = count > 0 && Number.isInteger(count) ? String(count) : "";
+    let count = 0;
+    if (ten) {
+      const steps = rentSteps(ten);
+      const [first] = rentCovered(steps, Math.round(num(ten.total_paid) * 100), 0);
+      const [last, rest] = rentCovered(steps, rentCost(steps, first) + Math.round(num(rentAmountInput.value) * 100), 0);
+      if (!rest) count = last - first;
+    }
+    if (rentPeriodCount) rentPeriodCount.value = count > 0 ? String(count) : "";
     updateRentHint();
   };
   const onRentTenancyChange = () => {
     const ten = currentRentTenancy();
-    if (rentPeriodLabel) rentPeriodLabel.textContent = ten?.charge_type === "daily" ? "Days" : "Months";
-    if (rentAmountInput) rentAmountInput.value = ten ? groupThousands(String(computeRentMath(ten).balance || ten.rate)) : "";
+    if (rentPeriodLabel) rentPeriodLabel.textContent = { daily: "Days", yearly: "Years" }[ten?.charge_type] || "Months";
+    if (rentAmountInput) rentAmountInput.value = ten ? groupThousands(String(computeRentMath(ten).balance || rentForPeriods(ten, 1))) : "";
     onRentAmount();
   };
 
@@ -12051,7 +12208,7 @@ const setupRealEstatePage = () => {
       activeTenanciesCache = (tenD.tenancies || []).filter((t) => t.status === "active" || computeRentMath(t).balance > 0);
       const tenancyOptions = activeTenanciesCache.map((t) => ({
         value: String(t.id),
-        label: `${t.tenant_name} — ${t.property_name}/${t.unit_name} (${fmt(t.rate)}${chargeLabel(t.charge_type)})${t.status === "active" ? "" : " • Ended"}`,
+        label: `${t.tenant_name} — ${t.property_name}/${t.unit_name} (${fmt(rentNow(t))}${chargeLabel(t.charge_type)})${t.status === "active" ? "" : " • Ended"}`,
       }));
       const hasPreselect = preselectTenancyId && activeTenanciesCache.some((t) => String(t.id) === String(preselectTenancyId));
       const firstTenancy = hasPreselect ? String(preselectTenancyId) : (activeTenanciesCache[0] ? String(activeTenanciesCache[0].id) : "");
@@ -12073,7 +12230,7 @@ const setupRealEstatePage = () => {
     const ten = currentRentTenancy();
     const count = Math.floor(num(rentPeriodCount.value));
     if (!ten || count <= 0 || !rentAmountInput) return;
-    rentAmountInput.value = groupThousands(String(Math.round(ten.rate * count * 100) / 100));
+    rentAmountInput.value = groupThousands(String(rentForPeriods(ten, count)));
     updateRentHint();
   });
   rentAmountInput?.addEventListener("input", () => {
@@ -12244,7 +12401,12 @@ const setupRealEstatePage = () => {
     if (tdTenant) tdTenant.textContent = t.tenant_name;
     if (tdStatus) { tdStatus.textContent = active ? "Active" : "Ended"; tdStatus.className = `badge-stock ${active ? "in-stock" : "out-of-stock"}`; }
     if (tdMeta) tdMeta.textContent = [`${t.property_name} • ${t.unit_name}`, t.tenant_phone, `from ${formatDate(t.start_date)}`, active ? (t.end_date ? `lease ends ${formatDate(t.end_date)}` : "") : (t.end_date ? `left ${formatDate(t.end_date)}` : "")].filter(Boolean).join(" • ");
-    if (tdRate) tdRate.textContent = `${fmt(t.rate)}${chargeLabel(t.charge_type)}`;
+    if (tdRate) tdRate.textContent = `${fmt(rentNow(t))}${chargeLabel(t.charge_type)}`;
+    const tdRateNext = document.querySelector("[data-td-rate-next]");
+    const change = active ? nextRentChange(t) : null;
+    if (tdRateNext) { tdRateNext.hidden = !change; tdRateNext.textContent = change ? `${fmt(change.rate)} from ${formatDate(change.from)}` : ""; }
+    const tdRentBtn = document.querySelector("[data-td-rent-change]");
+    if (tdRentBtn) tdRentBtn.hidden = !active;
     if (tdTotal) tdTotal.textContent = fmt(t.total_paid || 0);
     const tdNextPayment = document.querySelector("[data-td-next-payment]");
     const math = computeRentMath(t);
@@ -12335,6 +12497,7 @@ const setupRealEstatePage = () => {
     loadAll();
   });
   tdRecordBtn?.addEventListener("click", () => { if (currentTenancyDetail) openRentForm(String(currentTenancyDetail.id)); });
+  document.querySelector("[data-td-rent-change]")?.addEventListener("click", () => openRateForm(currentTenancyDetail));
   document.querySelector("[data-td-lease]")?.addEventListener("click", () => openLeaseForm(currentTenancyDetail));
   tdEndBtn?.addEventListener("click", async () => {
     if (!currentTenancyDetail) return;
@@ -12524,7 +12687,7 @@ const setupRealEstatePage = () => {
     if (reminderSmsWrap) reminderSmsWrap.hidden = !reminderCheckSms?.checked;
     if (reminderEmailWrap) reminderEmailWrap.hidden = false;
 
-    const formattedRate = `${fmt(t.rate)}${chargeLabel(t.charge_type)}`;
+    const formattedRate = `${fmt(math.nextRate)}${chargeLabel(t.charge_type)}`;
     const msg = math.balance > 0
       ? `Dear ${t.tenant_name}, rent reminder for ${t.property_name} (${t.unit_name}). You owe ${fmt(math.balance)}, due since ${math.expectedDateFormatted}. Please make payment. Thank you!`
       : `Dear ${t.tenant_name}, rent reminder for ${t.property_name} (${t.unit_name}). Rent ${formattedRate} is expected by ${math.expectedDateFormatted}. Please make payment on time. Thank you!`;
@@ -13311,7 +13474,7 @@ const ACCESS_RULES = [
   ['[data-open-create-account], [data-acc-transfer], [data-acc-edit], [data-acc-setdefault], [data-acc-delete]', "owner"],
   // Rentals
   [`[data-open-create-property], [data-prop-menu], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-menu], [data-unit-delete],
-    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
+    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-rate-edit], [data-td-rent-change], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
     [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
   // Settings, with the headings of groups that would be left empty
   ['[data-open-smtp-settings]', "settings.smtp.manage"],

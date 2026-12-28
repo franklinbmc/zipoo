@@ -192,7 +192,8 @@ function load_tenancies(PDO $pdo, int $businessId): array
             'tenant_name' => (string) $t['tenant_name'],
             'tenant_phone' => (string) ($t['tenant_phone'] ?? ''),
             'charge_type' => (string) $t['charge_type'],
-            'rate' => (float) $t['rate'],
+            'rate' => rent_rate_now($t),
+            'rates' => rent_rates($t),
             'total_paid' => (float) $t['total_paid'],
             'start_date' => (string) $t['start_date'],
             'end_date' => $t['end_date'] !== null ? (string) $t['end_date'] : null,
@@ -424,7 +425,7 @@ function get_business_landlord_contact(PDO $pdo, int $businessId, int $userId): 
 function load_rent_overview(PDO $pdo, int $businessId): array
 {
     $stmt = $pdo->prepare(
-        'SELECT t.id, t.status, t.rate, t.charge_type, t.start_date, t.end_date, t.deposit,
+        'SELECT t.id, t.status, t.rate, t.rate_changes, t.charge_type, t.start_date, t.end_date, t.deposit,
                 COALESCE(u.name, "Deleted unit") AS unit_name, COALESCE(p.name, "Deleted property") AS property_name, c.full_name AS tenant_name, c.phone AS tenant_phone, c.email AS tenant_email,
                 (SELECT COUNT(*) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS payments_count,
                 (SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments r WHERE r.tenancy_id = t.id) AS total_paid,
@@ -441,7 +442,7 @@ function load_rent_overview(PDO $pdo, int $businessId): array
     return array_map(static function ($r) {
         $math = compute_tenancy_rent_math(
             (string) $r['start_date'],
-            (float) $r['rate'],
+            rent_rates($r),
             (string) $r['charge_type'],
             (float) $r['total_paid'],
             $r['status'] === 'ended' ? $r['end_date'] : null
@@ -449,7 +450,8 @@ function load_rent_overview(PDO $pdo, int $businessId): array
         return [
             'tenancy_id' => (int) $r['id'],
             'status' => (string) $r['status'],
-            'rate' => (float) $r['rate'],
+            'rate' => rent_rate_now($r),
+            'rates' => rent_rates($r),
             'charge_type' => (string) $r['charge_type'],
             'start_date' => (string) $r['start_date'],
             'end_date' => $r['end_date'] !== null ? (string) $r['end_date'] : null,
@@ -531,6 +533,8 @@ try {
     ensure_realestate_tables($pdo);
     ensure_rent_period_columns($pdo);
     ensure_property_units_extended_columns($pdo);
+    ensure_rent_changes_column($pdo);
+    ensure_yearly_charge_type($pdo);
     ensure_accounts_tables($pdo);
     ensure_rent_txn_type($pdo);
 
@@ -654,7 +658,7 @@ try {
 
             $math = compute_tenancy_rent_math(
                 (string) $t['start_date'],
-                (float) $t['rate'],
+                rent_rates($t),
                 (string) $t['charge_type'],
                 (float) $totalPaid,
                 $t['status'] === 'ended' ? $t['end_date'] : null
@@ -671,7 +675,8 @@ try {
                 'tenant_phone' => (string) ($t['tenant_phone'] ?? ''),
                 'tenant_email' => (string) ($t['tenant_email'] ?? ''),
                 'charge_type' => (string) $t['charge_type'],
-                'rate' => (float) $t['rate'],
+                'rate' => rent_rate_now($t),
+                'rates' => rent_rates($t),
                 'start_date' => (string) $t['start_date'],
                 'end_date' => $t['end_date'] !== null ? (string) $t['end_date'] : null,
                 'deposit' => (float) $t['deposit'],
@@ -749,7 +754,7 @@ try {
         $propertyId = (int) ($_POST['property_id'] ?? 0);
         $name = trim((string) ($_POST['name'] ?? ''));
         $chargeType = (string) ($_POST['charge_type'] ?? 'monthly');
-        $chargeType = in_array($chargeType, ['daily', 'monthly'], true) ? $chargeType : 'monthly';
+        $chargeType = in_array($chargeType, ['daily', 'monthly', 'yearly'], true) ? $chargeType : 'monthly';
         $rate = round((float) ($_POST['rate'] ?? 0), 2);
         $notes = trim((string) ($_POST['notes'] ?? ''));
         $rawUtilities = $_POST['utilities'] ?? null;
@@ -851,7 +856,7 @@ try {
 
         $rate = round((float) ($_POST['rate'] ?? $unit['rate']), 2);
         $chargeType = (string) ($_POST['charge_type'] ?? $unit['charge_type']);
-        $chargeType = in_array($chargeType, ['daily', 'monthly'], true) ? $chargeType : (string) $unit['charge_type'];
+        $chargeType = in_array($chargeType, ['daily', 'monthly', 'yearly'], true) ? $chargeType : (string) $unit['charge_type'];
 
         $pdo->beginTransaction();
         try {
@@ -891,6 +896,42 @@ try {
         $pdo->prepare('UPDATE tbl_tenancies SET end_date = :end WHERE id = :id AND business_id = :bid AND status = "active"')
             ->execute([':end' => $leaseEnd, ':id' => $id, ':bid' => $businessId]);
         respond(200, ['ok' => true, 'message' => $leaseEnd ? 'Lease end date saved.' : 'Lease has no fixed end.']);
+    }
+
+    // A new rent from a date on, or taking such a change back. Periods that start earlier keep their rent.
+    if ($action === 'tenancy_rate' || $action === 'tenancy_rate_remove') {
+        $id = (int) ($_POST['tenancy_id'] ?? 0);
+        $from = trim((string) ($_POST['from'] ?? ''));
+        $rate = round((float) ($_POST['rate'] ?? 0), 2);
+        $day = DateTimeImmutable::createFromFormat('!Y-m-d', $from);
+        if (!$day || $day->format('Y-m-d') !== $from) {
+            respond(422, ['ok' => false, 'message' => 'Choose the date the new rent starts.']);
+        }
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT *, NOW() AS now_at FROM tbl_tenancies WHERE id = :id AND business_id = :bid FOR UPDATE');
+            $stmt->execute([':id' => $id, ':bid' => $businessId]);
+            $tenancy = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$tenancy) throw new DomainException('Tenancy not found.');
+            if ($tenancy['status'] !== 'active') throw new DomainException('This tenancy has ended.');
+            $changes = json_decode((string) ($tenancy['rate_changes'] ?? ''), true) ?: [];
+            if ($action === 'tenancy_rate') {
+                if ($rate <= 0) throw new DomainException('Enter the new rent.');
+                if ($from <= $tenancy['start_date']) throw new DomainException('Choose a date after the tenancy started.');
+                $from = rent_change_start((string) $tenancy['start_date'], $from, (string) $tenancy['charge_type']);
+                if (rent_rate_on(rent_rates($tenancy), $from) === $rate) throw new DomainException('The rent is already that amount from then.');
+            }
+            $changes = array_values(array_filter($changes, static fn($c) => $c['from'] !== $from));
+            if ($action === 'tenancy_rate') $changes[] = ['from' => $from, 'rate' => $rate, 'set' => $tenancy['now_at']];
+            $pdo->prepare('UPDATE tbl_tenancies SET rate_changes = :changes WHERE id = :id AND business_id = :bid')
+                ->execute([':changes' => $changes ? json_encode($changes) : null, ':id' => $id, ':bid' => $businessId]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            if ($e instanceof DomainException) respond(422, ['ok' => false, 'message' => $e->getMessage()]);
+            throw $e;
+        }
+        respond(200, ['ok' => true, 'message' => $action === 'tenancy_rate' ? 'New rent saved.' : 'Rent change removed.', 'from' => $from]);
     }
 
     if ($action === 'tenancy_end') {
@@ -949,10 +990,12 @@ try {
         $pdo->beginTransaction();
         try {
             // The period follows from what is already paid. The lock keeps two payments from claiming the same one.
-            $pdo->prepare('SELECT id FROM tbl_tenancies WHERE id = :id FOR UPDATE')->execute([':id' => $tenancyId]);
+            $locked = $pdo->prepare('SELECT * FROM tbl_tenancies WHERE id = :id FOR UPDATE');
+            $locked->execute([':id' => $tenancyId]);
+            $tenancy = $locked->fetch(PDO::FETCH_ASSOC);
             $before = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments WHERE tenancy_id = :id');
             $before->execute([':id' => $tenancyId]);
-            $period = rent_payment_period((string) $tenancy['start_date'], (float) $tenancy['rate'], (string) $tenancy['charge_type'], (float) $before->fetchColumn(), $amount);
+            $period = rent_payment_period((string) $tenancy['start_date'], rent_rates($tenancy), (string) $tenancy['charge_type'], (float) $before->fetchColumn(), $amount);
             $periodStart = $period['start'] ?? null;
             $periodEnd = $period['end'] ?? null;
             $periodLabel = $period ? show_date($periodStart . ' → ' . $periodEnd) . ($period['part'] ? ' (part paid)' : '') : '';
@@ -1094,7 +1137,7 @@ try {
             respond(422, ['ok' => false, 'message' => 'Select at least one recipient (Tenant or Landlord).']);
         }
 
-        $math = compute_tenancy_rent_math((string) $t['start_date'], (float) $t['rate'], (string) $t['charge_type'], (float) $t['total_paid'], $t['status'] === 'ended' ? $t['end_date'] : null);
+        $math = compute_tenancy_rent_math((string) $t['start_date'], rent_rates($t), (string) $t['charge_type'], (float) $t['total_paid'], $t['status'] === 'ended' ? $t['end_date'] : null);
         $expectedDate = show_date($math['expected_date']);
         $owed = $math['balance'] > 0 ? number_format($math['balance'], 0) . ' TZS' : '';
 
@@ -1107,7 +1150,7 @@ try {
 
         $smsMessage = trim((string) ($_POST['sms_message'] ?? ''));
         if ($smsMessage === '') {
-            $formattedRate = number_format((float) $t['rate'], 0) . ' TZS';
+            $formattedRate = number_format($math['next_rate'], 0) . ' TZS';
             $smsMessage = $owed !== ''
                 ? "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). You owe {$owed}, due since {$expectedDate}. Please make payment. Thank you!"
                 : "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). Rent {$formattedRate} is expected by {$expectedDate}. Please make payment on time. Thank you!";
@@ -1181,7 +1224,7 @@ try {
         $emailErrors = [];
         if ($sendEmail && !empty($emailRecipients)) {
             $smtpConfig = get_smtp_config($pdo, $businessId);
-            $formattedRate = number_format((float) $t['rate'], 0) . ' TZS';
+            $formattedRate = number_format($math['next_rate'], 0) . ' TZS';
             $htmlBody = "
             <div style='font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;'>
                 <div style='border-bottom:2px solid #2563eb;padding-bottom:12px;margin-bottom:20px;'>

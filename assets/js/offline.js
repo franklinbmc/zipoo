@@ -795,6 +795,24 @@
     if (d.tenancy) set(d.tenancy, d.tenancy.id);
     return d;
   };
+  PATCH["realestate.tenancy_rate"] = (d, op, u, gep) => {
+    if (gep !== "realestate" || !d) return d;
+    const { tenancy_id, from, rate } = op.derived;
+    const today = sqlNow().slice(0, 10);
+    const set = (x, id) => {
+      if (!x || String(id) !== String(tenancy_id)) return;
+      const [first, ...changes] = x.rates && x.rates.length ? x.rates : [{ from: x.start_date, rate: num(x.rate) }];
+      const kept = changes.filter((c) => c.from !== from);
+      if (rate !== null) kept.push({ from, rate });
+      x.rates = [first, ...kept.sort((a, b) => (a.from < b.from ? -1 : 1))];
+      x.rate = x.rates.reduce((now, c, i) => (i === 0 || c.from <= today ? c.rate : now), 0);
+    };
+    (d.tenancies || []).forEach((t) => set(t, t.id));
+    (d.tenants || []).forEach((t) => set(t, t.tenancy_id));
+    if (d.tenancy) set(d.tenancy, d.tenancy.id);
+    return d;
+  };
+  PATCH["realestate.tenancy_rate_remove"] = PATCH["realestate.tenancy_rate"];
   PATCH["realestate.tenancy_end"] = (d, op, u, gep) => {
     if (gep !== "realestate" || !d) return d;
     const tid = String(op.derived.tenancy_id);
@@ -1265,6 +1283,15 @@
   BUILDERS["realestate.tenancy_lease"] = async (op, f) => ({
     derived: { tenancy_id: Number(f.tenancy_id || 0), end_date: f.end_date || null }, status: 200, label: `Lease end: ${f.end_date || "none"}`,
     response: { ok: true, offline: true, message: "Lease end date saved (saved offline)." },
+  });
+
+  BUILDERS["realestate.tenancy_rate"] = async (op, f) => ({
+    derived: { tenancy_id: Number(f.tenancy_id || 0), from: f.from, rate: round2(num(f.rate)) }, status: 200, label: `New rent from ${f.from}`,
+    response: { ok: true, offline: true, message: "New rent saved (saved offline)." },
+  });
+  BUILDERS["realestate.tenancy_rate_remove"] = async (op, f) => ({
+    derived: { tenancy_id: Number(f.tenancy_id || 0), from: f.from, rate: null }, status: 200, label: `Rent change removed: ${f.from}`,
+    response: { ok: true, offline: true, message: "Rent change removed (saved offline)." },
   });
 
   BUILDERS["realestate.tenancy_end"] = async (op, f, sc) => {

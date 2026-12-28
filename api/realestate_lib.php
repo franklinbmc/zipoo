@@ -32,7 +32,7 @@ function ensure_realestate_tables(PDO $pdo): void
             business_id INT UNSIGNED NOT NULL,
             property_id INT UNSIGNED NOT NULL,
             name VARCHAR(190) NOT NULL,
-            charge_type ENUM("daily", "monthly") NOT NULL DEFAULT "monthly",
+            charge_type ENUM("daily", "monthly", "yearly") NOT NULL DEFAULT "monthly",
             rate DECIMAL(14, 2) NOT NULL DEFAULT 0.00,
             status ENUM("vacant", "occupied", "inactive") NOT NULL DEFAULT "vacant",
             notes TEXT NULL,
@@ -50,7 +50,7 @@ function ensure_realestate_tables(PDO $pdo): void
             property_id INT UNSIGNED NOT NULL,
             unit_id INT UNSIGNED NOT NULL,
             customer_id BIGINT UNSIGNED NOT NULL,
-            charge_type ENUM("daily", "monthly") NOT NULL DEFAULT "monthly",
+            charge_type ENUM("daily", "monthly", "yearly") NOT NULL DEFAULT "monthly",
             rate DECIMAL(14, 2) NOT NULL DEFAULT 0.00,
             start_date DATE NOT NULL,
             end_date DATE NULL,
@@ -141,6 +141,98 @@ function ensure_property_units_extended_columns(PDO $pdo): void
     $addColumn('tbl_property_units', 'amenities', 'TEXT NULL AFTER utilities');
 }
 
+/** Self-heals the yearly choice on units and tenancies of pre-existing databases. */
+function ensure_yearly_charge_type(PDO $pdo): void
+{
+    foreach (['tbl_property_units', 'tbl_tenancies'] as $table) {
+        $column = $pdo->query("SHOW COLUMNS FROM {$table} LIKE 'charge_type'")->fetch(PDO::FETCH_ASSOC);
+        if ($column && !str_contains((string) $column['Type'], 'yearly')) {
+            $pdo->exec("ALTER TABLE {$table} MODIFY charge_type ENUM('daily', 'monthly', 'yearly') NOT NULL DEFAULT 'monthly'");
+        }
+    }
+}
+
+/** "day", "month" or "year". */
+function rent_period_word(string $chargeType): string
+{
+    return ['daily' => 'day', 'yearly' => 'year'][$chargeType] ?? 'month';
+}
+
+/** Self-heals the rent changes column on tbl_tenancies: a JSON list of {from, rate, set}. The rate column stays the first rent. */
+function ensure_rent_changes_column(PDO $pdo): void
+{
+    if (!$pdo->query("SHOW COLUMNS FROM tbl_tenancies LIKE 'rate_changes'")->fetchAll()) {
+        $pdo->exec('ALTER TABLE tbl_tenancies ADD COLUMN rate_changes TEXT NULL AFTER rate');
+    }
+}
+
+/**
+ * Every rent of a tenancy row in date order: the first one, then each change.
+ * $recordedBy leaves out changes entered after that moment, so an old receipt keeps its figures.
+ */
+function rent_rates(array $tenancy, ?string $recordedBy = null): array
+{
+    $changes = json_decode((string) ($tenancy['rate_changes'] ?? ''), true);
+    $changes = array_filter(is_array($changes) ? $changes : [], static fn($c) => $recordedBy === null || (string) ($c['set'] ?? '') <= $recordedBy);
+    usort($changes, static fn($a, $b) => strcmp((string) $a['from'], (string) $b['from']));
+    return array_merge([['from' => (string) $tenancy['start_date'], 'rate' => (float) $tenancy['rate']]],
+        array_map(static fn($c) => ['from' => (string) $c['from'], 'rate' => (float) $c['rate']], $changes));
+}
+
+/** The rent in force on a day. Before the tenancy starts, that is the first rent. */
+function rent_rate_on(array $rates, string $date): float
+{
+    $rate = $rates[0]['rate'];
+    foreach ($rates as $change) if ($change['from'] <= $date) $rate = $change['rate'];
+    return $rate;
+}
+
+/** A tenancy's rent today, or its last rent when it has ended. */
+function rent_rate_now(array $tenancy): float
+{
+    return rent_rate_on(rent_rates($tenancy), min(date('Y-m-d'), ($tenancy['status'] ?? '') === 'ended' && !empty($tenancy['end_date']) ? (string) $tenancy['end_date'] : '9999-12-31'));
+}
+
+/** First day of the first rent period that starts on or after $date. A new rent never splits a period. */
+function rent_change_start(string $startDate, string $date, string $chargeType): string
+{
+    $start = new DateTimeImmutable($startDate);
+    return rent_period_date($start, rent_periods_due($start, (new DateTimeImmutable($date))->modify('-1 day'), $chargeType), $chargeType)->format('Y-m-d');
+}
+
+/** The rents as [number of periods before it, cents], from one rent or a list from rent_rates(). */
+function rent_steps(DateTimeImmutable $start, float|array $rate, string $chargeType): array
+{
+    if (!is_array($rate)) return [[0, (int) round($rate * 100)]];
+    $steps = [];
+    foreach ($rate as $i => $change) {
+        $steps[] = [$i === 0 ? 0 : rent_periods_due($start, (new DateTimeImmutable($change['from']))->modify('-1 day'), $chargeType), (int) round($change['rate'] * 100)];
+    }
+    return $steps;
+}
+
+/** Cents charged for the first $count periods. */
+function rent_cost(array $steps, int $count): int
+{
+    $total = 0;
+    foreach ($steps as $i => [$index, $cents]) {
+        $total += max(0, min($count, $steps[$i + 1][0] ?? $count) - $index) * $cents;
+    }
+    return $total;
+}
+
+/** How many periods $paid cents settle in full, and the cents left over. Free periods never owe anything. */
+function rent_covered(array $steps, int $paid, int $periodsDue): array
+{
+    foreach ($steps as $i => [$index, $cents]) {
+        $length = isset($steps[$i + 1]) ? $steps[$i + 1][0] - $index : null;
+        $count = $cents > 0 ? intdiv($paid, $cents) : ($length ?? max(0, $periodsDue - $index));
+        if ($length === null || $count < $length) return [$index + $count, $paid - $count * $cents];
+        $paid -= $length * $cents;
+    }
+    return [0, $paid];
+}
+
 /** The date $count rent periods after $start. A month that is too short gives its last day (31 Jan + 1 month = 28 Feb). */
 function rent_period_date(DateTimeImmutable $start, int $count, string $chargeType): DateTimeImmutable
 {
@@ -164,10 +256,11 @@ function rent_periods_due(DateTimeImmutable $start, DateTimeImmutable $until, st
 /**
  * What a tenant has paid for and what they still owe. Money always settles the oldest unpaid period first,
  * so only the total paid matters, not the period typed on each payment.
+ * $rate is one rent, or the list from rent_rates() when it changed: each period costs the rent in force when it starts.
  * $endDate is given for an ended tenancy: no rent is charged for periods starting on or after it.
  * The page repeats this calculation for offline use: keep computeRentMath in app.js the same.
  */
-function compute_tenancy_rent_math(string $startDate, float $rate, string $chargeType, float $totalPaid, ?string $endDate = null, ?string $todayDate = null): array
+function compute_tenancy_rent_math(string $startDate, float|array $rate, string $chargeType, float $totalPaid, ?string $endDate = null, ?string $todayDate = null): array
 {
     $start = new DateTimeImmutable($startDate);
     $today = new DateTimeImmutable($todayDate ?? 'today');
@@ -186,11 +279,10 @@ function compute_tenancy_rent_math(string $startDate, float $rate, string $charg
     }
 
     // Whole cents, so that dividing never loses a period to rounding.
-    $rateCents = (int) round($rate * 100);
-    $paidCents = (int) round($totalPaid * 100);
+    $steps = rent_steps($start, $rate, $chargeType);
+    $paidCents = max(0, (int) round($totalPaid * 100));
     $periodsDue = rent_periods_due($start, $until, $chargeType);
-    // Free units never owe anything.
-    $periodsCovered = $rateCents > 0 ? intdiv(max(0, $paidCents), $rateCents) : $periodsDue;
+    [$periodsCovered] = rent_covered($steps, $paidCents, $periodsDue);
     $expectedDate = rent_period_date($start, $periodsCovered, $chargeType);
 
     return [
@@ -199,7 +291,8 @@ function compute_tenancy_rent_math(string $startDate, float $rate, string $charg
         'expected_date' => $expectedDate->format('Y-m-d'),
         'paid_until' => $periodsCovered > 0 ? $expectedDate->modify('-1 day')->format('Y-m-d') : null,
         'days_diff' => (int) $today->diff($expectedDate)->format('%r%a'),
-        'balance' => max(0, $periodsDue * $rateCents - $paidCents) / 100,
+        'balance' => max(0, rent_cost($steps, $periodsDue) - $paidCents) / 100,
+        'next_rate' => (rent_cost($steps, $periodsCovered + 1) - rent_cost($steps, $periodsCovered)) / 100,
     ];
 }
 
@@ -215,16 +308,19 @@ function lease_end_date(string $value, string $startDate): ?string
 }
 
 /** The period a new payment settles, counted on from what was already paid. Null for a unit without rent. */
-function rent_payment_period(string $startDate, float $rate, string $chargeType, float $paidBefore, float $amount): ?array
+function rent_payment_period(string $startDate, float|array $rate, string $chargeType, float $paidBefore, float $amount): ?array
 {
-    $rateCents = (int) round($rate * 100);
-    if ($rateCents <= 0) return null;
-    $before = (int) round($paidBefore * 100);
-    $after = $before + (int) round($amount * 100);
     $start = new DateTimeImmutable($startDate);
+    $steps = rent_steps($start, $rate, $chargeType);
+    $before = (int) round($paidBefore * 100);
+    [$from] = rent_covered($steps, $before, 0);
+    [$to, $rest] = rent_covered($steps, $before + (int) round($amount * 100), 0);
+    $part = $rest > 0 && rent_cost($steps, $to + 1) > rent_cost($steps, $to);
+    if ($part) $to++;
+    if ($to <= $from) return null;
     return [
-        'start' => rent_period_date($start, intdiv($before, $rateCents), $chargeType)->format('Y-m-d'),
-        'end' => rent_period_date($start, (int) ceil($after / $rateCents), $chargeType)->modify('-1 day')->format('Y-m-d'),
-        'part' => $after % $rateCents !== 0,
+        'start' => rent_period_date($start, $from, $chargeType)->format('Y-m-d'),
+        'end' => rent_period_date($start, $to, $chargeType)->modify('-1 day')->format('Y-m-d'),
+        'part' => $part,
     ];
 }

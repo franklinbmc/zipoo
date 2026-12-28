@@ -8,7 +8,7 @@ require_once __DIR__ . '/realestate_lib.php';
 function rent_receipt(PDO $pdo, int $businessId, int $paymentId): ?array
 {
     $stmt = $pdo->prepare(
-        'SELECT r.*, t.start_date, t.end_date, t.status AS tenancy_status, t.rate, t.charge_type,
+        'SELECT r.*, t.start_date, t.end_date, t.status AS tenancy_status, t.rate, t.rate_changes, t.charge_type,
                 COALESCE(u.name, "Deleted unit") AS unit_name, COALESCE(p.name, "Deleted property") AS property_name,
                 c.full_name AS tenant_name, c.phone AS tenant_phone, a.name AS account_name,
                 (SELECT SUM(x.amount) FROM tbl_rent_payments x WHERE x.tenancy_id = r.tenancy_id AND x.id <= r.id) AS paid_so_far
@@ -24,9 +24,10 @@ function rent_receipt(PDO $pdo, int $businessId, int $paymentId): ?array
     $r = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$r) return null;
 
-    // As of the day it was paid, so that printing the receipt again later gives the same figures.
+    // As of the day it was paid, with the rents known then, so that printing the receipt again later gives the same figures.
+    $rates = rent_rates($r, (string) $r['created_at']);
     $math = compute_tenancy_rent_math(
-        (string) $r['start_date'], (float) $r['rate'], (string) $r['charge_type'], (float) $r['paid_so_far'],
+        (string) $r['start_date'], $rates, (string) $r['charge_type'], (float) $r['paid_so_far'],
         $r['tenancy_status'] === 'ended' ? $r['end_date'] : null, (string) $r['paid_date']
     );
     return [
@@ -36,7 +37,7 @@ function rent_receipt(PDO $pdo, int $businessId, int $paymentId): ?array
         'phone' => (string) ($r['tenant_phone'] ?? ''),
         'property' => (string) $r['property_name'],
         'unit' => (string) $r['unit_name'],
-        'rate' => (float) $r['rate'],
+        'rate' => rent_rate_on($rates, (string) ($r['period_start'] ?? $r['paid_date'])),
         'charge_type' => (string) $r['charge_type'],
         'period' => (string) ($r['period_label'] ?? ''),
         'account' => $r['account_id'] === null ? 'Customer wallet' : (string) ($r['account_name'] ?? ''),
@@ -79,7 +80,7 @@ function rent_receipt_html(array $receipt, array $business, bool $thermal): stri
         'Tenant' => $h($receipt['tenant']) . ($receipt['phone'] !== '' ? '<br><small>' . $h($receipt['phone']) . '</small>' : ''),
         'Property' => $h($receipt['property']),
         'Unit' => $h($receipt['unit']),
-        'Rent' => $money($receipt['rate']) . ($receipt['charge_type'] === 'daily' ? ' per day' : ' per month'),
+        'Rent' => $money($receipt['rate']) . ' per ' . rent_period_word($receipt['charge_type']),
         'Rent for' => $h(show_date($receipt['period'])),
         'Paid to' => $h($receipt['account']),
         'Paid until' => $receipt['paid_until'] ? $h(show_date($receipt['paid_until'])) : '',

@@ -24,6 +24,9 @@ $cases = [
     'back to the 31st after February' => [['2026-01-31', 100, 'monthly', 200, null, '2026-03-30'], '2026-03-31', 0.0],
     'daily' => [['2026-12-20', 10000, 'daily', 25000, null, '2026-12-24'], '2026-12-22', 25000.0],
     'cents' => [['2026-10-01', 0.1, 'monthly', 0.3, null, '2026-12-28'], '2027-01-01', 0.0],
+    'yearly, second year due' => [['2025-10-01', 3600000, 'yearly', 3600000, null, '2026-12-28'], '2026-10-01', 3600000.0],
+    'yearly, day before the second year' => [['2025-12-29', 3600000, 'yearly', 3600000, null, '2026-12-28'], '2026-12-29', 0.0],
+    'yearly from 29 February' => [['2024-02-29', 1200000, 'yearly', 1200000, null, '2025-02-28'], '2025-02-28', 1200000.0],
     'not started yet' => [['2027-01-10', 300000, 'monthly', 0, null, '2026-12-28'], '2027-01-10', 0.0],
     'no rent' => [['2026-10-01', 0, 'monthly', 0, null, '2026-12-28'], '2027-01-01', 0.0],
     'ended with a debt' => [['2026-10-01', 300000, 'monthly', 300000, '2026-11-20', '2027-06-01'], '2026-11-01', 300000.0],
@@ -42,6 +45,29 @@ $check('part payment', ['start' => '2026-10-01', 'end' => '2026-10-31', 'part' =
 $check('rest of a part payment and the next month', ['start' => '2026-10-01', 'end' => '2026-11-30', 'part' => false],
     rent_payment_period('2026-10-01', 300000, 'monthly', 50000, 550000));
 $check('no rent', null, rent_payment_period('2026-10-01', 0, 'monthly', 0, 50000));
+
+// 300,000 until December, 350,000 from January, 320,000 from March.
+$tenancy = ['start_date' => '2026-10-01', 'rate' => '300000.00', 'status' => 'active', 'end_date' => null, 'rate_changes' => json_encode([
+    ['from' => '2027-03-01', 'rate' => 320000, 'set' => '2027-02-01 09:00:00'], ['from' => '2027-01-01', 'rate' => 350000, 'set' => '2026-12-28 09:00:00']])];
+$rates = rent_rates($tenancy);
+foreach ([
+    'past months keep the old rent' => [600000, '2026-12-28', '2026-12-01', 300000.0, 300000.0],
+    'new rent is owed from its month' => [900000, '2027-01-01', '2027-01-01', 350000.0, 350000.0],
+    'old rent does not settle a new month' => [1200000, '2027-01-15', '2027-01-01', 50000.0, 350000.0],
+    'after two changes' => [900000, '2027-03-31', '2027-01-01', 1020000.0, 350000.0],
+    'paid ahead over a change' => [1600000, '2026-12-28', '2027-03-01', 0.0, 320000.0],
+] as $name => [$paid, $today, $next, $owed, $nextRate]) {
+    $math = compute_tenancy_rent_math('2026-10-01', $rates, 'monthly', $paid, null, $today);
+    $check($name . ', next unpaid date', $next, $math['expected_date']);
+    $check($name . ', balance', $owed, (float) $math['balance']);
+    $check($name . ', next rent', $nextRate, (float) $math['next_rate']);
+}
+$check('payment over a change', ['start' => '2026-12-01', 'end' => '2027-01-31', 'part' => false], rent_payment_period('2026-10-01', $rates, 'monthly', 600000, 650000));
+$check('old amount after a change is a part', ['start' => '2027-01-01', 'end' => '2027-01-31', 'part' => true], rent_payment_period('2026-10-01', $rates, 'monthly', 900000, 300000));
+$check('rent on a day', [300000.0, 350000.0, 320000.0], array_map(static fn($d) => rent_rate_on($rates, $d), ['2026-12-31', '2027-01-01', '2027-06-01']));
+$check('an old receipt ignores later changes', 2, count(rent_rates($tenancy, '2027-01-05 10:00:00')));
+$check('change moves to the next period', ['2027-01-15', '2027-02-15', '2027-02-28', '2027-01-20'],
+    [rent_change_start('2026-10-15', '2027-01-15', 'monthly'), rent_change_start('2026-10-15', '2027-01-16', 'monthly'), rent_change_start('2026-10-31', '2027-02-01', 'monthly'), rent_change_start('2026-10-15', '2027-01-20', 'daily')]);
 
 $check('no fixed lease end', null, lease_end_date(' ', '2026-10-01'));
 $check('lease end', '2027-09-30', lease_end_date('2027-09-30', '2026-10-01'));

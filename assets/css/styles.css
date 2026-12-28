@@ -5758,6 +5758,7 @@ button.settings-list-row:focus-visible {
 [data-unit-form-modal] .fullscreen-body,
 [data-tenancy-form-modal] .fullscreen-body,
 [data-lease-form-modal] .fullscreen-body,
+[data-rate-form-modal] .fullscreen-body,
 [data-unit-extra-modal] .fullscreen-body,
 [data-rent-form-modal] .fullscreen-body,
 [data-staff-form-modal] .fullscreen-body,
@@ -5793,6 +5794,7 @@ button.settings-list-row:focus-visible {
 [data-unit-form-modal],
 [data-tenancy-form-modal],
 [data-lease-form-modal],
+[data-rate-form-modal],
 [data-unit-extra-modal],
 [data-staff-form-modal] {
   z-index: 70;
@@ -8662,6 +8664,11 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-details > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 14px; border-bottom: 1px solid var(--color-line); }
 .re-details > div:last-child { border-bottom: 0; }
 .re-details dd { margin: 0; color: var(--color-navy); font-size: 0.9rem; font-weight: 700; overflow-wrap: anywhere; text-align: right; }
+@media (min-width: 700px) {
+  .re-details-wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 24px; padding: 16px; }
+  .re-details-wide > div { display: block; padding: 0; border: 0; }
+  .re-details-wide dd { margin-top: 2px; text-align: left; }
+}
 .re-empty { margin: 0; padding: 24px 16px; border: 1px dashed var(--color-line); border-radius: 12px; color: var(--color-muted); font-size: 0.88rem; text-align: center; }
 .re-empty p { margin: 0 0 12px; }
 .re-archive summary { padding: 10px 2px; color: var(--color-muted); font-size: 0.88rem; font-weight: 700; cursor: pointer; }
