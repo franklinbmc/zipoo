@@ -8498,3 +8498,41 @@ html:has(.billing-page-shell),
 html:has(.billing-page-shell) * { scrollbar-width: none !important; }
 html:has(.billing-page-shell)::-webkit-scrollbar,
 html:has(.billing-page-shell) *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
+
+/* Desktop: every page and every full-screen form shares one content width.
+   Exceptions: the point of sale and the laundry order editor use the whole screen, and short pop-ups share a smaller width. */
+@media (min-width: 1024px) {
+  :root {
+    --content-width: min(1100px, 95vw);
+    --content-gutter: calc((100% - var(--content-width)) / 2);
+  }
+
+  .app-shell > main:is(.settings-page, .customers-page, .dashboard-main):is(main) {
+    width: var(--content-width) !important;
+    max-width: none !important;
+    margin-inline: auto !important;
+    padding-inline: 0 !important;
+  }
+  .app-shell:is(.stock-page-shell, .customers-page-shell, .dashboard-entry) > .app-topbar {
+    width: var(--content-width);
+    padding-inline: 0;
+  }
+  .app-shell.settings-page-shell > .topbar { width: 100%; padding-inline: var(--content-gutter); }
+
+  .fullscreen-modal:not([data-pos-workspace]) > .fullscreen-panel.fullscreen-panel {
+    width: 100% !important;
+    max-width: none !important;
+  }
+  .fullscreen-modal:not([data-pos-workspace]) .fullscreen-header { padding-inline: var(--content-gutter); }
+  .fullscreen-modal .fullscreen-body.fullscreen-body:not(.pos-body) {
+    box-sizing: border-box;
+    width: var(--content-width) !important;
+    max-width: none !important;
+    margin-inline: auto !important;
+    padding-inline: 0 !important;
+  }
+  .fullscreen-modal .business-create-flow { width: 100%; max-width: none; }
+
+  .pos-checkout-dialog { width: min(1100px, 100%); }
+  .modal-backdrop > .app-modal { width: min(520px, 100%) !important; max-width: none !important; }
+}

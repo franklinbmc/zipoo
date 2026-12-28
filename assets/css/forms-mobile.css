@@ -97,3 +97,10 @@ body > dialog[open] input[type="text"] { box-sizing: border-box; width: 100%; mi
 body > dialog[open] .btn-primary { width: 100% !important; min-height: 54px; margin-top: 8px; border: 0 !important; border-radius: 13px !important; background: #155eef !important; color: #fff !important; font-size: 15px !important; }
 body > dialog[open] input[type="checkbox"] { flex: none !important; width: 20px !important; height: 20px !important; min-height: 0 !important; margin: 0; accent-color: #155eef; }
 body > dialog[open] > form label > span { flex: 1; }
+
+/* Desktop: these screens use the same content width as the pages (see the end of styles.css). */
+@media (min-width: 1024px) {
+  .fullscreen-modal .business-accordion-item.is-open > .business-accordion-header { padding-inline: var(--content-gutter); }
+  .fullscreen-modal .business-accordion-item.is-open > .business-accordion-panel { box-sizing: border-box; width: var(--content-width); max-width: none; padding-inline: 0; }
+  body > dialog[open][open] { padding-inline: var(--content-gutter) !important; }
+}
