@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -22,6 +23,9 @@ if ($phone === '' && $email === '') {
 
 try {
     $pdo = db();
+    if ($wait = registration_lookup_wait($pdo)) {
+        respond_rate_limited($wait, 'Too many checks. Try again ' . wait_text($wait) . '.');
+    }
 
     $checks = [];
     if ($phone !== '') {

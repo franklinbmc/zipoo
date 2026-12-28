@@ -84,6 +84,12 @@ function login_limits_success(PDO $pdo, array $limits): void
     rate_limit_success($pdo, array_slice($names, 0, 2), array_slice($names, 2));
 }
 
+/** Counts one answer about whether a phone or email has an account. High, because connections are shared. */
+function registration_lookup_wait(PDO $pdo): int
+{
+    return rate_limit_hit($pdo, ['registration-lookup-ip:' . client_ip() => [100, 600]]);
+}
+
 function wait_text(int $seconds): string
 {
     $minutes = (int) ceil($seconds / 60);

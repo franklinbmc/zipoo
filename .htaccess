@@ -58,6 +58,12 @@ AddType application/vnd.android.package-archive .apk
 <IfModule mod_headers.c>
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
+  # Other sites may not show Zipoo in a frame; laundry printing frames its own pages.
+  Header always set X-Frame-Options "SAMEORIGIN"
+  # Browsers use HTTPS only for the next 30 days, renewed on each visit. Ignored over plain HTTP.
+  Header always set Strict-Transport-Security "max-age=2592000"
+  Header unset X-Powered-By
+  Header always unset X-Powered-By
 
   <FilesMatch "\.(?:css|js|png|jpg|jpeg|gif|svg|webp|ico|woff2?|otf)$">
     Header set Cache-Control "public, max-age=31536000, immutable"

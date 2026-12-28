@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/billing_lib.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 
 require_once __DIR__ . '/registration_otp_lib.php';
 
@@ -131,6 +132,10 @@ try {
     $existing = $duplicate->fetch();
 
     if ($existing) {
+        // This answer reveals an account and emails its owner, so it is limited like the lookup.
+        if ($wait = registration_lookup_wait($pdo)) {
+            respond_rate_limited($wait, 'Too many attempts. Try again ' . wait_text($wait) . '.');
+        }
         if (!empty($existing['email'])) {
             $subject = 'Zipoo account notice';
             $body = "Hi {$existing['full_name']},\n\nSomeone tried to create a Zipoo account using your phone number or email. If this was you, please use the login page or reset your password.\n\nZipoo";
