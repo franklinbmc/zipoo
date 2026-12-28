@@ -5,7 +5,7 @@
 })();
 
 const DEFAULT_LANGUAGE = "en";
-const LOCALE_VERSION = "20";
+const LOCALE_VERSION = "21";
 const SUPPORTED_LANGUAGES = ["en", "sw"];
 const TRANSLATION_CACHE = {};
 const REGISTER_DRAFT_COOKIE = "zipoo_register_draft";
@@ -123,6 +123,9 @@ const AUTO_SW_TRANSLATIONS = {
   "Real Estate Report": "Ripoti ya Majengo",
   "Rent": "Kodi",
   "Sales and invoices": "Mauzo na ankara",
+  "Buying & Selling": "Ununuzi na Mauzo",
+  "Buying & Selling Report": "Ripoti ya Ununuzi na Mauzo",
+  "Goods sold and bought this month, and what customers still owe.": "Bidhaa zilizouzwa na kununuliwa mwezi huu, na kiasi ambacho wateja bado wanadaiwa.",
   "Laundry Report": "Ripoti ya Dobi",
   "Laundry orders this month and what customers still owe.": "Oda za dobi za mwezi huu na kiasi ambacho wateja bado wanadaiwa.",
   "Rent received this month and what tenants still owe.": "Kodi iliyopokelewa mwezi huu na kiasi ambacho wapangaji bado wanadaiwa.",
@@ -7341,7 +7344,7 @@ const setupSalesPage = () => {
   const reportList = document.querySelector("[data-report-list]");
   const reportEmpty = document.querySelector("[data-report-empty]");
   const reportTypes = document.querySelector("[data-report-types]");
-  // A business without Buy and Sale has no sales screen to go back to.
+  // A business without Buying & Selling has no sales screen to go back to.
   let shopOff = false;
   const leaveReport = (workspace) => {
     if (shopOff) location.assign(`${getBasePath()}reports`);
@@ -8720,7 +8723,7 @@ const setupSalesPage = () => {
   const historyCountEl = document.querySelector("[data-history-count]");
   const historyTotalEl = document.querySelector("[data-history-total]");
   let historyRangeVal = "today";
-  // A business without Buy and Sale has no sales screen to go back to.
+  // A business without Buying & Selling has no sales screen to go back to.
   let historyOnly = false;
   const rangeToDates = (r) => {
     const today = new Date();
@@ -13263,6 +13266,7 @@ const setupReportsPage = () => {
       let debtCount = 0;
       const sw = getSavedLanguage() === "sw";
       const types = [];
+      let shop = null;
       if (salesRes.status === "fulfilled" && salesRes.value.ok) {
         const data = await salesRes.value.json();
         salesMonth += (Number(data.stats?.sales_month) || 0) + (Number(data.stats?.pos_month) || 0);
@@ -13274,11 +13278,14 @@ const setupReportsPage = () => {
           { label: sw ? "Mauzo ya dukani" : "Counter sales", total: Number(data.stats?.pos_month) || 0, count: Math.max(0, (Number(data.stats?.txn_month) || 0) - invoiceCount) },
           { label: sw ? "Ankara" : "Invoices", total: Number(data.stats?.sales_month) || 0, count: invoiceCount },
         );
+        shop = { sold: salesMonth, due: owed };
       }
 
       // Laundry orders and rent.
+      let bought = null;
       if (otherRes.status === "fulfilled" && otherRes.value.ok) {
         const data = await otherRes.value.json();
+        bought = data.bought ?? null;
         salesMonth += Number(data.month?.total) || 0;
         txCount += Number(data.month?.count) || 0;
         owed += (Number(data.due?.total) || 0) + (Number(data.rent_due) || 0);
@@ -13293,10 +13300,19 @@ const setupReportsPage = () => {
           const figure = card?.querySelector("b");
           if (figure) figure.textContent = `${fmt(type.total)} · ${fmt(type.due)} ${sw ? "zinadaiwa" : "owed"}`;
         }
-        // Stock, purchasing and shifts belong to Buy and Sale.
+        // Stock, purchasing and shifts belong to Buying & Selling.
         document.querySelectorAll("[data-report-trade]").forEach((card) => { card.hidden = data.trade === false; });
       }
       renderBusinessTypes(document.querySelector("[data-report-hub-types]"), types, fmt);
+      const shopCard = document.querySelector('[data-report-hub-type="trade"]');
+      if (shopCard) {
+        shopCard.hidden = !shop;
+        if (shop) shopCard.querySelector("b").textContent = [
+          `${sw ? "Mauzo" : "Sold"} ${fmt(shop.sold)}`,
+          ...(bought === null ? [] : [`${sw ? "Manunuzi" : "Bought"} ${fmt(bought)}`]),
+          `${fmt(shop.due)} ${sw ? "zinadaiwa" : "owed"}`,
+        ].join(" · ");
+      }
 
       let lowStock = 0;
       let itemCount = 0;
@@ -13525,7 +13541,7 @@ const setupBusinessModules = async () => {
       }
       bar.append(reminder);
     }
-    // Sales and debts are for every kind of business: without Buy and Sale the cards open the module that earns.
+    // Sales and debts are for every kind of business: without Buying & Selling the cards open the module that earns.
     if (main && !state.enabled.includes("trade")) {
       const home = state.enabled.includes("laundry") && state.canLaundry ? "laundry#orders" : "realestate";
       main.querySelectorAll("[data-dashboard-money-card]:not([data-dashboard-history])").forEach(card => card.setAttribute("href", getBasePath() + home));

@@ -42,6 +42,8 @@ try {
     $due = ['total' => 0.0, 'count' => 0];
     $rentDue = 0.0;
     $rentDueCount = 0;
+    // Goods received this month at cost. Stays null for people who may not see purchases.
+    $bought = null;
     // This month and what is owed, for each kind of business this person may see.
     $types = array_map(fn() => ['total' => 0.0, 'count' => 0, 'due' => 0.0, 'due_count' => 0], array_filter(other_sales_access($context)));
     $alert = function (string $type, int $count, string $url, float $amount = 0) use (&$alerts): void {
@@ -156,6 +158,13 @@ try {
     });
 
     if (in_array('trade', $enabled, true)) {
+        if ($can('purchasing.view')) $section(function () use ($one, &$bought) {
+            $bought = 0.0;
+            $row = $one('SELECT COALESCE(SUM(i.quantity_received*i.unit_cost),0) AS total FROM tbl_goods_received g
+                JOIN tbl_goods_received_items i ON i.goods_received_id=g.id
+                WHERE g.business_id=? AND g.received_date BETWEEN DATE_FORMAT(CURDATE(),"%Y-%m-01") AND LAST_DAY(CURDATE())');
+            $bought = (float) $row['total'];
+        });
         if ($can('stock.view')) $section(function () use ($one, $alert) {
             $row = $one('SELECT COUNT(*) AS count FROM tbl_items WHERE business_id=? AND type="product" AND current_stock<=min_stock_alert');
             $alert('low_stock', (int) $row['count'], 'stock?workspace=items&filter=low_stock');
@@ -176,7 +185,7 @@ try {
     });
 
     usort($items, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
-    respond(200, ['today' => $today, 'month' => $month, 'due' => $due, 'rent_due' => $rentDue, 'rent_due_count' => $rentDueCount, 'types' => (object) $types, 'trade' => in_array('trade', $enabled, true), 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
+    respond(200, ['today' => $today, 'month' => $month, 'due' => $due, 'rent_due' => $rentDue, 'rent_due_count' => $rentDueCount, 'types' => (object) $types, 'trade' => in_array('trade', $enabled, true), 'bought' => $bought, 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
 } catch (Throwable $e) {
     error_log('Dashboard: ' . $e->getMessage());
     respond(500, ['message' => 'Could not load business updates.']);

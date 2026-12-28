@@ -507,7 +507,7 @@ try {
     $biz = get_active_business($pdo, $userId);
     $businessId = (int) ($biz['id'] ?? 0);
     require_once __DIR__ . '/modules_lib.php';
-    // The sales report covers every kind of business, so its downloads work without Buy and Sale too.
+    // The sales report covers every kind of business, so its downloads work without Buying & Selling too.
     $reportExport = $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['id'])
         && in_array($_GET['action'] ?? '', ['export_report_excel', 'export_report_pdf'], true);
     if (!$reportExport) require_business_module($pdo, $businessId, 'trade');

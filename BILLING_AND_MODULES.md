@@ -14,13 +14,13 @@ Admin settings apply on the next server request, including during a billing paus
 
 ## Configure monthly prices
 
-Under SaaS Admin > Plans, set the TZS amount for each module and save module prices. All module prices initially default to zero. Each enabled module is charged once per linked business. Owners select modules on Dashboard > Modules. Buy and Sale and Real Estate are enabled where a business has no saved selection. Review that default before setting nonzero prices.
+Under SaaS Admin > Plans, set the TZS amount for each module and save module prices. All module prices initially default to zero. Each enabled module is charged once per linked business. Owners select modules on Dashboard > Modules. Buying & Selling and Real Estate are enabled where a business has no saved selection. Review that default before setting nonzero prices.
 
 For an individual vendor, open SaaS Admin > Billing > Accounts, search for the vendor and choose **Module prices**. Enter the monthly TZS rate for each module you want to customize. Leave a field blank to follow the current platform price, including future changes. Enter 0 to waive a module charge. Clear a field to restore the platform price or choose **Use platform prices for all modules**, then **Save prices**. Custom rates apply once per linked business using the module. Saving prices leaves module access, billing enforcement, the SMS wallet and previously issued invoices unchanged.
 
 The monthly invoice combines the account plan, modules, extra businesses above the plan allowance, and extra registered users above the plan allowance. The owner counts once across businesses. All registered staff count, including inactive staff. A user or business allowance is a pricing threshold. Set the corresponding extra price to zero for unlimited use without a surcharge.
 
-An account with two businesses on a TZS 25,000 plan including both businesses, Buy and Sale at TZS 5,000 on both, and Laundry at TZS 3,000 on one, pays TZS 38,000 before user charges. Open invoices retain their price breakdown. Changes to selections take effect immediately for access and on the next invoice for pricing. There is no proration. Use the subscription in SaaS Billing as the source of truth. The legacy business profile plan label does not change a subscription.
+An account with two businesses on a TZS 25,000 plan including both businesses, Buying & Selling at TZS 5,000 on both, and Laundry at TZS 3,000 on one, pays TZS 38,000 before user charges. Open invoices retain their price breakdown. Changes to selections take effect immediately for access and on the next invoice for pricing. There is no proration. Use the subscription in SaaS Billing as the source of truth. The legacy business profile plan label does not change a subscription.
 
 Create additional plans such as Enterprise in Plan Setup. Included SMS are credited to the account wallet once per confirmed paid invoice with a pricing snapshot. Existing invoices without a snapshot retain the original total and do not create retroactive credits. For a switch to a zero-total plan, support must handle the change. No zero-value payment is requested.
 

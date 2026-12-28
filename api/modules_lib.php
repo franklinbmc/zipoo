@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 const BUSINESS_MODULES = [
-    'trade' => ['label' => 'Buy and Sale', 'routes' => ['sales', 'stock', 'suppliers'], 'default' => true],
+    'trade' => ['label' => 'Buying & Selling', 'routes' => ['sales', 'stock', 'suppliers'], 'default' => true],
     'property' => ['label' => 'Real Estate', 'routes' => ['realestate'], 'default' => true],
     'laundry' => ['label' => 'Dry Cleaning & Laundry', 'routes' => ['laundry'], 'default' => false, 'permission' => 'laundry.manage'],
 ];
