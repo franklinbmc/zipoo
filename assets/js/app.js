@@ -7613,16 +7613,17 @@ const setupSalesPage = () => {
     if (reportEmpty) reportEmpty.hidden = true;
     reportList.innerHTML = rows.slice(0, 20).map((row) => {
       const dt = new Date(String(row.date || "").replace(" ", "T"));
-      const when = isNaN(dt.getTime()) ? row.date : ZipooDates.dateTime(dt);
+      // Invoices have a day but no time.
+      const when = isNaN(dt.getTime()) ? row.date : String(row.date).length > 10 ? ZipooDates.dateTime(dt) : ZipooDates.day(row.date);
       // Laundry orders and rent open their own screens.
       const [open, close, items] = row.url
         ? [`a href="${getBasePath()}${escH(row.url)}" style="text-decoration:none;color:inherit"`, "a", ""]
-        : [`button type="button" data-report-sale-id="${row.id}"`, "button", ` · ${row.items} item${row.items === 1 ? "" : "s"}`];
-      const type = { Laundry: salesLabel("Laundry", "Dobi"), Rent: salesLabel("Rent", "Kodi") }[row.type] || row.type;
+        : [`button type="button" data-report-sale-id="${row.id}"`, "button", ` · ${salesLabel(`${row.items} item${row.items === 1 ? "" : "s"}`, `Bidhaa ${row.items}`)}`];
+      const type = { POS: salesLabel("POS", "Dukani"), Invoice: salesLabel("Invoice", "Ankara"), Laundry: salesLabel("Laundry", "Dobi"), Rent: salesLabel("Rent", "Kodi") }[row.type] || row.type;
       return `<${open} class="report-list-row has-row-chevron">
         <div class="report-list-info">
           <div class="report-list-title">${escH(row.number)} <span class="badge-stock in-stock">${escH(type)}</span></div>
-          <div class="report-list-meta">${escH(row.customer || "Walk-in Customer")} · ${escH(when || "-")}${items}</div>
+          <div class="report-list-meta">${escH(row.customer && row.customer !== "Walk-in Customer" ? row.customer : salesLabel("Walk-in Customer", "Mteja wa papo hapo"))} · ${escH(when || "-")}${items}</div>
         </div>
         <strong class="report-list-amount amount-fit" style="--amount-fit-base:0.9rem;">${formatCurrency(row.amount)}</strong>
       </${close}>`;
@@ -7702,7 +7703,7 @@ const setupSalesPage = () => {
     button.addEventListener("click", () => {
       const type = button.dataset.reportExport === "pdf" ? "pdf" : "excel";
       const action = type === "pdf" ? "export_report_pdf" : "export_report_excel";
-      window.open(`${getBasePath()}api/sales.php?action=${action}&range=${encodeURIComponent(reportRangeVal)}`, "_blank");
+      window.open(`${getBasePath()}api/sales.php?action=${action}&range=${encodeURIComponent(reportRangeVal)}&lang=${getSavedLanguage()}`, "_blank");
     });
   });
 

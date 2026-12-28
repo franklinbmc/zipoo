@@ -432,37 +432,50 @@ function load_sales_report_rows(PDO $pdo, int $businessId, string $range): array
     return ['rows' => $rows, 'types' => $types, 'from' => $from, 'to' => $to, 'range' => $range];
 }
 
+/** Text of the downloaded sales report, in Swahili when the app asks with lang=sw. */
+function sales_report_text(string $text): string
+{
+    if (($_GET['lang'] ?? '') !== 'sw') return $text;
+    return [
+        'Sales Report' => 'Ripoti ya Mauzo', 'By business type' => 'Kwa aina ya biashara', 'Business type' => 'Aina ya biashara',
+        'Type' => 'Aina', 'Number' => 'Namba', 'Customer' => 'Mteja', 'Date' => 'Tarehe', 'Items' => 'Bidhaa', 'Amount' => 'Kiasi',
+        'Transactions' => 'Miamala', 'Total' => 'Jumla', 'to' => 'hadi', 'No sales in this period.' => 'Hakuna mauzo katika kipindi hiki.',
+        'POS' => 'Mauzo ya dukani', 'Invoice' => 'Ankara', 'Laundry' => 'Dobi', 'Rent' => 'Kodi', 'Walk-in Customer' => 'Mteja wa papo hapo',
+        'today' => 'leo', 'week' => 'wiki', 'month' => 'mwezi', 'year' => 'mwaka',
+    ][$text] ?? $text;
+}
+
 function export_sales_report_excel(PDO $pdo, int $businessId, string $range): void
 {
     $report = load_sales_report_rows($pdo, $businessId, $range);
     $rows = $report['rows'];
     $spreadsheet = new Spreadsheet();
     $sheet = $spreadsheet->getActiveSheet();
-    $sheet->setTitle('Sales Report');
-    $sheet->fromArray(['Type', 'Number', 'Customer', 'Date', 'Items', 'Amount'], null, 'A1');
+    $sheet->setTitle(sales_report_text('Sales Report'));
+    $sheet->fromArray(array_map('sales_report_text', ['Type', 'Number', 'Customer', 'Date', 'Items', 'Amount']), null, 'A1');
     $sheet->getStyle('A1:F1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
     $sheet->getStyle('A1:F1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0D2B5B');
     $r = 2;
     foreach ($rows as $row) {
-        $sheet->fromArray([$row['type'], $row['number'], $row['customer'], show_date($row['date']), $row['items'], $row['amount']], null, "A{$r}");
+        $sheet->fromArray([sales_report_text($row['type']), $row['number'], sales_report_text($row['customer']), show_date($row['date']), $row['items'], $row['amount']], null, "A{$r}");
         $r++;
     }
-    $sheet->setCellValue("E{$r}", 'Total');
+    $sheet->setCellValue("E{$r}", sales_report_text('Total'));
     $sheet->setCellValue("F{$r}", array_sum(array_column($rows, 'amount')));
     $sheet->getStyle("E{$r}:F{$r}")->getFont()->setBold(true);
     foreach (range('A', 'F') as $col) { $sheet->getColumnDimension($col)->setAutoSize(true); }
     $sheet->getStyle("A1:F{$r}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('DBE3EF');
     $summary = $spreadsheet->createSheet();
-    $summary->setTitle('By business type');
-    $summary->fromArray(['Type', 'Transactions', 'Amount'], null, 'A1');
+    $summary->setTitle(sales_report_text('By business type'));
+    $summary->fromArray(array_map('sales_report_text', ['Type', 'Transactions', 'Amount']), null, 'A1');
     $summary->getStyle('A1:C1')->getFont()->setBold(true);
     $s = 2;
-    foreach ($report['types'] as $type => $sum) $summary->fromArray([$type, $sum['count'], $sum['amount']], null, 'A' . $s++);
-    $summary->fromArray(['Total', count($rows), array_sum(array_column($rows, 'amount'))], null, "A{$s}");
+    foreach ($report['types'] as $type => $sum) $summary->fromArray([sales_report_text($type), $sum['count'], $sum['amount']], null, 'A' . $s++);
+    $summary->fromArray([sales_report_text('Total'), count($rows), array_sum(array_column($rows, 'amount'))], null, "A{$s}");
     $summary->getStyle("A{$s}:C{$s}")->getFont()->setBold(true);
     foreach (range('A', 'C') as $col) { $summary->getColumnDimension($col)->setAutoSize(true); }
     $spreadsheet->setActiveSheetIndex(0);
-    $filename = 'Sales_Report_' . $report['range'] . '_' . show_date($report['to']) . '.xlsx';
+    $filename = str_replace(' ', '_', sales_report_text('Sales Report')) . '_' . sales_report_text($report['range']) . '_' . show_date($report['to']) . '.xlsx';
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('Cache-Control: max-age=0');
@@ -477,24 +490,25 @@ function export_sales_report_pdf(PDO $pdo, int $businessId, string $range): void
     $total = array_sum(array_column($rows, 'amount'));
     $htmlRows = '';
     foreach ($rows as $row) {
-        $htmlRows .= '<tr><td>' . htmlspecialchars($row['type']) . '</td><td>' . htmlspecialchars($row['number']) . '</td><td>' . htmlspecialchars($row['customer']) . '</td><td>' . htmlspecialchars(show_date($row['date'])) . '</td><td style="text-align:right;">' . number_format((float) $row['items'], 0) . '</td><td style="text-align:right;">' . number_format((float) $row['amount'], 0) . '</td></tr>';
+        $htmlRows .= '<tr><td>' . htmlspecialchars(sales_report_text($row['type'])) . '</td><td>' . htmlspecialchars($row['number']) . '</td><td>' . htmlspecialchars(sales_report_text($row['customer'])) . '</td><td>' . htmlspecialchars(show_date($row['date'])) . '</td><td style="text-align:right;">' . number_format((float) $row['items'], 0) . '</td><td style="text-align:right;">' . number_format((float) $row['amount'], 0) . '</td></tr>';
     }
     if ($htmlRows === '') {
-        $htmlRows = '<tr><td colspan="6" style="text-align:center;color:#64748b;">No sales in this period.</td></tr>';
+        $htmlRows = '<tr><td colspan="6" style="text-align:center;color:#64748b;">' . sales_report_text('No sales in this period.') . '</td></tr>';
     }
     $typeRows = '';
     foreach ($report['types'] as $type => $sum) {
-        $typeRows .= '<tr><td>' . htmlspecialchars($type) . '</td><td style="text-align:right;">' . number_format($sum['count']) . '</td><td style="text-align:right;">' . number_format($sum['amount'], 0) . '</td></tr>';
+        $typeRows .= '<tr><td>' . htmlspecialchars(sales_report_text($type)) . '</td><td style="text-align:right;">' . number_format($sum['count']) . '</td><td style="text-align:right;">' . number_format($sum['amount'], 0) . '</td></tr>';
     }
-    if ($typeRows !== '') $typeRows = '<table><thead><tr><th>Business type</th><th>Transactions</th><th>Amount</th></tr></thead><tbody>' . $typeRows . '</tbody></table>';
-    $html = '<html><head><style>body{font-family:DejaVu Sans,sans-serif;color:#0d2b5b;}h1{font-size:20px;}small{color:#64748b;}table{width:100%;border-collapse:collapse;margin-top:16px;}th{background:#0d2b5b;color:#fff;text-align:left;}th,td{border:1px solid #dbe3ef;padding:8px;font-size:11px;}tfoot td{font-weight:bold;}</style></head><body><h1>Sales Report</h1><small>' . htmlspecialchars(show_date($report['from'] . ' to ' . $report['to'])) . '</small>' . $typeRows . '<table><thead><tr><th>Type</th><th>Number</th><th>Customer</th><th>Date</th><th>Items</th><th>Amount</th></tr></thead><tbody>' . $htmlRows . '</tbody><tfoot><tr><td colspan="5" style="text-align:right;">Total</td><td style="text-align:right;">' . number_format($total, 0) . '</td></tr></tfoot></table></body></html>';
+    $heads = static fn(string ...$names): string => '<tr><th>' . implode('</th><th>', array_map('sales_report_text', $names)) . '</th></tr>';
+    if ($typeRows !== '') $typeRows = '<table><thead>' . $heads('Business type', 'Transactions', 'Amount') . '</thead><tbody>' . $typeRows . '</tbody></table>';
+    $html = '<html><head><style>body{font-family:DejaVu Sans,sans-serif;color:#0d2b5b;}h1{font-size:20px;}small{color:#64748b;}table{width:100%;border-collapse:collapse;margin-top:16px;}th{background:#0d2b5b;color:#fff;text-align:left;}th,td{border:1px solid #dbe3ef;padding:8px;font-size:11px;}tfoot td{font-weight:bold;}</style></head><body><h1>' . sales_report_text('Sales Report') . '</h1><small>' . htmlspecialchars(show_date($report['from'] . ' ' . sales_report_text('to') . ' ' . $report['to'])) . '</small>' . $typeRows . '<table><thead>' . $heads('Type', 'Number', 'Customer', 'Date', 'Items', 'Amount') . '</thead><tbody>' . $htmlRows . '</tbody><tfoot><tr><td colspan="5" style="text-align:right;">' . sales_report_text('Total') . '</td><td style="text-align:right;">' . number_format($total, 0) . '</td></tr></tfoot></table></body></html>';
     $options = new Options();
     $options->set('isRemoteEnabled', true);
     $dompdf = new Dompdf($options);
     $dompdf->loadHtml($html);
     $dompdf->setPaper('A4', 'portrait');
     $dompdf->render();
-    $filename = 'Sales_Report_' . $report['range'] . '_' . show_date($report['to']) . '.pdf';
+    $filename = str_replace(' ', '_', sales_report_text('Sales Report')) . '_' . sales_report_text($report['range']) . '_' . show_date($report['to']) . '.pdf';
     header('Content-Type: application/pdf');
     header('Content-Disposition: inline; filename="' . $filename . '"');
     echo $dompdf->output();
