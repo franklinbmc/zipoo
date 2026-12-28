@@ -12,7 +12,7 @@ function laundry_print_html(array $order, array $business, bool $tags): string
     $h = fn($value) => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
     $money = fn($amount) => $h($order['currency']) . ' ' . preg_replace('/\.00$/', '', number_format((float) $amount, 2));
     $ref = $order['ref'] ?: 'L-' . str_pad((string) $order['id'], 5, '0', STR_PAD_LEFT);
-    $pickup = date('d M Y', strtotime((string) $order['due_date'])) . ' ' . substr((string) $order['pickup_time'], 0, 5);
+    $pickup = date('d-m-Y', strtotime((string) $order['due_date'])) . ' ' . substr((string) $order['pickup_time'], 0, 5);
     $name = $business['business_name'] ?? '';
     $items = $order['items'] ?: [['garment' => $order['garments'], 'service' => '', 'unit' => 'pc', 'qty' => 1, 'price' => 0, 'amount' => 0, 'details' => '']];
 
@@ -50,7 +50,7 @@ function laundry_print_html(array $order, array $business, bool $tags): string
         $body = $logo . '<h1>' . $h($name) . '</h1>' . ($ids ? '<small>' . $h(implode(' · ', $ids)) . '</small>' : '')
             . '<h2>Laundry receipt ' . $h($ref) . ((int) $order['stage'] === 4 ? ' · CANCELLED' : '') . '</h2>'
             . '<table><tr><td><small>Customer</small><br><b>' . $h($order['customer']) . '</b><br>' . $h($order['phone']) . '</td>'
-            . '<td class="right"><small>Received</small><br>' . $h(date('d M Y H:i', strtotime((string) $order['created_at']))) . '<br><small>Pickup</small><br><b>' . $h($pickup) . '</b>'
+            . '<td class="right"><small>Received</small><br>' . $h(date('d-m-Y H:i', strtotime((string) $order['created_at']))) . '<br><small>Pickup</small><br><b>' . $h($pickup) . '</b>'
             . ($order['rack'] ? '<br><small>Rack / bag</small> ' . $h($order['rack']) : '') . '</td></tr></table>'
             . '<table class="lines"><tr><th>Garment and service</th><th class="right">Quantity</th><th class="right">Price</th><th class="right">Amount</th></tr>';
         foreach ($items as $line) {
@@ -70,7 +70,7 @@ function laundry_print_html(array $order, array $business, bool $tags): string
         $payments = array_filter($order['events'] ?? [], fn($e) => (float) $e['amount'] != 0);
         if ($payments) {
             $body .= '<p><b>Payments</b><br>';
-            foreach ($payments as $e) $body .= $h(date('d M Y H:i', strtotime((string) $e['created_at']))) . ' · ' . $h($e['account'] ?: 'Wallet') . ' · ' . $money($e['amount']) . '<br>';
+            foreach ($payments as $e) $body .= $h(date('d-m-Y H:i', strtotime((string) $e['created_at']))) . ' · ' . $h($e['account'] ?: 'Wallet') . ' · ' . $money($e['amount']) . '<br>';
             $body .= '</p>';
         }
         if ((string) $order['notes'] !== '') $body .= '<p><b>Notes</b><br>' . nl2br($h($order['notes'])) . '</p>';

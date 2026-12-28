@@ -87,7 +87,7 @@ function get_expenses_export_data(PDO $pdo, int $businessId, string $level, stri
 
     $formatDate = static function (string $dKey): string {
         $ts = strtotime($dKey);
-        return $ts ? date('D, M j, Y', $ts) : $dKey;
+        return $ts ? date('D d-m-Y', $ts) : $dKey;
     };
 
     if ($level === 'years') {
@@ -204,7 +204,7 @@ function get_expenses_export_data(PDO $pdo, int $businessId, string $level, stri
         'rows' => $rows,
         'total_amount' => $totalAmount,
         'total_count' => $totalCount,
-        'generated_at' => date('Y-m-d H:i:s'),
+        'generated_at' => date('d-m-Y H:i:s'),
     ];
 }
 
@@ -223,7 +223,7 @@ function export_expenses_excel(PDO $pdo, int $businessId, string $level, string 
     $sheet->setCellValue('A2', $data['title']);
     $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(12);
 
-    $sheet->setCellValue('A3', 'Generated on: ' . date('M j, Y h:i A') . ' | Currency: ' . $data['currency']);
+    $sheet->setCellValue('A3', 'Generated on: ' . date('d-m-Y h:i A') . ' | Currency: ' . $data['currency']);
     $sheet->getStyle('A3')->getFont()->setItalic(true)->setSize(9)->getColor()->setARGB('FF6B7280');
 
     // Table Headers starting at row 5
@@ -313,7 +313,7 @@ function render_expenses_pdf(PDO $pdo, int $businessId, string $level, string $y
     $title = htmlspecialchars($data['title'], ENT_QUOTES, 'UTF-8');
     $subtitle = htmlspecialchars($data['subtitle'], ENT_QUOTES, 'UTF-8');
     $currency = htmlspecialchars($data['currency'], ENT_QUOTES, 'UTF-8');
-    $genDate = date('M j, Y h:i A');
+    $genDate = date('d-m-Y h:i A');
 
     $rowsHtml = '';
     $lastIdx = count($data['headers']) - 1;
@@ -645,7 +645,7 @@ function get_payroll_export_data(PDO $pdo, int $businessId, string $month): arra
         'pending_amount' => $total - $paid,
         'headers' => ['#', 'Staff Name', 'Role', 'Status', "Salary Amount ({$currency})"],
         'rows' => $rows,
-        'generated_at' => date('Y-m-d H:i:s'),
+        'generated_at' => date('d-m-Y H:i:s'),
     ];
 }
 
@@ -733,7 +733,7 @@ function render_payroll_pdf(PDO $pdo, int $businessId, string $month): string
     $monthLabel = htmlspecialchars($data['month_label'], ENT_QUOTES, 'UTF-8');
     $currency = htmlspecialchars($data['currency'], ENT_QUOTES, 'UTF-8');
     $status = htmlspecialchars(ucfirst($data['status']), ENT_QUOTES, 'UTF-8');
-    $genDate = date('M j, Y h:i A');
+    $genDate = date('d-m-Y h:i A');
 
     $rowsHtml = '';
     if (empty($data['rows'])) {
@@ -994,7 +994,7 @@ function get_categories_export_data(PDO $pdo, int $businessId): array
         'total_amount' => $totalExpenses,
         'headers' => ['#', 'Category Name', 'Status', 'Expenses Count', "Total Spent ({$currency})"],
         'rows' => $rows,
-        'generated_at' => date('Y-m-d H:i:s'),
+        'generated_at' => date('d-m-Y H:i:s'),
     ];
 }
 
@@ -1059,7 +1059,7 @@ function export_categories_excel(PDO $pdo, int $businessId): void
         $sheet->getColumnDimension($letter)->setAutoSize(true);
     }
 
-    $filename = "Expense_Categories_" . date('Y-m-d') . ".xlsx";
+    $filename = "Expense_Categories_" . date('d-m-Y') . ".xlsx";
     if (ob_get_length()) {
         ob_end_clean();
     }
@@ -1079,7 +1079,7 @@ function render_categories_pdf(PDO $pdo, int $businessId): string
 
     $bizName = htmlspecialchars($data['biz_name'], ENT_QUOTES, 'UTF-8');
     $currency = htmlspecialchars($data['currency'], ENT_QUOTES, 'UTF-8');
-    $genDate = date('M j, Y h:i A');
+    $genDate = date('d-m-Y h:i A');
 
     $rowsHtml = '';
     if (empty($data['rows'])) {
@@ -1177,7 +1177,7 @@ HTML;
 function export_categories_pdf_download(PDO $pdo, int $businessId): void
 {
     $pdf = render_categories_pdf($pdo, $businessId);
-    $filename = "Expense_Categories_" . date('Y-m-d') . ".pdf";
+    $filename = "Expense_Categories_" . date('d-m-Y') . ".pdf";
 
     if (ob_get_length()) {
         ob_end_clean();
@@ -1236,7 +1236,7 @@ function send_categories_email(PDO $pdo, int $businessId, string $recipientEmail
         $mail->addAddress($recipientEmail);
         $mail->Subject = "Expense Categories Summary - {$bizName}";
 
-        $filename = "Expense_Categories_" . date('Y-m-d') . ".pdf";
+        $filename = "Expense_Categories_" . date('d-m-Y') . ".pdf";
         $mail->addStringAttachment($pdfContent, $filename, 'base64', 'application/pdf');
 
         $mail->isHTML(true);

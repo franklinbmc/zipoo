@@ -2837,7 +2837,7 @@ const setupCompanyUsersPage = () => {
     if (!dateStr) return "-";
     try {
       const d = new Date(dateStr.replace(" ", "T"));
-      return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? dateStr : ZipooDates.day(d);
     } catch {
       return dateStr;
     }
@@ -3457,7 +3457,7 @@ const setupBillingPage = () => {
   const periodOf = (row) => String(row.due_date || row.created_at || "").slice(0, 7);
   const monthName = (period) => `${MONTHS[getSavedLanguage() === "sw" ? "sw" : "en"][Number(period.slice(5)) - 1]} - ${period.slice(0, 4)}`;
   const holdMessage = (sub, state) => state === "grace"
-      ? t(`Pay by ${sub.grace_until} to avoid suspension.`, `Lipa kabla ya ${sub.grace_until} ili usisitishiwe huduma.`)
+      ? t(`Pay by ${ZipooDates.day(sub.grace_until)} to avoid suspension.`, `Lipa kabla ya ${ZipooDates.day(sub.grace_until)} ili usisitishiwe huduma.`)
       : state === "suspended" && Number(sub.billing_hold)
         ? t("Your account is on hold. Pay your open bill to restore access.", "Akaunti imesitishwa. Lipa ankara iliyo wazi kuirejesha.")
         : ["suspended", "cancelled"].includes(state)
@@ -3479,7 +3479,7 @@ const setupBillingPage = () => {
         <p>${t("Wrong reference? Contact Zipoo support.", "Umekosea namba? Wasiliana na Zipoo.")}</p>`;
     } else if (invoice) {
       html = `<small>${t("Amount to pay", "Kiasi cha kulipa")}</small><strong>${money(invoice.amount)}</strong>
-        <p>${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}</p>`;
+        <p>${t("Due", "Mwisho")} ${esc(ZipooDates.day(invoice.due_date) || "-")} · ${esc(invoice.invoice_number || "")}</p>`;
     } else if (paid.length) {
       html = `<strong>${t("Paid", "Imelipwa")}</strong><p>${money(paid.reduce((sum, row) => sum + Number(row.amount), 0))}</p>`;
     } else {
@@ -3492,7 +3492,7 @@ const setupBillingPage = () => {
       if (elsewhere) {
         html += `<a class="btn btn-primary full" href="#m-${periodOf(elsewhere)}">${t("See unpaid bill", "Angalia ankara isiyolipwa")}</a>`;
       } else if (total) {
-        html += `<p>${money(total)} ${t("per month", "kwa mwezi")}${due ? ` · ${t("next payment", "malipo yajayo")} ${esc(due)}` : ""}</p>
+        html += `<p>${money(total)} ${t("per month", "kwa mwezi")}${due ? ` · ${t("next payment", "malipo yajayo")} ${esc(ZipooDates.day(due))}` : ""}</p>
           ${data.lipa_enabled && !["suspended", "cancelled"].includes(state) ? `<button type="button" class="btn btn-primary full" data-plan="${esc(sub.plan_id)}" data-total="${total}">${t("Pay a month now", "Lipa mwezi sasa")}</button>` : ""}`;
       }
     }
@@ -3601,7 +3601,7 @@ const setupBillingPage = () => {
     bundles.hidden = Boolean(order);
     bundles.innerHTML = `<h2>${t("Buy SMS", "Nunua SMS")}</h2><div class="bill-list">${(data.sms_bundles || []).map((bundle) => `<div class="bill-row"><span><strong>${Number(bundle.sms_count).toLocaleString("en-US")} SMS</strong><small>${esc(bundle.name)}</small></span><div><strong>${money(bundle.price)}</strong>${data.lipa_enabled ? `<button type="button" class="btn btn-primary btn-sm" data-bundle="${esc(bundle.id)}" data-total="${esc(bundle.price)}">${t("Buy", "Nunua")}</button>` : ""}</div></div>`).join("") || `<p class="bill-empty">${t("No SMS bundles are available yet.", "Hakuna vifurushi vya SMS bado.")}</p>`}</div>`;
 
-    q("sms-orders").innerHTML = `<h2>${t("SMS purchases", "Manunuzi ya SMS")}</h2><div class="bill-list">${(data.sms_orders || []).map((row) => `<div class="bill-row"><span><strong>${Number(row.sms_count).toLocaleString("en-US")} SMS</strong><small>${esc(String(row.created_at).slice(0, 10))} · ${esc(row.order_number)}</small></span><div><strong>${money(row.amount)}</strong>${badge(row.status)}</div></div>`).join("") || `<p class="bill-empty">${t("No SMS purchases yet.", "Bado hujanunua SMS.")}</p>`}</div>`;
+    q("sms-orders").innerHTML = `<h2>${t("SMS purchases", "Manunuzi ya SMS")}</h2><div class="bill-list">${(data.sms_orders || []).map((row) => `<div class="bill-row"><span><strong>${Number(row.sms_count).toLocaleString("en-US")} SMS</strong><small>${esc(ZipooDates.day(row.created_at))} · ${esc(row.order_number)}</small></span><div><strong>${money(row.amount)}</strong>${badge(row.status)}</div></div>`).join("") || `<p class="bill-empty">${t("No SMS purchases yet.", "Bado hujanunua SMS.")}</p>`}</div>`;
   };
 
   const sheet = q("lipa-sheet");
@@ -3613,7 +3613,7 @@ const setupBillingPage = () => {
       : (data.invoices || []).find((row) => periodOf(row) === monthInUrl() && row.status === "pending_payment" && !row.payment_reference);
     if (!invoice || invoice.payment_reference || invoice.status !== "pending_payment") return;
     const detail = sms ? `${Number(invoice.sms_count).toLocaleString("en-US")} SMS · ${esc(invoice.order_number)}`
-      : `${t("Due", "Mwisho")} ${esc(invoice.due_date || "-")} · ${esc(invoice.invoice_number || "")}`;
+      : `${t("Due", "Mwisho")} ${esc(ZipooDates.day(invoice.due_date) || "-")} · ${esc(invoice.invoice_number || "")}`;
     const amount = money(Math.ceil(Number(invoice.amount)));
     const numbers = data.lipa_enabled ? data.lipa_numbers || [] : [];
     q("lipa-body").innerHTML = !numbers.length
@@ -4778,7 +4778,7 @@ const setupCustomersPage = () => {
     if (!dateStr) return "-";
     try {
       const d = new Date(dateStr.replace(" ", "T"));
-      return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? dateStr : ZipooDates.day(d);
     } catch {
       return dateStr;
     }
@@ -5118,7 +5118,7 @@ const setupSuppliersPage = () => {
     if (!dateStr) return "-";
     try {
       const d = new Date(dateStr.replace(" ", "T"));
-      return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? dateStr : ZipooDates.day(d);
     } catch {
       return dateStr;
     }
@@ -5537,7 +5537,7 @@ const setupStockPage = () => {
     if (!dateStr) return "-";
     try {
       const d = new Date(dateStr.replace(" ", "T"));
-      return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? dateStr : ZipooDates.day(d);
     } catch {
       return dateStr;
     }
@@ -7180,7 +7180,7 @@ const setupSalesPage = () => {
     if (!dateStr) return "-";
     try {
       const d = new Date(String(dateStr).replace(" ", "T"));
-      return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? dateStr : ZipooDates.day(d);
     } catch {
       return dateStr;
     }
@@ -7537,7 +7537,7 @@ const setupSalesPage = () => {
     if (reportEmpty) reportEmpty.hidden = true;
     reportList.innerHTML = rows.slice(0, 20).map((row) => {
       const dt = new Date(String(row.date || "").replace(" ", "T"));
-      const when = isNaN(dt.getTime()) ? row.date : dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const when = isNaN(dt.getTime()) ? row.date : ZipooDates.dateTime(dt);
       return `<button type="button" class="report-list-row has-row-chevron" data-report-sale-id="${row.id}">
         <div class="report-list-info">
           <div class="report-list-title">${escH(row.number)} <span class="badge-stock in-stock">${escH(row.type)}</span></div>
@@ -8450,7 +8450,7 @@ const setupSalesPage = () => {
         shiftListEl.innerHTML = list.map((s) => {
           const open = s.status === "open";
           const o = new Date(String(s.opened_at).replace(" ", "T"));
-          const when = isNaN(o.getTime()) ? s.opened_at : o.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          const when = isNaN(o.getTime()) ? s.opened_at : ZipooDates.dateTime(o);
           const badge = open ? `<span class="badge-stock in-stock">${salesLabel("Open", "Imefunguliwa")}</span>` : `<span class="badge-stock out-of-stock">${salesLabel("Closed", "Imefungwa")}</span>`;
           const extra = (!open && s.variance != null) ? ` · ${salesLabel("var", "tofauti")} ${formatCurrency(s.variance)}` : "";
           const reportActions = !open ? `
@@ -8512,7 +8512,7 @@ const setupSalesPage = () => {
     const txRows = transactions.length ? transactions.map((tx) => {
       const whenRaw = tx.created_at || tx.issue_date || "";
       const whenDate = new Date(String(whenRaw).replace(" ", "T"));
-      const when = isNaN(whenDate.getTime()) ? whenRaw : whenDate.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const when = isNaN(whenDate.getTime()) ? whenRaw : ZipooDates.dateTime(whenDate);
       return `<div class="shift-detail-row">
         <span>${escH(tx.invoice_number || (salesLabel("Sale #", "Mauzo #") + tx.id))} · ${escH(tx.customer_name || salesLabel("Walk-in Customer", "Mteja wa papo hapo"))} · ${escH(when || "-")}</span>
         <strong>${formatCurrency(tx.total_amount || 0)}</strong>
@@ -8581,7 +8581,7 @@ const setupSalesPage = () => {
       if (debtsList) {
         debtsList.innerHTML = list.map((s) => {
           const dt = new Date(String(s.created_at).replace(" ", "T"));
-          const when = isNaN(dt.getTime()) ? s.created_at : dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          const when = isNaN(dt.getTime()) ? s.created_at : ZipooDates.dateTime(dt);
           return `<button type="button" class="settings-list-row" data-debt-open="${s.id}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;text-align:left;">
             <div style="min-width:0;">
               <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.receipt_number)} <span class="badge-stock out-of-stock">${salesLabel("Pay Later", "Lipa Baadaye")}</span></div>
@@ -8647,7 +8647,7 @@ const setupSalesPage = () => {
       if (historyList) {
         historyList.innerHTML = list.map((s) => {
           const dt = new Date(String(s.created_at).replace(" ", "T"));
-          const when = isNaN(dt.getTime()) ? s.created_at : dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          const when = isNaN(dt.getTime()) ? s.created_at : ZipooDates.dateTime(dt);
           if (s.url) {
             return `<a class="settings-list-row sales-history-row has-row-chevron" href="${getBasePath()}${s.url}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;text-align:left;text-decoration:none;">
             <div style="min-width:0;">
@@ -8998,7 +8998,7 @@ const setupBankPage = () => {
     if (!dateStr) return "";
     try {
       const d = new Date(String(dateStr).replace(" ", "T"));
-      return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? dateStr : ZipooDates.day(d);
     } catch { return dateStr; }
   };
 
@@ -9243,7 +9243,7 @@ const setupBankPage = () => {
             <div class="settings-list-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;">
               <div style="min-width:0;text-align:left;">
                 <div style="font-weight:700;color:var(--color-navy);font-size:0.88rem;">${esc(sub)}</div>
-                <div style="font-size:0.75rem;color:var(--color-muted);">${esc(t.notes || "")}${t.notes ? " • " : ""}${formatDate(t.created_at)}</div>
+                <div style="font-size:0.75rem;color:var(--color-muted);">${esc(ZipooDates.text(t.notes))}${t.notes ? " • " : ""}${formatDate(t.created_at)}</div>
               </div>
               <strong style="color:${color};white-space:nowrap;">${sign}${fmt(t.amount)}</strong>
             </div>`;
@@ -9477,7 +9477,7 @@ const setupExpensesPage = () => {
   };
   const formatDate = (value) => {
     const date = parseDate(value);
-    return date ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+    return date ? ZipooDates.day(date) : "";
   };
 
   const todayValue = document.querySelector("[data-expenses-today]");
@@ -9814,11 +9814,11 @@ const setupExpensesPage = () => {
     if (parts.length === 3) {
       const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
       if (!isNaN(d.getTime())) {
-        return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+        return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${ZipooDates.day(d)}`;
       }
     }
     const date = new Date(`${key}T00:00:00`);
-    return isNaN(date.getTime()) ? key : date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    return isNaN(date.getTime()) ? key : `${date.toLocaleDateString(undefined, { weekday: "short" })} ${ZipooDates.day(date)}`;
   };
 
   const chevron = '<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M184 112l144 144-144 144" /></svg>';
@@ -10565,7 +10565,7 @@ const setupRealEstatePage = () => {
           d = new Date(s);
         }
       }
-      return isNaN(d.getTime()) ? String(dateInput) : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      return isNaN(d.getTime()) ? String(dateInput) : ZipooDates.day(d);
     } catch {
       return String(dateInput);
     }
@@ -11050,7 +11050,7 @@ const setupRealEstatePage = () => {
     }
     if (historyEmptyEl) historyEmptyEl.hidden = true;
     historyListEl.innerHTML = paymentsCache.map((p) => {
-      const period = p.period_label || "";
+      const period = ZipooDates.text(p.period_label);
       const sub = [p.property_name ? `${p.property_name}/${p.unit_name}` : "", period, `Paid ${formatDate(p.paid_date)}`, p.account_name].filter(Boolean).map(esc).join(" • ");
       return `
         <div class="re-card-item" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
@@ -11653,7 +11653,7 @@ const setupRealEstatePage = () => {
     if (!rentPeriodDisplay) return;
     const f = rentPeriodFrom?.value;
     const t = rentPeriodTo?.value;
-    rentPeriodDisplay.value = f && t ? `${f}  →  ${t}` : (f ? `${f}  →  …` : "");
+    rentPeriodDisplay.value = f && t ? ZipooDates.text(`${f}  →  ${t}`) : (f ? `${ZipooDates.day(f)}  →  …` : "");
   };
   const setPeriodHint = (ten, n, amt) => {
     if (rentPeriodHint) rentPeriodHint.textContent = (ten && n > 0) ? `${periodUnit(ten.charge_type, n)} × ${fmt(ten.rate)} = ${fmt(amt)}` : "";
@@ -11790,7 +11790,7 @@ const setupRealEstatePage = () => {
     if (amount <= 0) { if (rentFormError) { rentFormError.textContent = "Enter an amount greater than zero."; rentFormError.hidden = false; } return; }
     const periodFrom = rentPeriodFrom?.value || "";
     const periodTo = rentPeriodTo?.value || "";
-    const periodLabel = (periodFrom && periodTo) ? `${periodFrom} → ${periodTo}` : periodFrom;
+    const periodLabel = ZipooDates.text((periodFrom && periodTo) ? `${periodFrom} → ${periodTo}` : periodFrom);
     if (rentFormSubmit) rentFormSubmit.disabled = true;
     try {
       const b = new FormData();
@@ -11883,7 +11883,7 @@ const setupRealEstatePage = () => {
       tdPayments.innerHTML = list.map((pmt) => {
         const period = (pmt.period_start && pmt.period_end)
           ? `${formatDate(pmt.period_start)} → ${formatDate(pmt.period_end)}`
-          : (pmt.period_label || "");
+          : ZipooDates.text(pmt.period_label);
         const sub = [period, `paid ${formatDate(pmt.paid_date)}`, pmt.account_name].filter(Boolean).map(esc).join(" • ");
         return `
           <div class="settings-list-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;margin-bottom:6px;">
@@ -12440,7 +12440,7 @@ const setupBusinessModules = async () => {
   try {
     state = await request("list");
     if (main && state.graceUntil) {
-      const reminder = element("p", "Payment overdue. Renew by " + state.graceUntil + " to keep access. ");
+      const reminder = element("p", "Payment overdue. Renew by " + ZipooDates.day(state.graceUntil) + " to keep access. ");
       reminder.style.cssText = "width:100%;background:#fff4d6;color:#75420b;border-radius:12px;padding:12px;font-size:14px;margin:0";
       if (state.owner) {
         const link = element("a", "Review invoice");
@@ -12637,7 +12637,7 @@ const setupDashboardPage = () => {
       if (!res.ok || !data.ok) throw new Error(data.message || dashboardText.couldNotLoadSale());
       const sale = data.invoice || {};
       if (title) title.textContent = sale.invoice_number || dashboardText.posSale();
-      if (meta) meta.textContent = `${sale.customer_name || dashboardText.walkInCustomer()} • ${methodLabel(sale.payment_method)} • ${sale.created_at || sale.issue_date || ""}`;
+      if (meta) meta.textContent = `${sale.customer_name || dashboardText.walkInCustomer()} • ${methodLabel(sale.payment_method)} • ${sale.created_at ? ZipooDates.dateTime(sale.created_at) : ZipooDates.day(sale.issue_date)}`;
       if (totalEl) totalEl.textContent = fmt(sale.total_amount || 0);
       const items = Array.isArray(sale.items) ? sale.items : [];
       if (itemsEl) {

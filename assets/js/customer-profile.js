@@ -26,7 +26,7 @@
   const statuses = { paid: "Paid", owing: "Owing", received: "Received", cleaning: "Cleaning", ready: "Ready", collected: "Collected" };
   const day = value => {
     const date = new Date(String(value).slice(0, 10) + "T00:00:00");
-    return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    return Number.isNaN(date.getTime()) ? "" : ZipooDates.day(date);
   };
 
   const markup = data => {

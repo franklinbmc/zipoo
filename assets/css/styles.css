@@ -7081,9 +7081,6 @@ button.report-list-row:focus-visible {
   font-weight: 700;
   color: var(--color-navy);
 }
-.daterange-pop .dr-row input[type="date"] {
-  width: 62%;
-}
 
 /* ======================= Desktop / big-screen layout (>= 1024px) ======================= */
 @media (min-width: 1024px) {
@@ -8536,3 +8533,10 @@ html:has(.billing-page-shell) *::-webkit-scrollbar { width: 0 !important; height
   .pos-checkout-dialog { width: min(1100px, 100%); }
   .modal-backdrop > .app-modal { width: min(520px, 100%) !important; max-width: none !important; }
 }
+
+/* Date boxes: dates are typed and shown as dd-mm-yyyy; the browser's own picker sits behind the calendar icon. */
+.date-field { display: block; position: relative; width: 100%; min-width: 0; }
+.date-field > input.date-text { width: 100%; box-sizing: border-box; padding-right: 44px !important; }
+.date-field > input.date-picker { position: absolute; top: 0; right: 0; width: 44px !important; min-width: 0; height: 100%; min-height: 0 !important; margin: 0; padding: 0 !important; border: 0; opacity: 0; cursor: pointer; }
+.date-field > svg { position: absolute; top: 50%; right: 12px; width: 20px; height: 20px; transform: translateY(-50%); fill: none; stroke: var(--color-muted, var(--muted)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.daterange-pop .dr-row > .date-field { width: 62%; }

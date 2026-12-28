@@ -37,7 +37,7 @@ function laundry_whatsapp_url(PDO $pdo, int $bid, array $order): string
         . ['Received', 'Cleaning', 'Ready for collection', 'Collected'][$stage]];
     if ($stage < 3) {
         $balance = (float) $order['total'] - (float) $order['paid'];
-        $lines[] = 'Pickup: ' . date('d M Y', strtotime((string) $order['due_date']))
+        $lines[] = 'Pickup: ' . date('d-m-Y', strtotime((string) $order['due_date']))
             . ($order['pickup_time'] ? ' ' . substr((string) $order['pickup_time'], 0, 5) : '');
         $lines[] = 'Balance: ' . $order['currency'] . ' ' . preg_replace('/\.00$/', '', number_format(max(0, $balance), 2));
     }

@@ -706,7 +706,7 @@ const renderModuleRequests = (items, rules, moves, save, opened, undo, undone = 
       entry.append(title);
       for (const request of requests) {
         const line = document.createElement("small");
-        line.textContent = `${request.suggestion} · ${request.created_at}`;
+        line.textContent = `${request.suggestion} · ${ZipooDates.dateTime(request.created_at)}`;
         if (moved.has(requestIdentity(request))) line.textContent += sw ? " · Limehamishwa" : " · Moved";
         const row = selectable(request, group, line);
         entry.append(row);
@@ -1156,7 +1156,7 @@ const setupSaasBillingPage = async () => {
         row.className = "admin-data-row";
         const info = document.createElement("div");
         const stage = {0:"Received",2:"Ready",3:"Collected"}[job.milestone];
-        info.textContent = [job.business_name, "Order #" + job.order_id, stage, job.recipient, job.updated_at, job.provider_id].filter(Boolean).join(" · ");
+        info.textContent = [job.business_name, "Order #" + job.order_id, stage, job.recipient, job.updated_at && ZipooDates.dateTime(job.updated_at), job.provider_id].filter(Boolean).join(" · ");
         const actions = document.createElement("div");
         actions.className = "admin-row-actions";
         for (const [decision,label] of [["accepted","Confirm accepted"],["rejected","Refund 1 credit"]]) {
@@ -1243,8 +1243,8 @@ const setupSaasBillingPage = async () => {
       const pausedHold = !enabled && (Number(account.billing_hold) || account.subscription_status === "grace");
       const state = account.administrative_hold ? "Admin hold" : pausedHold ? "Billing paused" : account.subscription_status || "No subscription";
       row.querySelector("b").textContent = `${account.open_invoices || 0} open · ${state}`;
-      if (enabled && !account.administrative_hold && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + account.grace_until;
-      if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + account.next_due_date;
+      if (enabled && !account.administrative_hold && account.subscription_status === "grace") blocks[0].querySelector("span").textContent += " | Pay by " + ZipooDates.day(account.grace_until);
+      if (account.next_due_date) blocks[0].querySelector("span").textContent += " | Due " + ZipooDates.day(account.next_due_date);
       const quote = account.monthly_quote;
       if (quote) {
         const details = document.createElement("details");
@@ -1379,7 +1379,7 @@ const setupSaasBillingPage = async () => {
         <div class="admin-row-actions"></div>
       `;
       row.querySelector("strong").textContent = invoice.invoice_number || `Invoice #${invoice.id}`;
-      row.querySelector("span").textContent = `${invoice.owner_name || invoice.account_name || "Account"} · ${invoice.due_date || ""}`;
+      row.querySelector("span").textContent = `${invoice.owner_name || invoice.account_name || "Account"} · ${ZipooDates.day(invoice.due_date)}`;
       row.querySelectorAll("strong")[1].textContent = `TZS ${money(invoice.amount)}`;
       row.querySelectorAll("span")[1].textContent = invoice.payment_reference || "No reference yet";
       let quote;
@@ -1423,7 +1423,7 @@ const setupSaasBillingPage = async () => {
         <div class="admin-row-actions"></div>
       `;
       row.querySelector("strong").textContent = item.reference || `Transaction #${item.id}`;
-      row.querySelector("span").textContent = `${item.sender || ""} · ${item.received_at || ""}`;
+      row.querySelector("span").textContent = `${item.sender || ""} · ${item.received_at ? ZipooDates.dateTime(item.received_at) : ""}`;
       row.querySelectorAll("strong")[1].textContent = `TZS ${money(item.amount)}`;
       row.querySelectorAll("span")[1].textContent = item.body || item.note || "";
       row.querySelector("b").replaceWith(Admin.pill(item.status || "pending"));
@@ -1448,8 +1448,8 @@ const setupSaasBillingPage = async () => {
       `;
       row.querySelector("strong").textContent = device.device_name || "Lipa SMS device";
       row.querySelector("span").textContent = device.device_uuid || "";
-      row.querySelectorAll("strong")[1].textContent = device.last_seen_at ? `Last seen ${device.last_seen_at}` : "Not seen yet";
-      row.querySelectorAll("span")[1].textContent = device.created_at || "";
+      row.querySelectorAll("strong")[1].textContent = device.last_seen_at ? `Last seen ${ZipooDates.dateTime(device.last_seen_at)}` : "Not seen yet";
+      row.querySelectorAll("span")[1].textContent = device.created_at ? ZipooDates.dateTime(device.created_at) : "";
       row.querySelector("b").replaceWith(Admin.pill(device.status || "active"));
       if (device.status !== "revoked") {
         const button = document.createElement("button");

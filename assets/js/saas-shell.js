@@ -99,8 +99,8 @@ const Admin = (() => {
     const date = new Date(String(value).length === 10 ? `${value}T00:00:00` : String(value).replace(" ", "T"));
     return Number.isNaN(date.getTime()) ? null : date;
   };
-  const date = (value) => parseDate(value)?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) || "-";
-  const dateTime = (value) => parseDate(value)?.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) || "-";
+  const date = (value) => ZipooDates.day(parseDate(value)) || "-";
+  const dateTime = (value) => (parseDate(value) ? ZipooDates.dateTime(value) : "-");
   const ago = (value) => {
     const then = parseDate(value);
     if (!then) return "Never";

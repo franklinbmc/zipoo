@@ -267,7 +267,7 @@ try {
             $mail->setFrom($settings['from_email'], 'Zipoo System');
             $mail->addAddress($testEmail);
             $mail->Subject = 'Zipoo SMTP Test Message';
-            $mail->Body = "Hello!\n\nThis is a test email sent from your Zipoo System Settings.\nSMTP connection is functioning properly.\n\nDate: " . date('Y-m-d H:i:s');
+            $mail->Body = "Hello!\n\nThis is a test email sent from your Zipoo System Settings.\nSMTP connection is functioning properly.\n\nDate: " . date('d-m-Y H:i:s');
             $mail->send();
 
             respond(200, ['ok' => true, 'message' => 'Test email sent successfully to ' . $testEmail]);

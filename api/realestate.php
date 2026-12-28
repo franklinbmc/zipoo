@@ -7,6 +7,7 @@ require_once __DIR__ . '/realestate_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/billing_lib.php';
 require_once __DIR__ . '/wallet_lib.php';
+require_once __DIR__ . '/dates_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -1021,6 +1022,7 @@ try {
         }
 
         $math = compute_tenancy_rent_math((string) $t['start_date'], (float) $t['rate'], (string) $t['charge_type'], (float) $t['total_paid'], $t['recorded_paid_until']);
+        $expectedDate = show_date($math['expected_date']);
 
         $tenantPhone = trim((string) ($_POST['tenant_phone'] ?? $t['tenant_phone'] ?? ''));
         $tenantEmail = trim((string) ($_POST['tenant_email'] ?? $t['tenant_email'] ?? ''));
@@ -1032,7 +1034,7 @@ try {
         $smsMessage = trim((string) ($_POST['sms_message'] ?? ''));
         if ($smsMessage === '') {
             $formattedRate = number_format((float) $t['rate'], 0) . ' TZS';
-            $smsMessage = "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). Rent {$formattedRate} is expected by {$math['expected_date']}. Please make payment on time. Thank you!";
+            $smsMessage = "Dear {$t['tenant_name']}, rent reminder for {$t['property_name']} ({$t['unit_name']}). Rent {$formattedRate} is expected by {$expectedDate}. Please make payment on time. Thank you!";
         }
 
         $emailSubject = trim((string) ($_POST['email_subject'] ?? ''));
@@ -1119,7 +1121,7 @@ try {
                 <div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:18px 0;'>
                     <table style='width:100%;font-size:0.9rem;color:#334155;'>
                         <tr><td style='padding:4px 0;color:#64748b;'>Rent Amount:</td><td style='text-align:right;font-weight:700;color:#2563eb;'>{$formattedRate} (" . htmlspecialchars($t['charge_type'], ENT_QUOTES, 'UTF-8') . ")</td></tr>
-                        <tr><td style='padding:4px 0;color:#64748b;'>Expected Payment Date:</td><td style='text-align:right;font-weight:700;color:#1e293b;'>{$math['expected_date']}</td></tr>
+                        <tr><td style='padding:4px 0;color:#64748b;'>Expected Payment Date:</td><td style='text-align:right;font-weight:700;color:#1e293b;'>{$expectedDate}</td></tr>
                         <tr><td style='padding:4px 0;color:#64748b;'>Stay Duration:</td><td style='text-align:right;font-weight:600;color:#1e293b;'>{$math['stay_duration']}</td></tr>
                         <tr><td style='padding:4px 0;color:#64748b;'>Total Paid So Far:</td><td style='text-align:right;font-weight:600;color:#1e293b;'>" . number_format((float) $t['total_paid'], 0) . " TZS ({$math['periods_covered']} periods)</td></tr>
                     </table>
@@ -1131,7 +1133,7 @@ try {
                     " . htmlspecialchars($landlordContact['business_name'] ?: 'Property Management', ENT_QUOTES, 'UTF-8') . "
                 </div>
             </div>";
-            $textBody = "Rent Reminder: {$t['property_name']} ({$t['unit_name']})\nTenant: {$t['tenant_name']}\nExpected Date: {$math['expected_date']}\nAmount: {$formattedRate}\nPlease make timely payment. Thank you!";
+            $textBody = "Rent Reminder: {$t['property_name']} ({$t['unit_name']})\nTenant: {$t['tenant_name']}\nExpected Date: {$expectedDate}\nAmount: {$formattedRate}\nPlease make timely payment. Thank you!";
 
             foreach ($emailRecipients as $ercpt) {
                 $eRes = send_rent_email($smtpConfig, $ercpt['email'], $ercpt['name'], $emailSubject, $htmlBody, $textBody, (string) ($landlordContact['business_name'] ?? ''));

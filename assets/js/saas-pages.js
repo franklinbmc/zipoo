@@ -60,13 +60,12 @@
   const signupChart = (signups) => {
     const max = Math.max(1, ...signups.map((day) => day.count));
     const total = signups.reduce((sum, day) => sum + day.count, 0);
-    const short = (value) => date(value).replace(/ \d{4}$/, "");
     return h("figure", { class: "bar-chart" },
       h("figcaption", {}, `${total} new ${total === 1 ? "business" : "businesses"} in 30 days · busiest day ${total ? max : 0}`),
       h("div", { class: "bars", role: "img", "aria-label": `New businesses per day for 30 days, ${total} in total` },
-        signups.map((day) => h("span", { tabindex: "0", "data-tip": `${short(day.date)}: ${day.count}` },
+        signups.map((day) => h("span", { tabindex: "0", "data-tip": `${date(day.date)}: ${day.count}` },
           h("i", { style: `height:${(day.count / max) * 100}%` })))),
-      h("div", { class: "bar-axis" }, h("span", {}, short(signups[0].date)), h("span", {}, "Today")),
+      h("div", { class: "bar-axis" }, h("span", {}, date(signups[0].date)), h("span", {}, "Today")),
       h("details", {}, h("summary", {}, "Show as table"),
         table([["Day", (day) => date(day.date)], ["New businesses", (day) => String(day.count)]],
           signups.filter((day) => day.count).reverse(), "No signups in this period.")));

@@ -33,7 +33,7 @@ function laundry_sms_message(array $o): string
     $money = static fn(int $cents) => $currency . ' ' . number_format($cents / 100, $cents % 100 ? 2 : 0, '.', ',');
     $balance = $money(billing_cents($o['total']) - billing_cents($o['paid']));
     $ticket = ($o['ref'] ?? '') ?: 'L-' . str_pad((string) $o['id'], 5, '0', STR_PAD_LEFT);
-    $pickup = (new DateTimeImmutable($o['due_date']))->format('d M Y') . ($o['pickup_time'] ? ' ' . substr($o['pickup_time'], 0, 5) : '');
+    $pickup = (new DateTimeImmutable($o['due_date']))->format('d-m-Y') . ($o['pickup_time'] ? ' ' . substr($o['pickup_time'], 0, 5) : '');
     $details = match ((int) $o['stage']) {
         0 => "Laundry $ticket received. Pickup: $pickup. Balance: $balance."
             . (empty($o['public_token']) ? '' : ' Track: ' . laundry_track_url($o['public_token'])),

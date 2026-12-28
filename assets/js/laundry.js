@@ -10,7 +10,7 @@
   const money = (amount, currency=state.currency) => `${html(currency)} ${Number(amount).toLocaleString("en-US",{maximumFractionDigits:2})}`;
   const cents = n => Math.round(Number(n || 0)*100);
   const ticket = o => o.ref || "L-" + String(o.id).padStart(5,"0");
-  const day = date => new Date(date + "T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  const day = ZipooDates.day, when = ZipooDates.dateTime;
   const pickup = o => `${day(o.due_date)} ${html(o.pickup_time?.slice(0,5) || "")}`;
   const badge = stage => `<span class="badge s${Number(stage)}">${stages[stage]}</span>`;
   const pair = (label, value) => `<div class="pair"><span>${label}</span><strong>${value}</strong></div>`;
@@ -122,7 +122,7 @@
       return `<button class="columns ticket" data-id="${o.id}">
         <span class="who"><strong>${html(o.customer)}</strong><span class="ref">${html(ticket(o))} <small>${html(o.phone)}</small></span></span>
         <span>${html(o.garments)}${o.rack ? ` <small>Rack ${html(o.rack)}</small>`:""}</span>
-        <span class="${+o.overdue?"danger":""}" title="${+o.overdue?"Overdue":"Pickup"}"><span class="long">${pickup(o)}</span><span class="short">${day(o.due_date).replace(/ \d{4}$/,"")}</span></span>
+        <span class="${+o.overdue?"danger":""}" title="${+o.overdue?"Overdue":"Pickup"}"><span class="long">${pickup(o)}</span><span class="short">${day(o.due_date)}</span></span>
         ${badge(o.stage)}
         <span>${+o.stage===4?"—":`<strong>${due ? money(due/100,o.currency).replace(/^(\S+ )/,'<span class="long">$1</span>') : +o.total ? "Paid" : "Unpriced"}</strong> <small>of ${money(o.total,o.currency)}</small>`}</span>
       </button>`;
@@ -526,16 +526,16 @@
       <label>Receive into<select name="account">${accountOptions()}</select></label></div>
       ${referenceField}`;
   }
-  // Dates are typed and shown as dd/mm/yyyy, whatever the device's own format is.
-  const dmy = iso => iso ? iso.split("-").reverse().join("/") : "";
+  // Dates are typed and shown as dd-mm-yyyy, whatever the device's own format is.
+  const dmy = iso => iso ? iso.split("-").reverse().join("-") : "";
   const isoDate = text => {
-    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim());
+    const m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(text.trim());
     if (!m) return "";
     const iso = `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
     const date = new Date(iso + "T00:00:00Z");
     return !Number.isNaN(+date) && date.toISOString().startsWith(iso) ? iso : "";
   };
-  // "dd/mm/yyyy hh:mm" to its date and time, or null when either part is not real.
+  // "dd-mm-yyyy hh:mm" to its date and time, or null when either part is not real.
   const pickupAt = text => {
     const m = /^(\S+) +(\d{1,2}):(\d{2})$/.exec(text.trim());
     if (!m || !isoDate(m[1]) || +m[2] > 23 || +m[3] > 59) return null;
@@ -547,8 +547,8 @@
       edited();
       // Add the separators while digits are typed.
       if(e?.inputType?.startsWith("insert")) input.value=input.value
-        .replace(/^(\d{2})(\d)$/,"$1/$2").replace(/^(\d{2}\/\d{2})(\d)$/,"$1/$2")
-        .replace(/^(\d{2}\/\d{2}\/\d{4})(\d)$/,"$1 $2").replace(/^(\d{2}\/\d{2}\/\d{4} \d{2})(\d)$/,"$1:$2");
+        .replace(/^(\d{2})(\d)$/,"$1-$2").replace(/^(\d{2}[-/]\d{2})(\d)$/,"$1-$2")
+        .replace(/^(\d{2}[-/]\d{2}[-/]\d{4})(\d)$/,"$1 $2").replace(/^(\d{2}[-/]\d{2}[-/]\d{4} \d{2})(\d)$/,"$1:$2");
       const at=pickupAt(input.value);
       picker.value=at ? `${at.due}T${at.time}` : "";
       input.setCustomValidity("");
@@ -676,7 +676,7 @@
       ${order ? "" : `<button type="button" class="summary-row" id="pickup-open" aria-expanded="false" aria-controls="pickup-fields"><span id="pickup-summary"></span><strong>Change</strong></button>`}
       <div id="pickup-fields" class="stack"${order ? "" : " hidden"}>
       <div id="due-single"><label>Pickup date and time<span class="date-field">
-        <input name="dueText" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(dueDate)} ${dueTime}">
+        <input name="dueText" inputmode="numeric" placeholder="dd-mm-yyyy hh:mm" maxlength="16" autocomplete="off" required value="${dmy(dueDate)} ${dueTime}">
         <input type="datetime-local" id="due-picker" aria-label="Choose pickup date and time" value="${dueDate}T${dueTime}">
         ${CALENDAR}</span></label></div>
       <div id="due-split" class="stack" hidden></div>
@@ -762,7 +762,7 @@
       box.innerHTML=split.map(g=>{
         const value=typed.get(g.id) ?? `${dmy(pickupDate(g.days))} ${set.time}`, at=pickupAt(value);
         return `<label>${html(g.name)} pickup<span class="date-field">
-          <input data-due="${html(g.id)}" inputmode="numeric" placeholder="dd/mm/yyyy hh:mm" maxlength="16" autocomplete="off" required value="${html(value)}">
+          <input data-due="${html(g.id)}" inputmode="numeric" placeholder="dd-mm-yyyy hh:mm" maxlength="16" autocomplete="off" required value="${html(value)}">
           <input type="datetime-local" class="due-picker" aria-label="Choose ${html(g.name)} pickup" value="${at ? `${at.due}T${at.time}` : ""}">${CALENDAR}</span></label>`;
       }).join("");
       box.querySelectorAll("[data-due]").forEach(input=>wireDate(input, input.nextElementSibling, ()=>setTimeout(()=>typed.set(input.dataset.due,input.value))));
@@ -873,7 +873,7 @@
       if(!data.customer) return error(new Error("Choose a customer."));
       if(!lines.children.length) return error(new Error("Add at least one garment."));
       data.sms_enabled = form.elements.sms_enabled.checked;
-      const invalid=input=>{ input.setCustomValidity("Enter the date and time as dd/mm/yyyy hh:mm."); input.reportValidity(); };
+      const invalid=input=>{ input.setCustomValidity("Enter the date and time as dd-mm-yyyy hh:mm."); input.reportValidity(); };
       const whole={...data,action:order?"edit":"create",id:o.id,revision:o.revision,key:requestKey};
       if(!split){
         if(!data.due) return invalid(dueText);
@@ -935,8 +935,8 @@
         <p>${html(line.garment)} ${line.unit==="kg"?`${+line.qty} kg`:""} · ${html(line.service)}</p>
         <p>${html(line.details)}</p><p>${pickup(o)} · ${html(o.rack)}</p></div>`).join("");
     }).join("") : `<h2>${html(state.name)}</h2><h3>Laundry · ${ticket(o)}</h3>
-      <p>Received ${html(o.created_at)}</p>${receipt(o)}
-      ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(e.created_at)} · ${html(e.account||"Wallet")} · ${money(e.amount,o.currency)}</p>`).join("")}
+      <p>Received ${html(when(o.created_at))}</p>${receipt(o)}
+      ${o.events.filter(e=>+e.amount).map(e=>`<p>${html(when(e.created_at))} · ${html(e.account||"Wallet")} · ${money(e.amount,o.currency)}</p>`).join("")}
       ${o.qr?`<div class="track"><img src="${html(o.qr)}" alt="QR code"><br><small>Scan to check your order status<br>${html(o.track)}</small></div>`:""}
       <div class="tag">Bring this ticket when collecting your order.</div>`;
     // The QR picture must be ready before the print window takes the page.
@@ -996,7 +996,7 @@
       const tone = n.status === "accepted" ? "green" : retry || n.status==="unknown" ? "danger" : "muted";
       return `<div class="sms-row">
         <details><summary>${stages[n.milestone]} · <span class="${tone}">${html(labels[n.status] || n.status)}</span></summary>
-        <small>${html(n.updated_at)} · ${html(n.recipient || "No recipient")}</small>
+        <small>${html(when(n.updated_at))} · ${html(n.recipient || "No recipient")}</small>
         <p>${html(n.message)}</p>
         ${n.provider_id ? "<small>Gateway reference: "+html(n.provider_id)+"</small>" : ""}</details>
         ${retry ? '<button class="link" data-sms="'+n.id+'">Retry SMS</button>' : ""}
@@ -1079,7 +1079,7 @@
       <h3>Order history</h3>
       ${o.events.map(e=>`<div class="row"><strong>${html(e.description)}</strong>
         ${+e.amount ? `${pair(html(e.account||"Wallet"),money(e.amount,o.currency))}<small>${html(e.reference||"")}</small>`:""}
-        <small>${html(e.created_at)} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(o.created_at)}</small>`}
+        <small>${html(when(e.created_at))} · ${html(e.full_name||"Staff")}</small></div>`).join("")||`<small>Received ${html(when(o.created_at))}</small>`}
       ${open && state.admin?`<button class="danger" id="cancel">Cancel order</button>`:""}
     </div>`, true);
     back=returnTo;
