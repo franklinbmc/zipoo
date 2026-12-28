@@ -69,6 +69,7 @@ function property_payload(array $row): array
         'status' => (string) ($row['status'] ?? 'active'),
         'units_count' => (int) ($row['units_count'] ?? 0),
         'occupied_count' => (int) ($row['occupied_count'] ?? 0),
+        'collected_month' => (float) ($row['collected_month'] ?? 0),
         'created_at' => (string) ($row['created_at'] ?? ''),
     ];
 }
@@ -109,7 +110,9 @@ function load_properties(PDO $pdo, int $businessId, bool $archived = false): arr
     $stmt = $pdo->prepare(
         'SELECT p.*,
                 (SELECT COUNT(*) FROM tbl_property_units u WHERE u.property_id = p.id AND u.status <> "inactive") AS units_count,
-                (SELECT COUNT(*) FROM tbl_property_units u WHERE u.property_id = p.id AND u.status = "occupied") AS occupied_count
+                (SELECT COUNT(*) FROM tbl_property_units u WHERE u.property_id = p.id AND u.status = "occupied") AS occupied_count,
+                (SELECT COALESCE(SUM(r.amount), 0) FROM tbl_rent_payments r WHERE r.property_id = p.id AND r.business_id = p.business_id
+                    AND YEAR(r.paid_date) = YEAR(CURDATE()) AND MONTH(r.paid_date) = MONTH(CURDATE())) AS collected_month
          FROM tbl_properties p
          WHERE p.business_id = :bid AND p.status = :status
          ORDER BY p.name ASC'

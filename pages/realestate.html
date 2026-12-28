@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=181">
-  <script src="/assets/js/offline.js?v=11"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=182">
+  <script src="/assets/js/offline.js?v=12"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -204,28 +204,40 @@
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
         </button>
         <h2 data-property-detail-name>Property</h2>
-        <button class="icon-button" type="button" data-open-create-unit aria-label="Add unit">
-          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 112v288M112 256h288" /></svg>
-        </button>
+        <div class="re-menu" data-re-menu data-prop-menu>
+          <button class="icon-button" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-re-menu-toggle>
+            <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 120v.1M256 256v.1M256 392v.1" /></svg>
+          </button>
+          <div class="re-menu-list" role="menu" hidden>
+            <button type="button" role="menuitem" data-prop-edit>Edit property</button>
+            <button type="button" role="menuitem" data-open-create-unit>Add unit</button>
+            <button type="button" role="menuitem" class="danger" data-prop-delete>Remove property</button>
+          </div>
+        </div>
       </header>
       <div class="fullscreen-body re-screen">
-        <div class="re-head">
-          <p data-property-detail-meta>-</p>
-          <button class="btn btn-outline btn-sm" type="button" data-prop-edit>Edit</button>
-        </div>
-        <section>
-          <h3 class="re-title">Units</h3>
-          <div class="re-lines" data-units-list></div>
-          <div class="re-empty" hidden data-units-empty>
-            <p>No units yet. Add the rooms, apartments or shops you rent out.</p>
-            <button class="btn btn-primary btn-sm" type="button" data-open-create-unit>Add Unit</button>
+        <div class="re-head"><p data-property-detail-meta>-</p></div>
+        <section class="stock-kpi-grid re-stats" aria-label="Property summary" data-property-stats></section>
+        <div class="re-split">
+          <div>
+            <section>
+              <h3 class="re-title">Units</h3>
+              <div class="re-lines" data-units-list></div>
+              <div class="re-empty" hidden data-units-empty>
+                <p>No units yet. Add the rooms, apartments or shops you rent out.</p>
+                <button class="btn btn-primary btn-sm" type="button" data-open-create-unit>Add Unit</button>
+              </div>
+            </section>
+            <details class="re-archive" hidden data-archived-units>
+              <summary>Archived units (<span data-archived-units-count>0</span>)</summary>
+              <div class="re-lines" data-archived-units-list></div>
+            </details>
           </div>
-        </section>
-        <details class="re-archive" hidden data-archived-units>
-          <summary>Archived units (<span data-archived-units-count>0</span>)</summary>
-          <div class="re-lines" data-archived-units-list></div>
-        </details>
-        <button class="re-quiet-danger" type="button" data-prop-delete>Remove this property</button>
+          <section>
+            <h3 class="re-title">Property details</h3>
+            <dl class="re-details" data-property-details></dl>
+          </section>
+        </div>
       </div>
     </section>
   </div>
@@ -238,14 +250,15 @@
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
         </button>
         <h2 id="re-unit-name" data-unit-name>Unit</h2>
-        <div class="re-menu" data-unit-menu>
-          <button class="icon-button" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-unit-menu-toggle>
+        <div class="re-menu" data-re-menu data-unit-menu>
+          <button class="icon-button" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-re-menu-toggle>
             <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 120v.1M256 256v.1M256 392v.1" /></svg>
           </button>
-          <div class="re-menu-list" role="menu" hidden data-unit-menu-list>
+          <div class="re-menu-list" role="menu" hidden>
             <button type="button" role="menuitem" data-unit-edit>Edit unit</button>
             <button type="button" role="menuitem" data-unit-extra="utilities">Utilities &amp; accounts</button>
             <button type="button" role="menuitem" data-unit-extra="amenities">Amenities</button>
+            <button type="button" role="menuitem" class="danger" data-unit-delete>Remove unit</button>
           </div>
         </div>
       </header>
@@ -830,6 +843,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=225" defer></script>
+  <script src="/assets/js/app.js?v=226" defer></script>
 </body>
 </html>

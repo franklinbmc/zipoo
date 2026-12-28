@@ -8664,8 +8664,6 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-details dd { margin: 0; color: var(--color-navy); font-size: 0.9rem; font-weight: 700; overflow-wrap: anywhere; text-align: right; }
 .re-empty { margin: 0; padding: 24px 16px; border: 1px dashed var(--color-line); border-radius: 12px; color: var(--color-muted); font-size: 0.88rem; text-align: center; }
 .re-empty p { margin: 0 0 12px; }
-.re-hint { margin: 12px 0 0; color: var(--color-muted); font-size: 0.82rem; text-align: center; }
-.re-quiet-danger { justify-self: center; display: block; min-height: 44px; margin: 4px auto 0; padding: 8px 14px; border: 0; background: none; color: var(--color-danger); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
 .re-archive summary { padding: 10px 2px; color: var(--color-muted); font-size: 0.88rem; font-weight: 700; cursor: pointer; }
 @media (max-width: 640px) {
   [data-realestate-page] .stock-kpi-grid { grid-template-columns: 1fr 1fr; }
@@ -8697,6 +8695,21 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-menu-list button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--color-navy); font: inherit; font-size: 0.92rem; text-align: left; cursor: pointer; }
 .re-menu-list button:hover,
 .re-menu-list button:focus-visible { background: rgba(20, 119, 255, 0.08); }
+.re-menu-list button.danger { color: var(--color-danger); }
+.stock-kpi-grid.re-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; margin: 0; }
+@media (min-width: 768px) {
+  .stock-kpi-grid.re-stats { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+}
+.re-stats[hidden] { display: none; }
+.re-stats .stock-kpi-card { gap: 6px; min-width: 0; }
+.re-stats small { color: var(--color-muted); font-size: 0.78rem; }
+.re-bar { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--color-line); }
+.re-bar i { display: block; height: 100%; border-radius: inherit; background: var(--color-blue); }
+.re-split { display: grid; gap: 20px; align-items: start; }
+.re-split > * { min-width: 0; }
+@media (min-width: 900px) {
+  .re-split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
 .re-extra { display: grid; gap: 10px; }
 .re-extra > p { margin: 0; color: var(--color-muted); font-size: 0.88rem; }
 .re-details + .re-title,

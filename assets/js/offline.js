@@ -822,6 +822,13 @@
     }
     return d;
   };
+  // Rent collected this month on the payment's own property. Payments of other months do not count.
+  const bumpPropertyRent = (d, payment, sign) => {
+    const ten = (d.tenancies || []).find((x) => String(x.id) === String(payment.tenancy_id));
+    const p = ten && (d.properties || []).find((x) => String(x.id) === String(ten.property_id));
+    if (!p || String(payment.paid_date).slice(0, 7) !== sqlNow().slice(0, 7)) return;
+    p.collected_month = Math.max(0, round2(num(p.collected_month) + sign * payment.amount));
+  };
   PATCH["realestate.rent_payment_create"] = (d, op, u, gep) => {
     const pmt = clone(op.derived.payment);
     if (gep === "accounts") {
@@ -845,6 +852,7 @@
       const ten = d.tenancies.find((x) => String(x.id) === String(pmt.tenancy_id));
       if (ten) ten.total_paid = round2(num(ten.total_paid) + pmt.amount);
     }
+    bumpPropertyRent(d, pmt, 1);
     if (d.tenancy && String(d.tenancy.id) === String(pmt.tenancy_id)) {
       d.tenancy.payments = d.tenancy.payments || [];
       if (!d.tenancy.payments.some((x) => String(x.id) === String(pmt.id))) d.tenancy.payments.unshift(pmt);
@@ -879,6 +887,7 @@
       const ten = d.tenancies.find((x) => String(x.id) === String(deleted.tenancy_id));
       if (ten) ten.total_paid = Math.max(0, round2(num(ten.total_paid) - deleted.amount));
     }
+    if (deleted) bumpPropertyRent(d, deleted, -1);
     if (deleted && d.summary) {
       d.summary.rent_collected_month = Math.max(0, round2(num(d.summary.rent_collected_month) - deleted.amount));
     }

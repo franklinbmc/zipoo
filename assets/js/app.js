@@ -11048,7 +11048,7 @@ const setupRealEstatePage = () => {
       </div>`;
   };
 
-  const unitDetailsHtml = (u, tenancy) => {
+  const unitDetailsHtml = (u) => {
     const utils = (Array.isArray(u.utilities) ? u.utilities : []).filter((x) => x && x.name && x.value);
     const amens = (Array.isArray(u.amenities) ? u.amenities : []).filter(Boolean);
     const list = (rows) => `<dl class="re-details">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
@@ -11059,11 +11059,7 @@ const setupRealEstatePage = () => {
     // Added from the menu at the top, and shown only once there is something to show.
     const extras = (utils.length ? `<h3 class="re-title">Utilities &amp; accounts</h3>${list(utils.map((x) => [x.name, x.value]))}` : "")
       + (amens.length ? `<h3 class="re-title">Amenities</h3><ul class="re-amenities">${amens.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "");
-    const used = unitTenancies(u.id).length > 0;
-    const remove = u.status === "inactive" ? "" : (tenancy
-      ? '<p class="re-hint">To archive this unit, end the tenancy first.</p>'
-      : `<button type="button" class="re-quiet-danger" data-unit-delete="${u.id}">${used ? "Archive this unit" : "Delete this unit"}</button>`);
-    return `${list(rows)}${extras}${remove}`;
+    return `${list(rows)}${extras}`;
   };
 
   const renderUnitScreen = () => {
@@ -11075,12 +11071,15 @@ const setupRealEstatePage = () => {
     const old = tenancies.filter((t) => t.status !== "active");
     const payments = (unitPayments || paymentsCache).filter((p) => tenancies.some((t) => sameId(t.id, p.tenancy_id)));
 
-    document.querySelector("[data-unit-name]").textContent = u.name;
+    document.querySelector("[data-unit-name]").textContent = `${u.name} - Unit`;
     document.querySelector("[data-unit-meta]").textContent = `${u.property_name || currentProperty?.name || "Property"} • ${fmt(u.rate)}${chargeLabel(u.charge_type)}`;
     const badge = document.querySelector("[data-unit-status]");
     badge.textContent = archived ? "Archived" : (tenancy ? "Occupied" : "Vacant");
     badge.className = `badge-stock ${archived ? "out-of-stock" : (tenancy ? "in-stock" : "low-stock")}`;
     document.querySelector("[data-unit-menu]").style.visibility = archived ? "hidden" : "";
+    const removeItem = document.querySelector("[data-unit-menu] [data-unit-delete]");
+    removeItem.dataset.unitDelete = u.id;
+    setRemoveLabel(removeItem, tenancies.length > 0, "unit");
     unitTenantEl.innerHTML = unitTenantHtml(u, tenancy);
 
     const counts = { tenants: old.length, payments: payments.length };
@@ -11091,7 +11090,7 @@ const setupRealEstatePage = () => {
       if (key === unitTab) unitPanel.setAttribute("aria-labelledby", tab.id);
     });
     if (unitTab === "details") {
-      unitPanel.innerHTML = unitDetailsHtml(u, tenancy);
+      unitPanel.innerHTML = unitDetailsHtml(u);
     } else if (unitTab === "tenants") {
       unitPanel.innerHTML = old.length ? `<div class="re-lines">${old.map((t) => {
         const owed = computeRentMath(t).balance;
@@ -11143,12 +11142,67 @@ const setupRealEstatePage = () => {
     return api({ body: b });
   };
 
+  // Property screen: the numbers at the top and the details beside the units.
+  const PROPERTY_TYPES = { residential: "Residential", apartment: "Apartment block", house: "House", commercial: "Commercial", land: "Land / Plot", other: "Other" };
+  const renderPropertyOverview = (p) => {
+    const stats = document.querySelector("[data-property-stats]");
+    const details = document.querySelector("[data-property-details]");
+    if (!stats || !details) return;
+    const today = new Date();
+    const monthDays = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+    const perMonth = (x) => (x.charge_type === "daily" ? x.rate * monthDays : x.rate);
+    const sum = (list, value) => list.reduce((total, x) => total + (Number(value(x)) || 0), 0);
+    const tenancies = tenancyCache.filter((t) => sameId(t.property_id, p.id)).map((t) => ({ t, math: computeRentMath(t) }));
+    const active = tenancies.filter(({ t }) => t.status === "active");
+    const owing = tenancies.filter(({ math }) => math.balance > 0);
+    const gone = owing.filter(({ t }) => t.status !== "active").length;
+    const owed = sum(owing, ({ math }) => math.balance);
+    const total = p.units.length;
+    const occupied = p.units.filter((u) => currentTenancyOf(u.id)).length;
+    const vacant = p.units.filter((u) => !currentTenancyOf(u.id));
+    const percent = total ? Math.round((occupied / total) * 100) : 0;
+    const rent = sum(active, ({ t }) => perMonth(t));
+    const card = (label, value, note, extra = "", cls = "") => `
+      <div class="stock-kpi-card ${cls}"><span class="kpi-label">${label}</span><strong class="kpi-val">${value}</strong>${extra}<small>${note}</small></div>`;
+    stats.hidden = !total && !tenancies.length;
+    stats.innerHTML = [
+      card("Occupied", `${occupied} / ${total}`, vacant.length ? `${percent}% full, ${vacant.length} vacant` : "Fully occupied",
+        `<span class="re-bar" aria-hidden="true"><i style="width:${percent}%"></i></span>`),
+      card("Rent per month", fmt(rent), vacant.length ? `${fmt(rent + sum(vacant, perMonth))} when full` : "All units rented"),
+      card("Collected this month", p.collected_month === undefined ? "—" : fmt(p.collected_month), today.toLocaleDateString(getSavedLanguage() === "sw" ? "sw" : "en-GB", { month: "long", year: "numeric" })),
+      card("Rent owed", fmt(owed), owing.length ? `${owing.length} tenant${owing.length === 1 ? "" : "s"}${gone ? `, ${gone} moved out` : ""}` : "Nothing owed", "", owed > 0 ? "alert" : ""),
+    ].join("");
+
+    const next = active.filter(({ math }) => math.expectedDate && math.daysDiff >= 0).sort((a, b) => a.math.daysDiff - b.math.daysDiff)[0];
+    const ending = active.filter(({ t }) => leaseInfo(t)?.soon).length;
+    details.innerHTML = [
+      ["Type", PROPERTY_TYPES[p.type] || p.type],
+      ["Location", p.location || "Not set"],
+      ["Current tenants", active.length],
+      ["Next rent due", next ? `${next.math.expectedDateFormatted} • ${next.t.tenant_name}` : ""],
+      ["Leases to renew", ending || ""],
+      ["Rent collected so far", fmt(sum(tenancies, ({ t }) => t.total_paid))],
+      ["Added on", p.created_at ? formatDate(p.created_at.slice(0, 10)) : ""],
+      ["Notes", p.notes],
+    ].filter(([, value]) => value !== "" && value != null).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(String(v))}</dd></div>`).join("");
+  };
+
+  // Anything ever rented is archived, so its tenants and payments stay. The rest is deleted for good.
+  const setRemoveLabel = (item, used, what) => {
+    delete item.dataset.i18nAutoText;
+    item.textContent = `${used ? "Archive" : "Remove"} ${what}`;
+  };
   const openPropertyDetail = (id) => {
     const property = propertyCache.find((p) => sameId(p.id, id));
     if (!property) { closeWorkspace(propertyDetailWorkspace); return; }
     currentProperty = { ...property, units: allUnits.filter((u) => sameId(u.property_id, id)) };
-    if (propertyDetailName) propertyDetailName.textContent = property.name;
-    if (propertyDetailMeta) propertyDetailMeta.textContent = ["Property", property.location, unitsText(property)].filter(Boolean).join(" • ");
+    if (propertyDetailName) propertyDetailName.textContent = `${property.name} - Property`;
+    if (propertyDetailMeta) {
+      propertyDetailMeta.textContent = property.location || "";
+      propertyDetailMeta.parentElement.hidden = !property.location;
+    }
+    setRemoveLabel(document.querySelector("[data-prop-menu] [data-prop-delete]"), tenancyCache.some((t) => sameId(t.property_id, id)), "property");
+    renderPropertyOverview(currentProperty);
     renderUnits(currentProperty.units);
     if (propertyDetailWorkspace) propertyDetailWorkspace.hidden = false;
   };
@@ -11586,7 +11640,14 @@ const setupRealEstatePage = () => {
   document.querySelector("[data-prop-edit]")?.addEventListener("click", () => currentProperty && openPropertyForm(currentProperty));
   document.querySelector("[data-prop-delete]")?.addEventListener("click", async () => {
     if (!currentProperty) return;
-    const ok = await showConfirmModal({ title: "Remove property", message: `Remove "${currentProperty.name}" and its units? If it was ever rented it goes to Archived properties, where you can restore it. If not, it is deleted for good.`, confirmLabel: "Remove", danger: true });
+    // The server refuses this too, but offline that answer would only come after syncing.
+    const living = tenancyCache.filter((t) => t.status === "active" && sameId(t.property_id, currentProperty.id)).length;
+    const used = tenancyCache.some((t) => sameId(t.property_id, currentProperty.id));
+    if (living) {
+      await showAppModal("Archive property", `${living} tenant${living === 1 ? " is" : "s are"} still renting in "${currentProperty.name}". End ${living === 1 ? "that tenancy" : "those tenancies"} first, then archive the property.`);
+      return;
+    }
+    const ok = await showConfirmModal({ title: used ? "Archive property" : "Remove property", message: used ? `Archive "${currentProperty.name}" and its units? Its tenants and payments are kept, and you can restore it later. Units that were never rented are deleted for good.` : `Remove "${currentProperty.name}" and its units? It was never rented, so it is deleted for good.`, confirmLabel: used ? "Archive" : "Remove", danger: true });
     if (!ok) return;
     try {
       const b = new FormData(); b.set("action", "property_delete"); b.set("property_id", String(currentProperty.id));
@@ -11617,22 +11678,21 @@ const setupRealEstatePage = () => {
     openUnitScreen(row.dataset.leaseOpen);
   });
 
-  // Unit menu (three dots)
-  const unitMenuList = document.querySelector("[data-unit-menu-list]");
-  const unitMenuToggle = document.querySelector("[data-unit-menu-toggle]");
-  const showUnitMenu = (open) => {
-    if (!unitMenuList) return;
-    unitMenuList.hidden = !open;
-    unitMenuToggle.setAttribute("aria-expanded", String(open));
-    if (open) unitMenuList.querySelector("button").focus();
+  // Three-dot menus, on the property and unit screens
+  const reMenus = [...document.querySelectorAll("[data-re-menu]")].map((box) => ({ toggle: box.querySelector("[data-re-menu-toggle]"), list: box.querySelector("[role=menu]") }));
+  const showMenu = ({ toggle, list }, open) => {
+    list.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) list.querySelector("button").focus();
   };
-  document.addEventListener("click", (e) => showUnitMenu(!!e.target.closest("[data-unit-menu-toggle]") && unitMenuList?.hidden));
-  unitMenuList?.addEventListener("keydown", (e) => {
-    const items = [...unitMenuList.querySelectorAll("button")];
+  // Any click closes an open menu. A click on its own button opens it.
+  document.addEventListener("click", (e) => reMenus.forEach((menu) => showMenu(menu, menu.toggle.contains(e.target) && menu.list.hidden)));
+  reMenus.forEach((menu) => menu.list.addEventListener("keydown", (e) => {
+    const items = [...menu.list.querySelectorAll("button")];
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step) { e.preventDefault(); items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus(); }
-    if (e.key === "Escape") { e.stopPropagation(); showUnitMenu(false); unitMenuToggle.focus(); }
-  });
+    if (e.key === "Escape") { e.stopPropagation(); showMenu(menu, false); menu.toggle.focus(); }
+  }));
 
   // Utilities and accounts, or amenities, of one unit
   const unitExtraModal = document.querySelector("[data-unit-extra-modal]");
@@ -11723,10 +11783,15 @@ const setupRealEstatePage = () => {
         await loadAll();
       } else if (data.unitDelete) {
         const used = unitTenancies(u.id).length > 0;
+        const tenant = currentTenancyOf(u.id);
+        if (tenant) {
+          await showAppModal("Archive unit", `${tenant.tenant_name} is still renting "${u.name}". End the tenancy first, then archive the unit.`);
+          return;
+        }
         const ok = await showConfirmModal({
-          title: used ? "Archive unit" : "Delete unit",
-          message: used ? `Archive "${u.name}"? Its tenants and payments are kept, and you can restore it later.` : `Delete "${u.name}"? It was never rented, so nothing is kept.`,
-          confirmLabel: used ? "Archive" : "Delete", danger: true,
+          title: used ? "Archive unit" : "Remove unit",
+          message: used ? `Archive "${u.name}"? Its tenants and payments are kept, and you can restore it later.` : `Remove "${u.name}"? It was never rented, so it is deleted for good.`,
+          confirmLabel: used ? "Archive" : "Remove", danger: true,
         });
         if (!ok) return;
         await postAction({ action: "unit_delete", unit_id: data.unitDelete });
@@ -13245,7 +13310,7 @@ const ACCESS_RULES = [
   ['[data-acc-deposit], [data-acc-withdraw]', "bank_cash.manage"],
   ['[data-open-create-account], [data-acc-transfer], [data-acc-edit], [data-acc-setdefault], [data-acc-delete]', "owner"],
   // Rentals
-  [`[data-open-create-property], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-menu], [data-unit-delete],
+  [`[data-open-create-property], [data-prop-menu], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-menu], [data-unit-delete],
     [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
     [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
   // Settings, with the headings of groups that would be left empty
