@@ -24,7 +24,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=186">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=187">
   <script src="/assets/js/offline.js?v=14"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
@@ -123,7 +123,7 @@
 
       <section class="re-section" style="margin-top:20px;" data-terms-section>
         <h2 style="font-size:1.1rem;font-weight:900;color:var(--color-navy);margin:0 0 12px;">Rent contracts</h2>
-        <button type="button" class="btn btn-outline full" data-terms-edit>Edit contract terms</button>
+        <button type="button" class="btn btn-outline full" data-terms-edit>Edit contract</button>
       </section>
     </main>
   </div>
@@ -562,7 +562,7 @@
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
         </button>
         <h2 id="re-receipt-title" data-receipt-title>Rent receipt</h2>
-        <button class="icon-button" type="button" data-terms-edit data-receipt-terms aria-label="Edit contract terms" title="Edit contract terms">
+        <button class="icon-button" type="button" data-terms-edit data-receipt-terms aria-label="Edit contract" title="Edit contract">
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M352 80l80 80L176 416l-104 24 24-104z" /></svg>
         </button>
       </header>
@@ -727,18 +727,44 @@
         <button class="icon-button" type="button" data-terms-close aria-label="Close">
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
         </button>
-        <h2 id="re-terms-title">Contract terms</h2>
+        <h2 id="re-terms-title">Edit contract</h2>
         <span class="topbar-spacer" aria-hidden="true"></span>
       </header>
       <form class="fullscreen-body" data-terms-form novalidate>
-        <p style="margin:0;color:var(--color-muted);font-size:0.9rem;">These terms print on every rent contract, including old ones you print again. Copies already signed do not change.</p>
+        <div class="re-chips re-chips-2" data-terms-scopes hidden>
+          <button type="button" class="btn btn-outline btn-sm" data-terms-scope="tenant">This tenant only</button>
+          <button type="button" class="btn btn-outline btn-sm" data-terms-scope="all">All contracts</button>
+        </div>
+        <p data-terms-tenant style="margin:0;color:var(--color-navy);font-weight:700;" hidden></p>
+        <p data-terms-info style="margin:0;color:var(--color-muted);font-size:0.9rem;"></p>
+        <label class="form-field">
+          <span>Title</span>
+          <input type="text" name="title" maxlength="80">
+        </label>
+        <label class="form-field">
+          <span>Under the title</span>
+          <textarea name="heading" rows="2" maxlength="300" class="re-contract-text"></textarea>
+        </label>
+        <label class="form-field">
+          <span>Owner (Landlord) name</span>
+          <input type="text" name="owner" maxlength="160" autocomplete="off">
+        </label>
+        <label class="form-field">
+          <span>Owner phone</span>
+          <input type="text" inputmode="tel" name="owner_phone" maxlength="60" autocomplete="off">
+        </label>
+        <label class="form-field">
+          <span>Opening paragraph</span>
+          <textarea name="intro" rows="9" maxlength="3000" class="re-contract-text"></textarea>
+        </label>
+        <p style="margin:-4px 0 0;color:var(--color-muted);font-size:0.85rem;">Words in { } are filled in for each tenant. You can use <span translate="no" data-no-translate>{date} {owner} {owner phone} {tenant} {tenant phone} {premises} {property} {unit} {period} {rent} {deposit}</span></p>
         <label class="form-field">
           <span>Terms, one on each line</span>
-          <textarea name="terms" rows="16" maxlength="9000" style="padding:12px;line-height:1.5;resize:vertical;"></textarea>
+          <textarea name="terms" rows="14" maxlength="9000" class="re-contract-text"></textarea>
         </label>
-        <p style="margin:-4px 0 0;color:var(--color-muted);font-size:0.85rem;">Numbers are added for you. The names, dates, rent and signatures are filled in automatically.</p>
+        <p style="margin:-4px 0 0;color:var(--color-muted);font-size:0.85rem;">Terms are numbered for you. Payments, dates, rent and deposit come from your records. Leave a box empty to go back to its usual wording.</p>
         <p class="inline-error" hidden data-terms-error></p>
-        <button class="btn btn-primary full" type="submit" data-terms-submit>Save terms</button>
+        <button class="btn btn-primary full" type="submit" data-terms-submit>Save</button>
         <button class="btn btn-outline full" type="button" data-terms-standard>Put back the standard terms</button>
       </form>
     </section>
@@ -995,6 +1021,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=230" defer></script>
+  <script src="/assets/js/app.js?v=231" defer></script>
 </body>
 </html>

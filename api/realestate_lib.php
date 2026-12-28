@@ -223,6 +223,13 @@ function rent_period_word(string $chargeType): string
 }
 
 /** Self-heals the rent changes column on tbl_tenancies: a JSON list of {from, rate, set}. The rate column stays the first rent. */
+function ensure_tenancy_contract_column(PDO $pdo): void
+{
+    // Contract wording agreed with one tenant, as JSON. NULL means the business's wording applies.
+    if (!$pdo->query("SHOW COLUMNS FROM tbl_tenancies LIKE 'contract_text'")->fetchAll()) {
+        $pdo->exec('ALTER TABLE tbl_tenancies ADD COLUMN contract_text TEXT NULL');
+    }
+}
 function ensure_rent_changes_column(PDO $pdo): void
 {
     if (!$pdo->query("SHOW COLUMNS FROM tbl_tenancies LIKE 'rate_changes'")->fetchAll()) {

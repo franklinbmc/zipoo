@@ -12600,37 +12600,70 @@ const setupRealEstatePage = () => {
     if (run === receiptRun) send.disabled = false;
   });
 
-  // The terms printed on every rent contract. Admins only.
+  // The wording of rent contracts, for all of them or for one tenant. Admins only.
   const termsModal = document.querySelector("[data-terms-modal]");
   const termsForm = document.querySelector("[data-terms-form]");
   const termsError = document.querySelector("[data-terms-error]");
   const termsButtons = [document.querySelector("[data-terms-submit]"), document.querySelector("[data-terms-standard]")];
-  let standardTerms = "";
+  const termsFields = termsForm ? ["title", "heading", "owner", "owner_phone", "intro", "terms"].map((name) => termsForm.elements[name]) : [];
+  const fillTerms = (text) => termsFields.forEach((field) => { field.value = text?.[field.name] || ""; });
+  const typedTerms = () => Object.fromEntries(termsFields.map((field) => [field.name, field.value]));
+  // What each scope says now, and the wording its second button puts back.
+  let terms = null;
+  let termsScope = "all";
+  const showTerms = (scope) => {
+    termsScope = scope;
+    const one = scope === "tenant";
+    document.querySelectorAll("[data-terms-scope]").forEach((b) => { b.classList.toggle("active", b.dataset.termsScope === scope); b.setAttribute("aria-pressed", String(b.dataset.termsScope === scope)); });
+    const who = document.querySelector("[data-terms-tenant]");
+    who.hidden = !one;
+    who.textContent = one ? `${terms.name} • ${terms.unit}` : "";
+    document.querySelector("[data-terms-info]").textContent = one
+      ? (terms.own ? "This tenant has their own contract wording. Changes here do not touch other contracts." : "This tenant uses the wording for all contracts. Changes here are for this tenant only.")
+      : "This prints on every rent contract, except where a tenant has their own wording. Old contracts you print again change too, but signed copies do not.";
+    fillTerms(terms.text[scope]);
+    termsButtons[0].textContent = one ? "Save for this tenant" : "Save for all contracts";
+    termsButtons[1].textContent = one ? "Use the wording for all contracts" : "Put back the standard contract";
+  };
   const termsProblem = (text) => { termsError.textContent = text; termsError.hidden = !text; };
   document.querySelectorAll("[data-terms-edit]").forEach((button) => button.addEventListener("click", async () => {
-    const box = termsForm.elements.terms;
-    box.value = "";
+    const fromReceipt = button === receiptTerms;
+    const scopes = document.querySelector("[data-terms-scopes]");
+    terms = { text: {}, back: {} };
+    showTerms("all");
+    scopes.hidden = true;
     termsProblem("");
-    // Nothing can be saved until the present terms are on screen.
-    [box, ...termsButtons].forEach((x) => { x.disabled = true; });
+    // Nothing can be saved until the present wording is on screen.
+    [...termsFields, ...termsButtons].forEach((x) => { x.disabled = true; });
     termsModal.hidden = false;
+    termsForm.scrollTop = 0;
     try {
-      const res = await fetch("/api/realestate.php?resource=contract_terms", { cache: "no-store" });
+      const res = await fetch(`/api/realestate.php?resource=contract_text${fromReceipt ? `&payment_id=${encodeURIComponent(receiptId)}` : ""}`, { cache: "no-store" });
       const data = await res.json();
-      if (!res.ok || typeof data.terms !== "string") throw new Error(data.offline ? "" : data.message);
-      standardTerms = data.standard;
-      box.value = data.terms;
-      [box, ...termsButtons].forEach((x) => { x.disabled = false; });
-    } catch (err) { termsProblem((err instanceof SyntaxError || err instanceof TypeError ? "" : err.message) || "Contract terms need an internet connection."); }
+      if (!res.ok || !data.text) throw new Error(data.offline ? "" : data.message);
+      const { tenant } = data;
+      terms = { ...tenant, text: { all: data.text, tenant: tenant?.text }, back: { all: data.standard, tenant: data.text } };
+      scopes.hidden = !tenant;
+      showTerms(tenant ? "tenant" : "all");
+      [...termsFields, ...termsButtons].forEach((x) => { x.disabled = false; });
+    } catch (err) { termsProblem((err instanceof SyntaxError || err instanceof TypeError ? "" : err.message) || "Editing the contract needs an internet connection."); }
   }));
   document.querySelector("[data-terms-close]")?.addEventListener("click", () => { termsModal.hidden = true; });
-  document.querySelector("[data-terms-standard]")?.addEventListener("click", () => { termsForm.elements.terms.value = standardTerms; });
+  document.querySelector("[data-terms-standard]")?.addEventListener("click", () => { fillTerms(terms.back[termsScope]); });
+  document.querySelector("[data-terms-scopes]")?.addEventListener("click", (e) => {
+    const scope = e.target.closest("[data-terms-scope]")?.dataset.termsScope;
+    if (!scope || scope === termsScope) return;
+    // Keeps what was typed when switching to the other one and back.
+    terms.text[termsScope] = typedTerms();
+    termsProblem("");
+    showTerms(scope);
+  });
   termsForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     termsProblem("");
     termsButtons.forEach((x) => { x.disabled = true; });
     try {
-      await postAction({ action: "contract_terms", terms: termsForm.elements.terms.value });
+      await postAction({ action: "contract_text", ...typedTerms(), ...(termsScope === "tenant" ? { payment_id: receiptId } : {}) });
       termsModal.hidden = true;
       if (!receiptModal.hidden) openReceipt(receiptId);
     } catch (err) { termsProblem(err.message); }

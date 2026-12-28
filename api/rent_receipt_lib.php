@@ -5,6 +5,13 @@ require_once __DIR__ . '/dates_lib.php';
 require_once __DIR__ . '/realestate_lib.php';
 require_once __DIR__ . '/print_lib.php';
 
+/** The parts of a contract an admin can write, with the most letters each may have. */
+const CONTRACT_FIELDS = ['title' => 80, 'heading' => 300, 'owner' => 160, 'owner_phone' => 60, 'intro' => 3000, 'terms' => 8000];
+
+/** The words in { } are filled in for each tenant. */
+const STANDARD_CONTRACT_INTRO = 'This contract agreement is made on {date} between {owner}, the owner of the premises, called the Owner in this agreement, and {tenant}, the person renting the premises, called the Tenant in this agreement.
+The Owner agrees to rent {premises} to the Tenant {period}, for a rent of {rent}. The Tenant agrees to pay the rent on time, to take care of the premises and to follow the terms below. Both parties enter into this agreement freely and are bound by it from the day they sign it.';
+
 /** What a contract says until an admin writes other terms. */
 const STANDARD_CONTRACT_TERMS = [
     'The Owner rents the premises above to the Tenant for the rent and the dates stated in this agreement.',
@@ -23,34 +30,77 @@ function contract_terms_list(string $text): array
     return array_values(array_filter(array_map(static fn($line) => trim((string) preg_replace('/^\s*\d{1,2}[.)](?=\s)/', '', $line)), $lines), static fn($line) => $line !== ''));
 }
 
-/** The business's own terms, or '' while it uses the standard ones. */
-function contract_terms(PDO $pdo, int $businessId): string
+/** What every part says while nobody has written anything else. */
+function standard_contract_text(array $business, string $owner, string $ownerPhone): array
 {
-    print_settings_table($pdo);
-    $stmt = $pdo->prepare('SELECT setting_value FROM tbl_business_settings WHERE business_id=? AND setting_group="property" AND setting_key="contract_terms"');
-    $stmt->execute([$businessId]);
-    return (string) $stmt->fetchColumn();
+    $ids = array_filter([!empty($business['tin']) ? 'TIN ' . $business['tin'] : '', !empty($business['vrn']) ? 'VRN ' . $business['vrn'] : '']);
+    return [
+        'title' => 'CONTRACT AGREEMENTS',
+        'heading' => trim(($business['business_name'] ?? '') . "\n" . implode(' · ', $ids)),
+        'owner' => $owner,
+        'owner_phone' => $ownerPhone,
+        'intro' => STANDARD_CONTRACT_INTRO,
+        'terms' => implode("\n", STANDARD_CONTRACT_TERMS),
+    ];
 }
 
-/** Saving nothing, or the standard terms, goes back to the standard terms. */
-function save_contract_terms(PDO $pdo, int $businessId, string $text): void
+/** The parts this business wrote for all its contracts. */
+function contract_text(PDO $pdo, int $businessId): array
 {
-    $terms = contract_terms_list($text);
-    if (count($terms) > 40 || mb_strlen(implode("\n", $terms)) > 8000) throw new DomainException('The terms are too long. Use up to 40 terms and 8,000 letters.');
     print_settings_table($pdo);
-    if (!$terms || $terms === STANDARD_CONTRACT_TERMS) {
-        $pdo->prepare('DELETE FROM tbl_business_settings WHERE business_id=? AND setting_group="property" AND setting_key="contract_terms"')->execute([$businessId]);
-        return;
+    $stmt = $pdo->prepare('SELECT SUBSTRING(setting_key, 10), setting_value FROM tbl_business_settings WHERE business_id=? AND setting_group="property" AND setting_key LIKE "contract\_%"');
+    $stmt->execute([$businessId]);
+    return array_filter(array_intersect_key($stmt->fetchAll(PDO::FETCH_KEY_PAIR), CONTRACT_FIELDS), static fn($value) => (string) $value !== '');
+}
+
+/** The parts of $input that differ from $usual. An empty part means the usual one. */
+function changed_contract_text(array $input, array $usual): array
+{
+    $names = ['title' => 'title', 'heading' => 'text under the title', 'owner' => 'owner name', 'owner_phone' => 'owner phone', 'intro' => 'opening paragraph', 'terms' => 'terms'];
+    $changed = [];
+    foreach (CONTRACT_FIELDS as $field => $max) {
+        $value = (string) ($input[$field] ?? '');
+        $lines = $field === 'terms' ? contract_terms_list($value) : array_values(array_filter(array_map('trim', preg_split('/\R/u', $value) ?: []), static fn($line) => $line !== ''));
+        $value = implode(in_array($field, ['title', 'owner', 'owner_phone'], true) ? ' ' : "\n", $lines);
+        if (mb_strlen($value) > $max || count($lines) > 40) throw new DomainException('The ' . $names[$field] . ' is too long. Use up to ' . number_format($max) . ' letters' . ($field === 'terms' ? ' and 40 terms.' : '.'));
+        if ($value !== '' && $value !== $usual[$field]) $changed[$field] = $value;
     }
-    $pdo->prepare('INSERT INTO tbl_business_settings (business_id,setting_group,setting_key,setting_value) VALUES (?,"property","contract_terms",?)
-        ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)')->execute([$businessId, implode("\n", $terms)]);
+    return $changed;
+}
+
+/** The wording of all contracts. Parts left out go back to the standard. */
+function save_contract_text(PDO $pdo, int $businessId, array $changed): void
+{
+    print_settings_table($pdo);
+    $pdo->beginTransaction();
+    try {
+        foreach (CONTRACT_FIELDS as $field => $max) {
+            if (isset($changed[$field])) {
+                $pdo->prepare('INSERT INTO tbl_business_settings (business_id,setting_group,setting_key,setting_value) VALUES (?,"property",?,?)
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)')->execute([$businessId, 'contract_' . $field, $changed[$field]]);
+            } else {
+                $pdo->prepare('DELETE FROM tbl_business_settings WHERE business_id=? AND setting_group="property" AND setting_key=?')->execute([$businessId, 'contract_' . $field]);
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/** The wording for one tenancy only. Parts left out follow the wording of all contracts. */
+function save_tenancy_contract_text(PDO $pdo, int $businessId, int $tenancyId, array $changed): void
+{
+    $pdo->prepare('UPDATE tbl_tenancies SET contract_text=? WHERE id=? AND business_id=?')
+        ->execute([$changed ? json_encode($changed, JSON_UNESCAPED_UNICODE) : null, $tenancyId, $businessId]);
 }
 
 /** One rent payment with what stood on the tenancy right after it, or null when it is not this business's. */
 function rent_receipt(PDO $pdo, int $businessId, int $paymentId): ?array
 {
     $stmt = $pdo->prepare(
-        'SELECT r.*, t.start_date, t.end_date, t.status AS tenancy_status, t.rate, t.rate_changes, t.charge_type, t.deposit,
+        'SELECT r.*, t.start_date, t.end_date, t.status AS tenancy_status, t.rate, t.rate_changes, t.charge_type, t.deposit, t.contract_text,
                 COALESCE(u.name, "Deleted unit") AS unit_name, COALESCE(p.name, "Deleted property") AS property_name, p.location,
                 o.full_name AS owner_name, o.phone AS owner_phone, b.business_name,
                 (SELECT SUM(IF(d.kind = "received", d.amount, -d.amount)) FROM tbl_tenancy_deposits d WHERE d.tenancy_id = r.tenancy_id AND d.created_at <= r.created_at) AS deposit_held,
@@ -82,6 +132,8 @@ function rent_receipt(PDO $pdo, int $businessId, int $paymentId): ?array
         'tenant' => (string) $r['tenant_name'],
         'phone' => (string) ($r['tenant_phone'] ?? ''),
         'email' => (string) ($r['tenant_email'] ?? ''),
+        'tenancy_id' => (int) $r['tenancy_id'],
+        'contract' => json_decode((string) ($r['contract_text'] ?? ''), true) ?: [],
         'property' => (string) $r['property_name'],
         'unit' => (string) $r['unit_name'],
         'rate' => rent_rate_on($rates, (string) ($r['period_start'] ?? $r['paid_date'])),
@@ -193,6 +245,7 @@ function rent_contract_html(array $receipt, array $business): string
     $money = fn($amount) => receipt_money($business, (float) $amount);
     $date = fn($value) => $h(show_date((string) $value));
     $word = rent_period_word($receipt['charge_type']);
+    $text = ($receipt['contract'] ?? []) + ($business['contract'] ?? []) + standard_contract_text($business, $receipt['owner'], $receipt['owner_phone']);
     $left = $receipt['ended'] && $receipt['end_date'] !== null && $receipt['paid_date'] > $receipt['end_date'];
     $table = static function (array $rows): string {
         $html = '<table class="facts">';
@@ -204,10 +257,21 @@ function rent_contract_html(array $receipt, array $business): string
         return $html . '</table>';
     };
     $changes = implode('<br>', array_map(static fn($x) => $money($x['rate']) . ' from ' . $date($x['from']), $receipt['rent_changes']));
+    $fill = [
+        'date' => $date($receipt['paid_date']), 'owner' => $h($text['owner']), 'tenant' => $h($receipt['tenant']),
+        'owner phone' => $h($text['owner_phone'] ?: '-'), 'tenant phone' => $h($receipt['phone'] ?: '-'),
+        'premises' => $h(implode(', ', array_filter([$receipt['unit'], $receipt['property'], $receipt['location']]))),
+        'property' => $h($receipt['property']), 'unit' => $h($receipt['unit']),
+        'period' => 'from ' . $date($receipt['start_date']) . ($receipt['end_date'] ? ' to ' . $date($receipt['end_date']) : ' with no fixed end'),
+        'rent' => $money($receipt['rate']) . ' per ' . $word, 'deposit' => $money($receipt['deposit']),
+    ];
+    // Escapes what the admin wrote, then fills in the words in { }. Unknown ones stay as typed.
+    $write = static fn(string $line): string => (string) preg_replace_callback('/\{([a-z ]+)\}/i', static fn($m) => isset($fill[strtolower($m[1])]) ? '<b>' . $fill[strtolower($m[1])] . '</b>' : $m[0], $h($line));
+    $intro = $left ? '' : '<p class="intro">' . implode('</p><p class="intro">', array_map($write, explode("\n", $text['intro']))) . '</p>';
     $parts = [
-        'Parties' => $table([
-            'Owner (Landlord)' => $h($receipt['owner']), 'Tenant' => $h($receipt['tenant']),
-            'Owner phone' => $h($receipt['owner_phone'] ?: '-'), 'Tenant phone' => $h($receipt['phone'] ?: '-'),
+        'Parties' => $intro . $table([
+            'Owner (Landlord)' => $h($text['owner']), 'Tenant' => $h($receipt['tenant']),
+            'Owner phone' => $h($text['owner_phone'] ?: '-'), 'Tenant phone' => $h($receipt['phone'] ?: '-'),
         ]),
         'Premises' => $table(['Property' => $h($receipt['property']), 'Unit' => $h($receipt['unit']), 'Location' => $h($receipt['location'])]),
         'Rent received' => $table([
@@ -225,7 +289,7 @@ function rent_contract_html(array $receipt, array $business): string
         ]),
     ];
     if (!$left) {
-        $terms = array_map($h, contract_terms_list((string) ($business['contract_terms'] ?? '')) ?: STANDARD_CONTRACT_TERMS);
+        $terms = array_map($write, contract_terms_list($text['terms']));
         $parts['Terms'] = '<ol><li>' . implode('</li><li>', $terms) . '</li></ol>';
     }
     $body = '';
@@ -234,20 +298,23 @@ function rent_contract_html(array $receipt, array $business): string
     $sign = static fn(string $who, string $name): string => '<td><b>' . $who . '</b><p>Name: ' . ($name !== '' ? '<b>' . $name . '</b>' : '<span class="line"></span>')
         . '</p><p>Signature: <span class="line short"></span> Date: <span class="line date"></span></p></td>';
     $signing = '<p>' . ($left ? 'Both parties confirm that the payment above is correct.' : 'Both parties have read agreement ' . $h($receipt['number']) . ', confirm the payment above and agree to the terms.') . '</p><table class="signs"><tr>'
-        . $sign('Owner (Landlord)', $h($receipt['owner'])) . $sign('Tenant', $h($receipt['tenant'])) . '</tr>'
+        . $sign('Owner (Landlord)', $h($text['owner'])) . $sign('Tenant', $h($receipt['tenant'])) . '</tr>'
         . ($left ? '' : '<tr>' . $sign('Witness for the Owner', '') . $sign('Witness for the Tenant', '') . '</tr>') . '</table>'
         . (!empty($business['receipt_footer']) ? '<div class="foot">' . nl2br($h($business['receipt_footer'])) . '</div>' : '');
     // The signatures sit at the bottom of the page. In the PDF an unseen copy keeps their space free, and moves them to a new page when the terms fill this one.
     $body .= '<div class="signing-space" aria-hidden="true">' . $signing . '</div><div class="signing">' . $signing . '</div>';
     unset($business['receipt_footer']);
-    $css = '@page{size:A4;margin:12mm 14mm}.top,h3{text-align:center}h1,h2,h3{font-weight:bold}h1{font-size:15pt}h2{margin-bottom:6px;font-size:12pt}h3{font-size:9.5pt;margin:8px 0 3px;padding-bottom:2px;border-bottom:1px solid #111}body{font-size:8.5pt;line-height:1.25}
-        .facts td{width:50%;padding:1px 8px 1px 0;border:0}.facts small{font-size:8.5pt}ol{margin:4px 0;padding-left:20px}li{margin-bottom:2px}
+    $css = '@page{size:A4;margin:10mm 14mm}.top,h3{text-align:center}h1,h2,h3{font-weight:bold}h1{font-size:16pt}h2{margin:0 0 4px;font-size:10pt}.top img{width:auto!important;height:14mm!important;margin-bottom:2px!important}.heading{font-size:10pt}.intro{margin:3px 0 5px;text-align:justify}h3{font-size:9.5pt;margin:6px 0 2px;padding-bottom:1px;border-bottom:1px solid #111}body{font-size:8.5pt;line-height:1.2}
+        .facts td{width:50%;padding:1px 8px 1px 0;border:0}.facts small{font-size:8.5pt}ol{margin:3px 0;padding-left:20px}li{margin-bottom:1px}
         .signing p,.signing-space p{margin:0 0 6px}.signs p{padding-top:8px}.signs td{width:50%;padding:4px 20px 2px 0;border:0}.signs td>b{display:block}
         .line{display:inline-block;width:52%;border-bottom:1px solid #111;height:11px}.short{width:36%}.date{width:26%}.foot{margin-top:6px;padding-top:6px}
         .signing{padding-top:12px;page-break-inside:avoid}.signing-space{display:none}
         @media print{body{display:flex;flex-direction:column;min-height:calc(100vh - 2px)}.signing{margin-top:auto}}
         @media dompdf{body{max-width:none;padding:0}.signing-space{display:block;visibility:hidden;padding-top:12px;page-break-inside:avoid}.signing{position:absolute;bottom:0;left:0;right:0}}';
-    return receipt_page($left ? 'Rent receipt' : 'Rent receipt and tenancy agreement', $receipt['number'], '', '', [], $body, $business, false, $css);
+    $heading = explode("\n", $h($text['heading']), 2);
+    $top = $left ? '' : '<h1>' . $h($text['title']) . '</h1><div class="heading"><b>' . $heading[0] . '</b>' . (isset($heading[1]) ? '<br><small>' . nl2br($heading[1]) . '</small>' : '') . '</div>'
+        . '<h2>Rent receipt ' . $h($receipt['number']) . '</h2>';
+    return receipt_page('Rent receipt', $receipt['number'], '', '', [], $body, $business, false, $css, $top);
 }
 
 /** A4 gives the contract. A receipt roll gives a short slip. */
@@ -273,8 +340,9 @@ function rent_receipt_html(array $receipt, array $business, bool $thermal): stri
 /**
  * A receipt page: previewed on screen, printed on a roll or A4, and turned into the PDF.
  * $amount, the values of $rows and $after are HTML that is already escaped. Empty rows, and an empty amount, are left out.
+ * $top, also HTML, takes the place of the business name and the title.
  */
-function receipt_page(string $title, string $number, string $amountLabel, string $amount, array $rows, string $after, array $business, bool $thermal, string $extraCss = ''): string
+function receipt_page(string $title, string $number, string $amountLabel, string $amount, array $rows, string $after, array $business, bool $thermal, string $extraCss = '', string $top = ''): string
 {
     $h = fn($value) => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
     $css = 'body{font-family:"DejaVu Sans",Arial,sans-serif;font-size:11pt;line-height:1.45;color:#111;background:#fff;margin:0}
@@ -297,8 +365,8 @@ function receipt_page(string $title, string $number, string $amountLabel, string
         $logo = '<img src="' . $h($business['logo']) . '" alt="" style="width:' . round($size[0] * $scale, 1) . 'mm;height:' . round($size[1] * $scale, 1) . 'mm;margin-bottom:8px"><br>';
     }
     $ids = array_filter([!empty($business['tin']) ? 'TIN ' . $business['tin'] : '', !empty($business['vrn']) ? 'VRN ' . $business['vrn'] : '']);
-    $body = '<div class="top">' . $logo . '<h1>' . $h($business['business_name'] ?? '') . '</h1>'
-        . ($ids ? '<small>' . $h(implode(' · ', $ids)) . '</small>' : '') . '<h2>' . $h($title . ' ' . $number) . '</h2></div>'
+    $body = '<div class="top">' . $logo . ($top ?: '<h1>' . $h($business['business_name'] ?? '') . '</h1>'
+        . ($ids ? '<small>' . $h(implode(' · ', $ids)) . '</small>' : '') . '<h2>' . $h($title . ' ' . $number) . '</h2>') . '</div>'
         . ($amount !== '' ? '<div class="amount"><small>' . $h($amountLabel) . '</small><br><b>' . $amount . '</b></div>' : '') . ($rows ? '<table>' : '');
     foreach ($rows as $label => $value) {
         if ($value !== '') $body .= '<tr><td class="label">' . $label . '</td><td class="right">' . $value . '</td></tr>';

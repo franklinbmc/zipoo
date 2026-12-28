@@ -100,14 +100,20 @@ foreach ([true, false] as $thermal) {
 }
 
 $page = rent_receipt_html($receipt, ['business_name' => 'Shop'], false);
-foreach (['tenancy agreement R-00012', 'Owner &amp; Son', 'No fixed end', 'TZS 350,000 from 01-02-2027', 'TZS 200,000', 'Witness for the Tenant', 'first day of each rental period'] as $text) {
+foreach (['<h1>CONTRACT AGREEMENTS</h1>', 'between <b>Owner &amp; Son</b>', 'from 01-10-2026 with no fixed end', 'Rent receipt R-00012', 'Owner &amp; Son', 'No fixed end', 'TZS 350,000 from 01-02-2027', 'TZS 200,000', 'Witness for the Tenant', 'first day of each rental period'] as $text) {
     $check('contract has ' . $text, true, str_contains($page, $text));
 }
 $page = rent_receipt_html(['ended' => true, 'end_date' => '2026-12-01'] + $receipt, ['business_name' => 'Shop'], false);
-$check('no terms after the tenant left', [false, false, true], [str_contains($page, 'agreement'), str_contains($page, 'Terms'), str_contains($page, 'Signature')]);
+$check('no terms after the tenant left', [false, false, true], [str_contains($page, 'CONTRACT'), str_contains($page, 'Terms'), str_contains($page, 'Signature')]);
 
-$page = rent_receipt_html($receipt, ['business_name' => 'Shop', 'contract_terms' => "1. No <b>pets</b>\n\n 2) Quiet after 22:00\n30 days notice"], false);
+$page = rent_receipt_html($receipt, ['business_name' => 'Shop', 'contract' => ['terms' => "1. No <b>pets</b>\n\n 2) Quiet after 22:00\n30 days notice"]], false);
 $check('own terms replace the standard ones', [true, false], [str_contains($page, '<li>No &lt;b&gt;pets&lt;/b&gt;</li><li>Quiet after 22:00</li><li>30 days notice</li>'), str_contains($page, 'sublet')]);
+
+$page = rent_receipt_html(['contract' => ['terms' => 'Two cats allowed']] + $receipt, ['business_name' => 'Shop', 'contract' => ['terms' => 'No pets', 'title' => 'LEASE', 'owner' => 'Mama <i>', 'intro' => "Between {Owner} and {nobody} <u>"]], false);
+$check('one tenant has their own terms', [true, false], [str_contains($page, 'Two cats allowed'), str_contains($page, 'No pets')]);
+$check('the top is what the admin wrote', [true, true, false], [str_contains($page, '<h1>LEASE</h1>'), str_contains($page, 'Between <b>Mama &lt;i&gt;</b> and {nobody} &lt;u&gt;'), str_contains($page, 'Owner &amp; Son')]);
+$standard = standard_contract_text(['business_name' => 'Shop', 'tin' => '1'], 'Owner', '07');
+$check('only changed parts are kept', ['title' => 'MY LEASE'], changed_contract_text(['title' => " MY\r\nLEASE ", 'heading' => "Shop\r\nTIN 1", 'owner' => '', 'terms' => "1. " . $standard['terms']] + $standard, $standard));
 
 $deposit = ['number' => 'D-00007', 'kind' => 'returned', 'date' => '2026-12-28', 'tenant' => 'A <b>', 'phone' => '', 'property' => 'Flats', 'unit' => '1', 'account' => 'Cash',
     'amount' => 100000.0, 'totals' => ['received' => 300000.0, 'rent' => 150000.0, 'kept' => 50000.0, 'returned' => 100000.0], 'reasons' => 'Broken <i>', 'held' => 0.0];

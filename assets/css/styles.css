@@ -8732,6 +8732,7 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-amenities + .re-title { margin-top: 18px; }
 .re-amenities { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .re-amenities li { padding: 6px 12px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-surface); color: var(--color-navy); font-size: 0.86rem; }
+.re-contract-text { padding: 12px; line-height: 1.5; resize: vertical; }
 .re-popup { position: fixed; inset: 0; display: grid; place-items: center; padding: 12px; background: rgba(15, 23, 42, 0.55); }
 .re-popup[hidden] { display: none; }
 .re-popup-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(860px, 100%); height: min(1100px, 100%); overflow: hidden; border-radius: 16px; background: var(--color-bg); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); }

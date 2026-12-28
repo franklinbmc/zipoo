@@ -360,8 +360,19 @@ function load_receipt(PDO $pdo, int $businessId, array $source): array
     }
     $biz = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id = :bid LIMIT 1');
     $biz->execute([':bid' => $businessId]);
-    $business = ($biz->fetch(PDO::FETCH_ASSOC) ?: []) + ['logo' => business_logo($pdo, $businessId), 'contract_terms' => contract_terms($pdo, $businessId)];
+    $business = ($biz->fetch(PDO::FETCH_ASSOC) ?: []) + ['logo' => business_logo($pdo, $businessId), 'contract' => contract_text($pdo, $businessId)];
     return [$receipt, $isDeposit ? 'deposit_receipt_html' : 'rent_receipt_html', $business];
+}
+
+/** The standard contract wording of this business, and the wording it uses for all contracts. */
+function load_contract_texts(PDO $pdo, int $businessId): array
+{
+    require_once __DIR__ . '/rent_receipt_lib.php';
+    $stmt = $pdo->prepare('SELECT b.*, u.full_name AS owner_name, u.phone AS owner_phone FROM tbl_businesses b LEFT JOIN tbl_users u ON u.id = b.owner_user_id WHERE b.id = :bid LIMIT 1');
+    $stmt->execute([':bid' => $businessId]);
+    $business = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $standard = standard_contract_text($business, trim((string) ($business['owner_name'] ?? '')) ?: (string) ($business['business_name'] ?? ''), (string) ($business['owner_phone'] ?? ''));
+    return [$standard, contract_text($pdo, $businessId) + $standard];
 }
 
 function send_rent_email(array $smtp, string $toEmail, string $recipientName, string $subject, string $bodyHtml, string $bodyText, string $senderBusinessName = '', array $pdfs = []): array
@@ -553,6 +564,7 @@ try {
     ensure_rent_period_columns($pdo);
     ensure_property_units_extended_columns($pdo);
     ensure_rent_changes_column($pdo);
+    ensure_tenancy_contract_column($pdo);
     ensure_yearly_charge_type($pdo);
     ensure_deposit_tables($pdo);
     ensure_accounts_tables($pdo);
@@ -604,10 +616,14 @@ try {
             respond(200, ['ok' => true, 'payments' => load_payments($pdo, $businessId, (int) ($_GET['unit_id'] ?? 0))]);
         }
 
-        if ($resource === 'contract_terms') {
-            require_once __DIR__ . '/rent_receipt_lib.php';
-            $standard = implode("\n", STANDARD_CONTRACT_TERMS);
-            respond(200, ['ok' => true, 'terms' => contract_terms($pdo, $businessId) ?: $standard, 'standard' => $standard]);
+        if ($resource === 'contract_text') {
+            [$standard, $shared] = load_contract_texts($pdo, $businessId);
+            // Opened from a receipt, it also gives the wording for that tenant.
+            $receipt = isset($_GET['payment_id']) ? rent_receipt($pdo, $businessId, (int) $_GET['payment_id']) : null;
+            respond(200, ['ok' => true, 'text' => $shared, 'standard' => $standard, 'tenant' => $receipt ? [
+                'name' => $receipt['tenant'], 'unit' => $receipt['property'] . ', ' . $receipt['unit'],
+                'own' => $receipt['contract'] !== [], 'text' => $receipt['contract'] + $shared,
+            ] : null]);
         }
 
         // One rent payment's or deposit entry's receipt: a page to preview and print, or a PDF to share.
@@ -747,16 +763,23 @@ try {
         respond($sent['ok'] ? 200 : 502, ['ok' => $sent['ok'], 'message' => $sent['ok'] ? 'Sent to ' . $email . '.' : $sent['message']]);
     }
 
-    // ---------- Contract terms (admins only) ----------
-    if ($action === 'contract_terms') {
+    // ---------- Contract wording (admins only) ----------
+    if ($action === 'contract_text') {
         require_any_permission($pdo, $businessId, $userId, 'settings.business.manage');
-        require_once __DIR__ . '/rent_receipt_lib.php';
+        [$standard, $shared] = load_contract_texts($pdo, $businessId);
         try {
-            save_contract_terms($pdo, $businessId, (string) ($_POST['terms'] ?? ''));
+            // With a payment, the wording is for its tenant only.
+            if (isset($_POST['payment_id'])) {
+                $receipt = rent_receipt($pdo, $businessId, (int) $_POST['payment_id']);
+                if (!$receipt) respond(404, ['ok' => false, 'message' => 'Payment not found.']);
+                save_tenancy_contract_text($pdo, $businessId, $receipt['tenancy_id'], changed_contract_text($_POST, $shared));
+            } else {
+                save_contract_text($pdo, $businessId, changed_contract_text($_POST, $standard));
+            }
         } catch (DomainException $e) {
             respond(422, ['ok' => false, 'message' => $e->getMessage()]);
         }
-        respond(200, ['ok' => true, 'message' => 'Contract terms saved.']);
+        respond(200, ['ok' => true, 'message' => 'Contract saved.']);
     }
 
     // ---------- Properties ----------
