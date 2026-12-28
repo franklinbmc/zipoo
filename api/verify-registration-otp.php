@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -30,6 +31,20 @@ if (strlen($otp) !== 6) {
 
 try {
     $pdo = db();
+
+    // Counted before the transaction, because a wrong code rolls it back.
+    // A resend reuses the row with a new hash, so the hash identifies the code.
+    $codeStmt = $pdo->prepare('SELECT otp_hash FROM tbl_user_otps
+        WHERE user_id = ? AND verified_at IS NULL ORDER BY id DESC LIMIT 1');
+    $codeStmt->execute([$userId]);
+    $dayLimit = 'registration-code-day:' . $userId;
+    $codeLimit = 'registration-code:' . $userId . ':' . $codeStmt->fetchColumn();
+    if ($wait = rate_limit_hit($pdo, [$dayLimit => [30, 86400]])) {
+        respond_rate_limited($wait, 'Too many wrong codes. Try again ' . wait_text($wait) . ' or contact Zipoo support.');
+    }
+    if ($wait = rate_limit_hit($pdo, [$codeLimit => [5, 900]])) {
+        respond_rate_limited($wait, 'Too many wrong codes. Please request a new code.');
+    }
 
     $pdo->beginTransaction();
     $stmt = $pdo->prepare(
@@ -85,6 +100,7 @@ try {
         throw new RuntimeException('Registration incomplete.');
     }
     $pdo->commit();
+    rate_limit_success($pdo, [$dayLimit, $codeLimit]);
     session_regenerate_id(true);
     $_SESSION['zipoo_user_id'] = $userId;
     $_SESSION['zipoo_business_id'] = $businessId;
