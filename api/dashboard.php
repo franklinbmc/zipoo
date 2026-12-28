@@ -30,12 +30,20 @@ try {
     if (isset($_GET['report'])) {
         respond(200, ['rows' => other_sales_rows($context, $date('from', '1000-01-01'), $date('to', '9999-12-31'))]);
     }
+    // The debts list asks for unpaid laundry orders and rent.
+    if (isset($_GET['debts'])) {
+        ['laundry' => $laundry, 'rent' => $rent] = other_sales_access($context);
+        respond(200, ['rows' => other_debt_rows($pdo, $bid, $laundry, $rent)]);
+    }
     $range = [$bid, $history ? $date('from', '1000-01-01') : '1000-01-01', $history ? $date('to', '9999-12-31') : '9999-12-31'];
     $limit = $history ? 500 : 20;
     $today = ['total' => 0.0, 'count' => 0];
     $month = ['total' => 0.0, 'count' => 0];
     $due = ['total' => 0.0, 'count' => 0];
     $rentDue = 0.0;
+    $rentDueCount = 0;
+    // This month and what is owed, for each kind of business this person may see.
+    $types = array_map(fn() => ['total' => 0.0, 'count' => 0, 'due' => 0.0, 'due_count' => 0], array_filter(other_sales_access($context)));
     $alert = function (string $type, int $count, string $url, float $amount = 0) use (&$alerts): void {
         if ($count > 0) $alerts[] = compact('type', 'count', 'url', 'amount');
     };
@@ -53,7 +61,7 @@ try {
         }
     };
 
-    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$month, &$due) {
+    if ($canLaundry && in_array('laundry', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$month, &$due, &$types) {
         $row = $one('SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS count FROM tbl_laundry_orders
             WHERE business_id=? AND stage<>4 AND created_at>=CURDATE()');
         $today['total'] += (float) $row['total'];
@@ -62,10 +70,14 @@ try {
             WHERE business_id=? AND stage<>4 AND created_at>=DATE_FORMAT(CURDATE(),"%Y-%m-01")');
         $month['total'] += (float) $row['total'];
         $month['count'] += (int) $row['count'];
+        $types['laundry']['total'] = (float) $row['total'];
+        $types['laundry']['count'] = (int) $row['count'];
         $row = $one('SELECT COALESCE(SUM(total-paid),0) AS total, COUNT(*) AS count FROM tbl_laundry_orders
             WHERE business_id=? AND stage<4 AND paid<total');
         $due['total'] += (float) $row['total'];
         $due['count'] += (int) $row['count'];
+        $types['laundry']['due'] = (float) $row['total'];
+        $types['laundry']['due_count'] = (int) $row['count'];
         $row = $one('SELECT COALESCE(SUM(stage=2),0) AS ready,
             COALESCE(SUM(TIMESTAMP(due_date,COALESCE(pickup_time,"23:59:59")) < NOW()),0) AS late,
             COALESCE(SUM(stage<2 AND due_date=CURDATE() AND TIMESTAMP(due_date,COALESCE(pickup_time,"23:59:59")) >= NOW()),0) AS today
@@ -97,7 +109,7 @@ try {
         }
     });
 
-    if (in_array('property', $enabled, true) && $can('real_estate.view')) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$month, &$rentDue) {
+    if (in_array('property', $enabled, true) && $can('real_estate.view')) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$month, &$rentDue, &$rentDueCount, &$types) {
         $day = RENT_DAY_SQL;
         $row = $one("SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS count FROM tbl_rent_payments r
             WHERE r.business_id=? AND $day>=CURDATE()");
@@ -107,6 +119,8 @@ try {
             WHERE r.business_id=? AND $day>=DATE_FORMAT(CURDATE(),'%Y-%m-01')");
         $month['total'] += (float) $row['total'];
         $month['count'] += (int) $row['count'];
+        $types['rent']['total'] = (float) $row['total'];
+        $types['rent']['count'] = (int) $row['count'];
         $stmt = $pdo->prepare('SELECT t.*,
                 (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid
             FROM tbl_tenancies t WHERE t.business_id=? AND t.status="active"');
@@ -118,10 +132,13 @@ try {
                 (string) $tenancy['charge_type'], (float) $tenancy['total_paid']);
             $days = $math['days_diff'];
             $rentDue += (float) $math['balance'];
+            if ($math['balance'] > 0) $rentDueCount++;
             if ($days < 0) $late++;
             elseif ($days <= 7) $soon++;
             if ($tenancy['end_date'] && $tenancy['end_date'] <= $now->modify('+30 days')->format('Y-m-d')) $ending++;
         }
+        $types['rent']['due'] = $rentDue;
+        $types['rent']['due_count'] = $rentDueCount;
         $alert('rent_late', $late, 'realestate');
         $alert('rent_soon', $soon, 'realestate');
         $alert('lease_ending', $ending, 'realestate');
@@ -159,7 +176,7 @@ try {
     });
 
     usort($items, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
-    respond(200, ['today' => $today, 'month' => $month, 'due' => $due, 'rent_due' => $rentDue, 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
+    respond(200, ['today' => $today, 'month' => $month, 'due' => $due, 'rent_due' => $rentDue, 'rent_due_count' => $rentDueCount, 'types' => (object) $types, 'trade' => in_array('trade', $enabled, true), 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
 } catch (Throwable $e) {
     error_log('Dashboard: ' . $e->getMessage());
     respond(500, ['message' => 'Could not load business updates.']);

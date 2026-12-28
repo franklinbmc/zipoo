@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=189">
-  <script src="/assets/js/offline.js?v=16"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=190">
+  <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -104,7 +104,7 @@
         <button class="settings-accordion-link stock-hub-row" type="button" data-open-debts-workspace>
           <span class="stock-hub-label">
             <strong>Debts</strong>
-            <small>Unpaid Pay Later POS sales</small>
+            <small>Unpaid sales, invoices, laundry and rent</small>
           </span>
           <span class="stock-summary-meta">
             <strong class="stock-count-badge" data-debts-count-badge>0 debts</strong>
@@ -575,13 +575,13 @@
             <strong class="kpi-val" data-debts-total>TZS 0</strong>
           </div>
           <div class="stock-kpi-card">
-            <span class="kpi-label">Pay Later Sales</span>
+            <span class="kpi-label">Unpaid</span>
             <strong class="kpi-val" data-debts-count>0</strong>
           </div>
         </section>
         <div class="stock-list" data-debts-list></div>
         <div class="company-users-empty" hidden data-debts-empty style="text-align:center;padding:36px 16px;background:#f8fafc;border:1px dashed var(--color-line);border-radius:12px;margin-top:8px;">
-          <p style="margin:0;font-size:0.84rem;color:var(--color-muted);">No unpaid Pay Later sales.</p>
+          <p style="margin:0;font-size:0.84rem;color:var(--color-muted);">Nobody owes you money.</p>
         </div>
       </div>
     </section>
@@ -720,6 +720,7 @@
           </div>
         </section>
 
+        <div class="stock-list" data-report-types aria-label="By business type" style="margin-top: 14px;"></div>
         <div class="stock-list" data-report-list style="margin-top: 14px;"></div>
         <div class="company-users-empty" hidden data-report-empty style="text-align: center; padding: 36px 16px; background: #f8fafc; border: 1px dashed var(--color-line); border-radius: 12px; margin-top: 14px;">
           <svg class="svg-ico empty-ico" viewBox="0 0 512 512" aria-hidden="true"><path d="M64 96v320h384M96 352l112-112 80 80 160-176" /></svg>
@@ -903,6 +904,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=233" defer></script>
+  <script src="/assets/js/app.js?v=234" defer></script>
 </body>
 </html>

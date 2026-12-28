@@ -1663,6 +1663,7 @@
       "accounts.php", "accounts.php?action=expenses", "accounts.php?action=expense_categories", "accounts.php?action=activity",
       "sales.php", `sales.php?history=pos&from=${from}&to=${today}`, `sales.php?history=pos&from=${today}&to=${today}`,
       "sales.php?history=recent", `sales.php?history=recent&from=${today}&to=${today}`,
+      "dashboard.php", "dashboard.php?debts=1",
       "warehouses.php", "purchasing.php", "stock-movements.php", "company-users.php",
       "realestate.php", "realestate.php?resource=summary", "realestate.php?resource=properties", "realestate.php?resource=units", "realestate.php?resource=tenancies", "realestate.php?resource=rent_overview", "realestate.php?resource=payments", "realestate.php?resource=staff",
     ];

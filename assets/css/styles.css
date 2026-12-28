@@ -2422,6 +2422,11 @@ body.offline .status-dot {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }
 
+.report-card[hidden],
+.report-summary-card[hidden] {
+  display: none;
+}
+
 .report-card {
   display: grid;
   gap: 8px;
@@ -8051,11 +8056,7 @@ button.report-list-row:focus-visible {
   }
 
   .report-list-row.has-row-chevron {
-    grid-template-columns: minmax(0, 1fr) 18px;
-  }
-
-  .report-list-row.has-row-chevron .report-list-amount {
-    display: none;
+    grid-template-columns: minmax(0, 1fr) auto 18px;
   }
 
   .settings-list-row.sales-history-row {

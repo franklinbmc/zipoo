@@ -91,6 +91,34 @@ const AUTO_SW_TRANSLATIONS = {
   "Sales History": "Historia ya Mauzo",
   "Past POS sales by date": "Mauzo ya POS yaliyopita kwa tarehe",
   "Debts": "Madeni",
+  "Unpaid sales, invoices, laundry and rent": "Mauzo, ankara, dobi na kodi ambazo hazijalipwa",
+  "Nobody owes you money.": "Hakuna anayedaiwa.",
+  "Unpaid": "Hazijalipwa",
+  "Sales this month by business type": "Mauzo ya mwezi huu kwa aina ya biashara",
+  "By business type": "Kwa aina ya biashara",
+  "Counter sales": "Mauzo ya dukani",
+  "Sales this month": "Mauzo ya mwezi huu",
+  "Expenses this month": "Matumizi ya mwezi huu",
+  "Outstanding credit": "Madeni yanayodaiwa",
+  "Sales Report": "Ripoti ya Mauzo",
+  "Daily, weekly, monthly, yearly sales and transaction trends.": "Mauzo na miamala ya siku, wiki, mwezi na mwaka.",
+  "Profit Report": "Ripoti ya Faida",
+  "Sales less expenses, with stock cost support as product costs mature.": "Mauzo ukitoa matumizi.",
+  "Expenses Report": "Ripoti ya Matumizi",
+  "Expense totals by date, category, and account.": "Jumla ya matumizi kwa tarehe, aina na akaunti.",
+  "Stock Report": "Ripoti ya Stoku",
+  "Customer Credit": "Madeni ya Wateja",
+  "Cash Flow": "Mtiririko wa Fedha",
+  "Money in, money out, bank and cash movement.": "Fedha zinazoingia na kutoka, benki na taslimu.",
+  "Purchasing Report": "Ripoti ya Manunuzi",
+  "Shift Report": "Ripoti ya Zamu",
+  "Real Estate Report": "Ripoti ya Nyumba za Kupanga",
+  "Rent": "Kodi",
+  "Sales and invoices": "Mauzo na ankara",
+  "Laundry Report": "Ripoti ya Dobi",
+  "Laundry orders this month and what customers still owe.": "Oda za dobi za mwezi huu na kiasi ambacho wateja bado wanadaiwa.",
+  "Rent received this month and what tenants still owe.": "Kodi iliyopokelewa mwezi huu na kiasi ambacho wapangaji bado wanadaiwa.",
+  "Unpaid counter sales, invoices, laundry orders and rent.": "Mauzo, ankara, oda za dobi na kodi ambazo hazijalipwa.",
   "Unpaid Pay Later POS sales": "Mauzo ya POS ya lipa baadaye yasiyolipwa",
   "0 debts": "Madeni 0",
   "Shift": "Zamu",
@@ -7271,7 +7299,7 @@ const setupSalesPage = () => {
   document.querySelectorAll("[data-open-invoices-workspace]").forEach((btn) => btn.addEventListener("click", () => { openWorkspace(invoicesWorkspace); loadInvoices(invoicesSearch?.value.trim() || ""); }));
   document.querySelector("[data-invoices-workspace-close]")?.addEventListener("click", () => closeWorkspace(invoicesWorkspace));
   document.querySelectorAll("[data-open-reports-workspace]").forEach((btn) => btn.addEventListener("click", () => { openWorkspace(reportsWorkspace); loadSalesReports(); }));
-  document.querySelector("[data-reports-workspace-close]")?.addEventListener("click", () => closeWorkspace(reportsWorkspace));
+  document.querySelector("[data-reports-workspace-close]")?.addEventListener("click", () => leaveReport(reportsWorkspace));
 
   let reportRangeVal = "today";
   document.querySelectorAll("[data-report-range-filters] .filter-pill").forEach((btn) => {
@@ -7304,6 +7332,13 @@ const setupSalesPage = () => {
   const reportItemsSold = document.querySelector("[data-report-items-sold]");
   const reportList = document.querySelector("[data-report-list]");
   const reportEmpty = document.querySelector("[data-report-empty]");
+  const reportTypes = document.querySelector("[data-report-types]");
+  // A business without Buy and Sale has no sales screen to go back to.
+  let shopOff = false;
+  const leaveReport = (workspace) => {
+    if (shopOff) location.assign(`${getBasePath()}reports`);
+    else closeWorkspace(workspace);
+  };
   const reportExportButtons = document.querySelectorAll("[data-report-export]");
   const invoiceStatusFilters = document.querySelectorAll("[data-filter-invoice]");
   const openCreateInvoiceBtns = document.querySelectorAll("[data-open-create-invoice]");
@@ -7451,6 +7486,7 @@ const setupSalesPage = () => {
     if (kpiSalesCount) kpiSalesCount.textContent = String(sum(shopStats.txn_today, shopStats.pos_txn_today, today.count));
     if (kpiInvoicesDue) kpiInvoicesDue.textContent = String(sum(shopStats.overdue, due.count, lateRent));
     if (kpiSalesMonth) kpiSalesMonth.textContent = formatCurrency(sum(shopStats.sales_month, shopStats.pos_month, month.total));
+    if (debtsCountBadge) debtsCountBadge.textContent = debtCountLabel(sum(shopStats.pay_later_count, shopStats.invoice_due_count, due.count, otherStats.rent_due_count));
   };
   const loadOtherStats = async () => {
     try {
@@ -7466,7 +7502,6 @@ const setupSalesPage = () => {
     shopStats = stats;
     renderSalesCards();
     if (invoicesCountBadge) invoicesCountBadge.textContent = invoiceCountLabel(stats.total || 0);
-    if (debtsCountBadge) debtsCountBadge.textContent = debtCountLabel(stats.pay_later_count || 0);
     if (invoicesSummaryTotal) invoicesSummaryTotal.textContent = String(stats.total || 0);
     if (invoicesSummarySent) invoicesSummarySent.textContent = String(stats.sent || 0);
     if (invoicesSummaryDue) invoicesSummaryDue.textContent = formatCurrency(stats.amount_due || 0);
@@ -7594,6 +7629,7 @@ const setupSalesPage = () => {
         fetch(`${getBasePath()}api/dashboard.php?report=1&from=${from}&to=${to}`),
       ]);
 
+      shopOff = invoiceRes.status === "fulfilled" && invoiceRes.value.status === 403;
       let reportRows = [];
       if (invoiceRes.status === "fulfilled" && invoiceRes.value.ok) {
         const data = await invoiceRes.value.json();
@@ -7638,9 +7674,15 @@ const setupSalesPage = () => {
       if (reportTxnCount) reportTxnCount.textContent = String(count);
       if (reportAvgSale) reportAvgSale.textContent = formatCurrency(count ? total / count : 0);
       if (reportItemsSold) reportItemsSold.textContent = Number(items.toFixed(2)).toLocaleString();
+      const labels = { POS: salesLabel("Counter sales", "Mauzo ya dukani"), Invoice: salesLabel("Invoices", "Ankara"), Laundry: salesLabel("Laundry", "Dobi"), Rent: salesLabel("Rent", "Kodi") };
+      renderBusinessTypes(reportTypes, Object.entries(labels).map(([type, label]) => {
+        const rows = reportRows.filter((row) => row.type === type);
+        return { label, count: rows.length, total: rows.reduce((sum, row) => sum + row.amount, 0) };
+      }).filter((type) => type.count), formatCurrency);
       renderSalesReportRows(reportRows);
       fitAmounts(document);
     } catch {
+      reportTypes?.replaceChildren();
       renderSalesReportRows([]);
     }
   };
@@ -8600,7 +8642,7 @@ const setupSalesPage = () => {
   document.querySelector("[data-shift-close]")?.addEventListener("click", () => closeWorkspace(shiftWorkspace));
   document.querySelector("[data-shift-detail-close]")?.addEventListener("click", () => closeWorkspace(shiftDetailWorkspace));
 
-  // ---- Debts workspace: unpaid Pay Later POS sales ----
+  // ---- Debts workspace: unpaid counter sales, invoices, laundry orders and rent ----
   const debtsWorkspace = document.querySelector("[data-debts-workspace]");
   const debtsList = document.querySelector("[data-debts-list]");
   const debtsEmpty = document.querySelector("[data-debts-empty]");
@@ -8608,33 +8650,56 @@ const setupSalesPage = () => {
   const debtsCount = document.querySelector("[data-debts-count]");
   const loadDebts = async () => {
     try {
-      const params = new URLSearchParams({ history: "pos", debt: "pay_later" });
-      const res = await fetch(`${getBasePath()}api/sales.php?${params.toString()}`);
-      const d = await res.json();
-      if (!res.ok || !d.ok) return;
-      const list = d.sales || [];
-      if (debtsTotal) debtsTotal.textContent = formatCurrency(d.stats?.total || 0);
-      if (debtsCount) debtsCount.textContent = String(d.stats?.count || 0);
-      if (debtsCountBadge) debtsCountBadge.textContent = debtCountLabel(d.stats?.count || 0);
+      // Any source may be off for this business or this person.
+      const read = async (url) => {
+        try {
+          const res = await fetch(`${getBasePath()}${url}`);
+          return { status: res.status, ...(await res.json()) };
+        } catch { return { ok: false }; }
+      };
+      const [pos, invoices, other] = await Promise.all([
+        read("api/sales.php?history=pos&debt=pay_later&all=1"),
+        read("api/sales.php"),
+        read("api/dashboard.php?debts=1"),
+      ]);
+      shopOff = invoices.status === 403;
+      if (!pos.ok && !invoices.ok && !other.ok) return;
+      const list = [
+        ...(pos.ok ? pos.sales || [] : []).map((s) => ({ id: s.id, number: s.receipt_number, type: salesLabel("Pay Later", "Lipa Baadaye"),
+          customer: s.customer_name, date: s.created_at, extra: s.cashier, amount: Number(s.amount_due) || 0 })),
+        ...(invoices.ok ? invoices.invoices || [] : []).filter((inv) => inv.status === "sent" && Number(inv.total_amount) > Number(inv.amount_paid))
+          .map((inv) => ({ id: inv.id, number: inv.invoice_number, type: salesLabel("Invoice", "Ankara"), customer: inv.customer_name,
+            date: inv.issue_date, amount: Number(inv.total_amount) - Number(inv.amount_paid) })),
+        ...(other.ok ? other.rows || [] : []).map((row) => ({ url: row.url, number: row.number, customer: row.customer, date: row.date, amount: Number(row.amount) || 0,
+          type: row.type === "Rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi"),
+          since: row.type === "Rent" })),
+      ].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      if (debtsTotal) debtsTotal.textContent = formatCurrency(list.reduce((sum, row) => sum + row.amount, 0));
+      if (debtsCount) debtsCount.textContent = String(list.length);
+      if (debtsCountBadge) debtsCountBadge.textContent = debtCountLabel(list.length);
       if (!list.length) { debtsList?.replaceChildren(); if (debtsEmpty) debtsEmpty.hidden = false; return; }
       if (debtsEmpty) debtsEmpty.hidden = true;
       if (debtsList) {
         debtsList.innerHTML = list.map((s) => {
-          const dt = new Date(String(s.created_at).replace(" ", "T"));
-          const when = isNaN(dt.getTime()) ? s.created_at : ZipooDates.dateTime(dt);
-          return `<button type="button" class="settings-list-row" data-debt-open="${s.id}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;text-align:left;">
+          const dt = new Date(String(s.date).replace(" ", "T"));
+          // Invoices and rent have a day but no time.
+          const day = isNaN(dt.getTime()) ? escH(s.date) : String(s.date).length > 10 ? ZipooDates.dateTime(dt) : ZipooDates.day(s.date);
+          const when = s.since ? salesLabel("Unpaid since", "Haijalipwa tangu") + " " + day : day;
+          // Laundry orders and rent open their own screens.
+          const [open, close] = s.url ? [`a href="${getBasePath()}${escH(s.url)}"`, "a"] : [`button type="button" data-debt-open="${s.id}"`, "button"];
+          return `<${open} class="settings-list-row" style="text-decoration:none;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;text-align:left;">
             <div style="min-width:0;">
-              <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.receipt_number)} <span class="badge-stock out-of-stock">${salesLabel("Pay Later", "Lipa Baadaye")}</span></div>
-              <div style="font-size:0.76rem;color:var(--color-muted);">${escH(s.customer_name || salesLabel("Walk-in Customer", "Mteja wa papo hapo"))} · ${when}${s.cashier ? " · " + escH(s.cashier) : ""}</div>
+              <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.number)} <span class="badge-stock out-of-stock">${escH(s.type)}</span></div>
+              <div style="font-size:0.76rem;color:var(--color-muted);">${escH(s.customer || salesLabel("Walk-in Customer", "Mteja wa papo hapo"))} · ${when}${s.extra ? " · " + escH(s.extra) : ""}</div>
             </div>
-            <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.amount_due || s.total_amount || 0)}</strong>
-          </button>`;
+            <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.amount)}</strong>
+          </${close}>`;
         }).join("");
       }
     } catch { /* offline */ }
   };
   document.querySelectorAll("[data-open-debts-workspace]").forEach((b) => b.addEventListener("click", () => { openWorkspace(debtsWorkspace); loadDebts(); }));
-  document.querySelector("[data-debts-close]")?.addEventListener("click", () => closeWorkspace(debtsWorkspace));
+  document.querySelector("[data-debts-close]")?.addEventListener("click", () => leaveReport(debtsWorkspace));
   debtsList?.addEventListener("click", (e) => {
     const id = e.target.closest("[data-debt-open]")?.dataset.debtOpen;
     if (id) loadSingleInvoiceAndOpen(id);
@@ -9306,6 +9371,9 @@ const setupBankPage = () => {
     if (reconExpenses) reconExpenses.textContent = fmt(report.expenses_paid);
     if (!reconciliationList) return;
     const rows = [
+      ...(report.by_type || []).filter((type) => Number(type.billed) || Number(type.collected))
+        .map((type) => [`${type.label} (${getSavedLanguage() === "sw" ? "zilizolipwa / mauzo" : "collected / billed"})`, `${fmt(type.collected)} / ${fmt(type.billed)}`]),
+      ...(Number(report.paid_without_cash) ? [["Paid from wallet or deposit, less wallet top-ups", report.paid_without_cash]] : []),
       ["Account posted collections", report.account_posted_collections],
       ["Collection difference", report.collection_difference],
       ["Account balance", report.account_balance],
@@ -9320,7 +9388,7 @@ const setupBankPage = () => {
       ${rows.map(([label, value]) => `
         <div class="settings-list-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;">
           <span style="font-size:0.86rem;color:var(--color-muted);">${esc(label)}</span>
-          <strong style="font-size:0.9rem;color:var(--color-navy);white-space:nowrap;">${fmt(value)}</strong>
+          <strong style="font-size:0.9rem;color:var(--color-navy);white-space:nowrap;">${typeof value === "string" ? value : fmt(value)}</strong>
         </div>
       `).join("")}
       ${checks.map((check) => {
@@ -13128,6 +13196,35 @@ const setupRealEstatePage = () => {
   loadAll();
 };
 
+/* One row per kind of business: how much it sold, in how many transactions, and its share of the total. */
+const renderBusinessTypes = (box, types, money) => {
+  if (!box) return;
+  const sw = getSavedLanguage() === "sw";
+  const total = types.reduce((sum, type) => sum + type.total, 0);
+  box.replaceChildren(...types.map((type) => {
+    const row = document.createElement("div");
+    row.className = "report-list-row";
+    row.style.cursor = "default";
+    const info = document.createElement("div");
+    info.className = "report-list-info";
+    const title = document.createElement("div");
+    title.className = "report-list-title";
+    title.textContent = type.label;
+    const meta = document.createElement("div");
+    meta.className = "report-list-meta";
+    const count = type.count.toLocaleString();
+    const share = total > 0 ? ` · ${Math.round((type.total / total) * 100)}%` : "";
+    meta.textContent = (sw ? `Miamala ${count}` : `${count} transaction${type.count === 1 ? "" : "s"}`) + share;
+    info.append(title, meta);
+    const amount = document.createElement("strong");
+    amount.className = "report-list-amount amount-fit";
+    amount.style.setProperty("--amount-fit-base", "0.9rem");
+    amount.textContent = money(type.total);
+    row.append(info, amount);
+    return row;
+  }));
+};
+
 const setupReportsPage = () => {
   const page = document.querySelector("[data-reports-page]");
   if (!page) return;
@@ -13156,12 +13253,19 @@ const setupReportsPage = () => {
       let txCount = 0;
       let owed = 0;
       let debtCount = 0;
+      const sw = getSavedLanguage() === "sw";
+      const types = [];
       if (salesRes.status === "fulfilled" && salesRes.value.ok) {
         const data = await salesRes.value.json();
         salesMonth += (Number(data.stats?.sales_month) || 0) + (Number(data.stats?.pos_month) || 0);
         txCount += Number(data.stats?.txn_month) || 0;
         owed += Number(data.stats?.amount_due) || 0;
-        debtCount = Number(data.stats?.pay_later_count || 0) || 0;
+        debtCount += (Number(data.stats?.pay_later_count) || 0) + (Number(data.stats?.invoice_due_count) || 0);
+        const invoiceCount = (data.invoices || []).filter((inv) => !["cancelled", "draft"].includes(inv.status) && dateKey(inv.issue_date).slice(0, 7) === monthKey).length;
+        types.push(
+          { label: sw ? "Mauzo ya dukani" : "Counter sales", total: Number(data.stats?.pos_month) || 0, count: Math.max(0, (Number(data.stats?.txn_month) || 0) - invoiceCount) },
+          { label: sw ? "Ankara" : "Invoices", total: Number(data.stats?.sales_month) || 0, count: invoiceCount },
+        );
       }
 
       // Laundry orders and rent.
@@ -13170,7 +13274,21 @@ const setupReportsPage = () => {
         salesMonth += Number(data.month?.total) || 0;
         txCount += Number(data.month?.count) || 0;
         owed += (Number(data.due?.total) || 0) + (Number(data.rent_due) || 0);
+        debtCount += (Number(data.due?.count) || 0) + (Number(data.rent_due_count) || 0);
+        // Only the kinds of business this person may see are listed.
+        for (const [key, label] of [["laundry", sw ? "Dobi" : "Laundry"], ["rent", sw ? "Kodi" : "Rent"]]) {
+          const type = data.types?.[key];
+          const card = document.querySelector(`[data-report-hub-type="${key}"]`);
+          if (card) card.hidden = !type;
+          if (!type) continue;
+          types.push({ label, total: Number(type.total) || 0, count: Number(type.count) || 0 });
+          const figure = card?.querySelector("b");
+          if (figure) figure.textContent = `${fmt(type.total)} · ${fmt(type.due)} ${sw ? "zinadaiwa" : "owed"}`;
+        }
+        // Stock, purchasing and shifts belong to Buy and Sale.
+        document.querySelectorAll("[data-report-trade]").forEach((card) => { card.hidden = data.trade === false; });
       }
+      renderBusinessTypes(document.querySelector("[data-report-hub-types]"), types, fmt);
 
       let lowStock = 0;
       let itemCount = 0;
@@ -13440,9 +13558,6 @@ const setupDashboardPage = () => {
   const plural = (count, singular, pluralText = `${singular}s`) => Number(count) === 1 ? singular : pluralText;
   const dashboardText = {
     customersDue: (count) => isSw() ? `Wateja ${count} wanadaiwa` : `${count} customers due`,
-    payLaterDebts: (count) => isSw()
-      ? `Madeni ${count} ya lipa baadaye`
-      : `${count} pay later debt${Number(count) === 1 ? "" : "s"}`,
     salesRecordedToday: (count) => isSw()
       ? `Mauzo ${count} yamerekodiwa leo`
       : `${count} ${plural(count, "sale")} recorded today`,
@@ -13691,8 +13806,8 @@ const setupDashboardPage = () => {
 
       let invoiceTodayTotal = 0;
       let invoiceTodayCount = 0;
-      let payLaterDue = 0;
-      let payLaterCount = 0;
+      let shopDue = 0;
+      let shopDueCount = 0;
       let invoicesList = [];
       if (invoiceRes.status === "fulfilled" && invoiceRes.value.ok) {
         const data = await invoiceRes.value.json();
@@ -13700,13 +13815,13 @@ const setupDashboardPage = () => {
         invoicesList = data.invoices || [];
         invoiceTodayTotal = Number(stats.sales_today || 0) || 0;
         invoiceTodayCount = Number(stats.txn_today || 0) || 0;
-        payLaterDue = Number(stats.pay_later_due || 0);
-        payLaterCount = Number(stats.pay_later_count || 0);
+        shopDue = Number(stats.amount_due || 0);
+        shopDueCount = Number(stats.pay_later_count || 0) + Number(stats.invoice_due_count || 0);
       }
 
-      const owedCount = payLaterCount + updates.due.count;
-      setText("[data-dashboard-amount-due]", fmt(payLaterDue + updates.due.total));
-      setText("[data-dashboard-overdue]", updates.due.count ? dashboardText.unpaid(owedCount) : dashboardText.payLaterDebts(owedCount));
+      // The same debts as the Debts list: counter sales, invoices, laundry orders and rent.
+      setText("[data-dashboard-amount-due]", fmt(shopDue + updates.due.total + (Number(updates.rent_due) || 0)));
+      setText("[data-dashboard-overdue]", dashboardText.unpaid(shopDueCount + updates.due.count + (Number(updates.rent_due_count) || 0)));
 
       let posTodayTotal = 0;
       let posTodayCount = 0;

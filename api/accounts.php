@@ -7,6 +7,7 @@ require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/audit_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/expenses_export_lib.php';
+require_once __DIR__ . '/other_sales_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -210,7 +211,7 @@ function reconciliation_report(PDO $pdo, int $businessId, string $period): array
         $pdo,
         'SELECT COALESCE(SUM(t.amount), 0)
          FROM tbl_account_transactions t
-         WHERE t.business_id = :bid AND t.direction = "in" AND t.type IN ("sale", "invoice_payment")' . $txnDate,
+         WHERE t.business_id = :bid AND t.direction = "in" AND t.type IN ("sale", "invoice_payment", "rent")' . $txnDate,
         $txnParams
     );
     $expensesPaid = sum_one(
@@ -235,9 +236,28 @@ function reconciliation_report(PDO $pdo, int $businessId, string $period): array
         $txnParams
     );
 
+    // Laundry and rent are part of the business too. Laundry refunds leave the accounts as adjustments.
+    $other = other_reconciliation($pdo, $businessId, $from, $to);
+    $byType = [
+        ['label' => 'Sales and invoices', 'billed' => $salesBilled, 'collected' => $salesCollected],
+        ['label' => 'Laundry', 'billed' => $other['laundry_billed'], 'collected' => $other['laundry_collected']],
+        ['label' => 'Rent', 'billed' => $other['rent'], 'collected' => $other['rent']],
+    ];
+    $salesBilled = round(array_sum(array_column($byType, 'billed')), 2);
+    $salesCollected = round(array_sum(array_column($byType, 'collected')), 2);
+    $outstanding = round($outstanding + $other['owed'], 2);
+    $postedCollections = round($postedCollections - sum_one(
+        $pdo,
+        'SELECT COALESCE(SUM(t.amount), 0)
+         FROM tbl_account_transactions t
+         WHERE t.business_id = :bid AND t.direction = "out" AND t.type = "adjustment" AND t.reference_type = "LAUNDRY"' . $txnDate,
+        $txnParams
+    ), 2);
+
     $accounts = load_accounts($pdo, $businessId);
     $summary = account_summary($accounts);
-    $collectionDifference = round($salesCollected - $postedCollections, 2);
+    $notCash = round($other['not_cash'], 2);
+    $collectionDifference = round($salesCollected - $notCash - $postedCollections, 2);
     $checks = [
         [
             'label' => 'Sales collected vs account postings',
@@ -258,6 +278,8 @@ function reconciliation_report(PDO $pdo, int $businessId, string $period): array
         'to' => $to,
         'sales_billed' => $salesBilled,
         'sales_collected' => $salesCollected,
+        'by_type' => $byType,
+        'paid_without_cash' => $notCash,
         'account_posted_collections' => $postedCollections,
         'collection_difference' => $collectionDifference,
         'outstanding_debts' => $outstanding,

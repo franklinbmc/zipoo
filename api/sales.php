@@ -378,6 +378,8 @@ function load_sales_report_rows(PDO $pdo, int $businessId, string $range): array
 {
     [$from, $to, $range] = sales_report_dates($range);
     $rows = [];
+    $context = module_context();
+    $trade = in_array('trade', $context['enabled'], true);
 
     $inv = $pdo->prepare(
         'SELECT s.id, s.invoice_number, s.customer_name, s.total_amount, s.issue_date, s.created_at,
@@ -388,7 +390,7 @@ function load_sales_report_rows(PDO $pdo, int $businessId, string $range): array
          ORDER BY s.issue_date DESC, s.id DESC'
     );
     $inv->execute([':bid' => $businessId, ':from' => $from, ':to' => $to]);
-    foreach ($inv->fetchAll() as $r) {
+    foreach ($trade ? $inv->fetchAll() : [] as $r) {
         $rows[] = [
             'type' => 'Invoice',
             'number' => (string) $r['invoice_number'],
@@ -408,7 +410,7 @@ function load_sales_report_rows(PDO $pdo, int $businessId, string $range): array
          ORDER BY s.created_at DESC, s.id DESC'
     );
     $pos->execute([':bid' => $businessId, ':from' => $from, ':to' => $to]);
-    foreach ($pos->fetchAll() as $r) {
+    foreach ($trade ? $pos->fetchAll() : [] as $r) {
         $rows[] = [
             'type' => 'POS',
             'number' => (string) $r['invoice_number'],
@@ -419,9 +421,15 @@ function load_sales_report_rows(PDO $pdo, int $businessId, string $range): array
         ];
     }
 
-    $rows = array_merge($rows, other_sales_rows(module_context(), $from, $to));
+    $rows = array_merge($rows, other_sales_rows($context, $from, $to));
     usort($rows, static fn($a, $b) => strcmp((string) $b['date'], (string) $a['date']));
-    return ['rows' => $rows, 'from' => $from, 'to' => $to, 'range' => $range];
+    $types = [];
+    foreach ($rows as $row) {
+        $types[$row['type']] ??= ['count' => 0, 'amount' => 0.0];
+        $types[$row['type']]['count']++;
+        $types[$row['type']]['amount'] += $row['amount'];
+    }
+    return ['rows' => $rows, 'types' => $types, 'from' => $from, 'to' => $to, 'range' => $range];
 }
 
 function export_sales_report_excel(PDO $pdo, int $businessId, string $range): void
@@ -444,6 +452,16 @@ function export_sales_report_excel(PDO $pdo, int $businessId, string $range): vo
     $sheet->getStyle("E{$r}:F{$r}")->getFont()->setBold(true);
     foreach (range('A', 'F') as $col) { $sheet->getColumnDimension($col)->setAutoSize(true); }
     $sheet->getStyle("A1:F{$r}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('DBE3EF');
+    $summary = $spreadsheet->createSheet();
+    $summary->setTitle('By business type');
+    $summary->fromArray(['Type', 'Transactions', 'Amount'], null, 'A1');
+    $summary->getStyle('A1:C1')->getFont()->setBold(true);
+    $s = 2;
+    foreach ($report['types'] as $type => $sum) $summary->fromArray([$type, $sum['count'], $sum['amount']], null, 'A' . $s++);
+    $summary->fromArray(['Total', count($rows), array_sum(array_column($rows, 'amount'))], null, "A{$s}");
+    $summary->getStyle("A{$s}:C{$s}")->getFont()->setBold(true);
+    foreach (range('A', 'C') as $col) { $summary->getColumnDimension($col)->setAutoSize(true); }
+    $spreadsheet->setActiveSheetIndex(0);
     $filename = 'Sales_Report_' . $report['range'] . '_' . show_date($report['to']) . '.xlsx';
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -464,7 +482,12 @@ function export_sales_report_pdf(PDO $pdo, int $businessId, string $range): void
     if ($htmlRows === '') {
         $htmlRows = '<tr><td colspan="6" style="text-align:center;color:#64748b;">No sales in this period.</td></tr>';
     }
-    $html = '<html><head><style>body{font-family:DejaVu Sans,sans-serif;color:#0d2b5b;}h1{font-size:20px;}small{color:#64748b;}table{width:100%;border-collapse:collapse;margin-top:16px;}th{background:#0d2b5b;color:#fff;text-align:left;}th,td{border:1px solid #dbe3ef;padding:8px;font-size:11px;}tfoot td{font-weight:bold;}</style></head><body><h1>Sales Report</h1><small>' . htmlspecialchars(show_date($report['from'] . ' to ' . $report['to'])) . '</small><table><thead><tr><th>Type</th><th>Number</th><th>Customer</th><th>Date</th><th>Items</th><th>Amount</th></tr></thead><tbody>' . $htmlRows . '</tbody><tfoot><tr><td colspan="5" style="text-align:right;">Total</td><td style="text-align:right;">' . number_format($total, 0) . '</td></tr></tfoot></table></body></html>';
+    $typeRows = '';
+    foreach ($report['types'] as $type => $sum) {
+        $typeRows .= '<tr><td>' . htmlspecialchars($type) . '</td><td style="text-align:right;">' . number_format($sum['count']) . '</td><td style="text-align:right;">' . number_format($sum['amount'], 0) . '</td></tr>';
+    }
+    if ($typeRows !== '') $typeRows = '<table><thead><tr><th>Business type</th><th>Transactions</th><th>Amount</th></tr></thead><tbody>' . $typeRows . '</tbody></table>';
+    $html = '<html><head><style>body{font-family:DejaVu Sans,sans-serif;color:#0d2b5b;}h1{font-size:20px;}small{color:#64748b;}table{width:100%;border-collapse:collapse;margin-top:16px;}th{background:#0d2b5b;color:#fff;text-align:left;}th,td{border:1px solid #dbe3ef;padding:8px;font-size:11px;}tfoot td{font-weight:bold;}</style></head><body><h1>Sales Report</h1><small>' . htmlspecialchars(show_date($report['from'] . ' to ' . $report['to'])) . '</small>' . $typeRows . '<table><thead><tr><th>Type</th><th>Number</th><th>Customer</th><th>Date</th><th>Items</th><th>Amount</th></tr></thead><tbody>' . $htmlRows . '</tbody><tfoot><tr><td colspan="5" style="text-align:right;">Total</td><td style="text-align:right;">' . number_format($total, 0) . '</td></tr></tfoot></table></body></html>';
     $options = new Options();
     $options->set('isRemoteEnabled', true);
     $dompdf = new Dompdf($options);
@@ -484,7 +507,10 @@ try {
     $biz = get_active_business($pdo, $userId);
     $businessId = (int) ($biz['id'] ?? 0);
     require_once __DIR__ . '/modules_lib.php';
-    require_business_module($pdo, $businessId, 'trade');
+    // The sales report covers every kind of business, so its downloads work without Buy and Sale too.
+    $reportExport = $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['id'])
+        && in_array($_GET['action'] ?? '', ['export_report_excel', 'export_report_pdf'], true);
+    if (!$reportExport) require_business_module($pdo, $businessId, 'trade');
     if ($businessId <= 0) {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }
@@ -503,7 +529,7 @@ try {
             'uncancel_invoice' => 'sales.delete',
             'delete_invoice' => 'sales.delete',
         ], trim((string) ($_POST['action'] ?? '')));
-    } elseif (!isset($_GET['id']) && in_array($_GET['action'] ?? '', ['export_report_excel', 'export_report_pdf'], true)) {
+    } elseif ($reportExport) {
         require_any_permission($pdo, $businessId, $userId, 'sales.reports.view');
     } else {
         require_any_permission($pdo, $businessId, $userId, 'sales.view', 'sales.create');
@@ -722,6 +748,7 @@ try {
                 SUM(CASE WHEN status = "paid" THEN 1 ELSE 0 END) AS paid_count,
                 SUM(CASE WHEN status = "sent" AND due_date IS NOT NULL AND due_date < CURDATE() THEN 1 ELSE 0 END) AS overdue_count,
                 COUNT(DISTINCT CASE WHEN status = "sent" AND total_amount > amount_paid THEN COALESCE(NULLIF(customer_name, ""), invoice_number) ELSE NULL END) AS due_customers,
+                SUM(CASE WHEN status = "sent" AND total_amount > amount_paid THEN 1 ELSE 0 END) AS invoice_due_count,
                 SUM(CASE WHEN status IN ("sent") THEN (total_amount - amount_paid) ELSE 0 END) AS amount_due,
                 SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND issue_date = CURDATE() THEN total_amount ELSE 0 END) AS sales_today,
                 SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND issue_date = CURDATE() THEN 1 ELSE 0 END) AS txn_today,
@@ -768,6 +795,7 @@ try {
                 'paid' => (int) ($stats['paid_count'] ?? 0),
                 'overdue' => $invoiceDueCount + $payLaterCustomers,
                 'amount_due' => $invoiceDue + $payLaterDue,
+                'invoice_due_count' => (int) ($stats['invoice_due_count'] ?? 0),
                 'pay_later_due' => $payLaterDue,
                 'pay_later_count' => (int) ($posDebt['pay_later_count'] ?? 0),
                 'sales_today' => (float) ($stats['sales_today'] ?? 0),
