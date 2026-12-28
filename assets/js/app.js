@@ -2471,7 +2471,7 @@ const setupSystemSettings = () => {
     senderIdRequestsList.innerHTML = requests.map((req) => {
       const statusClass = req.status === "approved" ? "approved" : (req.status === "rejected" ? "rejected" : "pending");
       const statusText = req.status === "approved" ? "Approved" : (req.status === "rejected" ? "Rejected" : "Pending Approval");
-      const dateText = req.created_at ? req.created_at.split(" ")[0] : "";
+      const dateText = ZipooDates.day(req.created_at);
       return `
         <div class="settings-list-row field-display-row" style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
@@ -12579,7 +12579,7 @@ const setupDashboardPage = () => {
     list.innerHTML = recent.map((sale) => {
       // Laundry orders and rent payments open their own screens.
       if (sale.url) {
-        const when = dateKey(sale.created_at) === todayKey ? shortTime(sale.created_at) : dateKey(sale.created_at);
+        const when = dateKey(sale.created_at) === todayKey ? shortTime(sale.created_at) : ZipooDates.day(sale.created_at);
         return `
       <a class="dashboard-list-row" href="${getBasePath()}${sale.url}">
         <div>

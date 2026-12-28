@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/dates_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -179,7 +180,7 @@ function get_expenses_export_data(PDO $pdo, int $businessId, string $level, stri
                 $ts = strtotime($created);
                 $time = $ts ? date('h:i A', $ts) : substr($created, 11, 5);
             }
-            $desc = !empty($r['notes']) ? (string) $r['notes'] : 'Expense';
+            $desc = !empty($r['notes']) ? show_date($r['notes']) : 'Expense';
             $cat = !empty($r['category_name']) ? (string) $r['category_name'] : 'Uncategorized';
             $acc = !empty($r['account_name']) ? (string) $r['account_name'] : 'Default Account';
             $amt = (float) ($r['amount'] ?? 0);

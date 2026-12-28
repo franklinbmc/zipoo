@@ -1,7 +1,7 @@
 // Dates are shown and typed as dd-mm-yyyy everywhere. They are still stored and sent as yyyy-mm-dd.
 (() => {
   const pad = (n) => String(n).padStart(2, "0");
-  const ISO = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+  const ISO = /\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?!\d)/g;
   // Any yyyy-mm-dd inside a text, such as a saved rent period.
   const text = (value) => String(value ?? "").replace(ISO, "$3-$2-$1");
   const day = (value) => {
@@ -85,9 +85,23 @@
     if (root.matches?.('input[type="date"]')) enhance(root);
     root.querySelectorAll?.('input[type="date"]').forEach(enhance);
   };
-  new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(scan)))
-    .observe(document.documentElement, { childList: true, subtree: true });
+  // Safeguard: a stored date that reaches the page as plain text, such as inside a saved note, is shown as dd-mm-yyyy too.
+  const SKIP = "script, style, textarea, [contenteditable]";
+  const fix = (node) => {
+    const shown = text(node.data);
+    if (shown !== node.data && !node.parentElement?.closest(SKIP)) node.data = shown;
+  };
+  const fixAll = (root) => {
+    if (root.nodeType === Node.TEXT_NODE) { fix(root); return; }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) fix(walker.currentNode);
+  };
+  new MutationObserver((changes) => changes.forEach((change) => {
+    if (change.type === "characterData") { fix(change.target); return; }
+    change.addedNodes.forEach((node) => { scan(node); fixAll(node); });
+  })).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
   scan(document);
+  fixAll(document);
 
   document.addEventListener("reset", (event) => setTimeout(() => {
     event.target.querySelectorAll(".date-picker").forEach((picker) => { picker.value = native.get.call(picker); });
