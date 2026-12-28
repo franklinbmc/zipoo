@@ -602,6 +602,7 @@
         d.stats.pos_today = round2(num(d.stats.pos_today) + s.total_amount);
         d.stats.pos_txn_today = num(d.stats.pos_txn_today) + 1;
         d.stats.pos_month = round2(num(d.stats.pos_month) + s.total_amount);
+        d.stats.txn_month = num(d.stats.txn_month) + 1;
       }
       if (isInvoiceList(u) && d.stats && s.pay_later) {
         d.stats.pay_later_due = round2(num(d.stats.pay_later_due) + s.total_amount);

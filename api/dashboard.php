@@ -5,6 +5,7 @@ require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/modules_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/realestate_lib.php';
+require_once __DIR__ . '/other_sales_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -17,18 +18,24 @@ function respond(int $status, array $payload): never
 }
 
 try {
-    ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'owner' => $owner, 'enabled' => $enabled, 'canLaundry' => $canLaundry] = module_context();
+    $context = module_context();
+    ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'owner' => $owner, 'enabled' => $enabled, 'canLaundry' => $canLaundry] = $context;
     $allowed = $owner ? null : user_permissions_for_business($pdo, $bid, $uid);
     $can = fn(string $permission): bool => $allowed === null || in_array($permission, $allowed, true);
     $items = $alerts = [];
     // Sales History asks for every laundry order and rent payment of a period, not just the latest.
     $history = isset($_GET['history']);
     $date = fn(string $key, string $fallback): string => preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_GET[$key] ?? '')) ? $_GET[$key] : $fallback;
+    // The sales report asks for the laundry orders and rent of a period.
+    if (isset($_GET['report'])) {
+        respond(200, ['rows' => other_sales_rows($context, $date('from', '1000-01-01'), $date('to', '9999-12-31'))]);
+    }
     $range = [$bid, $history ? $date('from', '1000-01-01') : '1000-01-01', $history ? $date('to', '9999-12-31') : '9999-12-31'];
     $limit = $history ? 500 : 20;
     $today = ['total' => 0.0, 'count' => 0];
     $month = ['total' => 0.0, 'count' => 0];
     $due = ['total' => 0.0, 'count' => 0];
+    $rentDue = 0.0;
     $alert = function (string $type, int $count, string $url, float $amount = 0) use (&$alerts): void {
         if ($count > 0) $alerts[] = compact('type', 'count', 'url', 'amount');
     };
@@ -90,10 +97,8 @@ try {
         }
     });
 
-    if (in_array('property', $enabled, true) && $can('real_estate.view')) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$month) {
-        // Rent counts on the day it was recorded, like sales and the cash account, even when it is dated earlier.
-        // A paid date one day ahead means the server's clock is behind the user's: then the user's day is right.
-        $day = 'IF(r.paid_date=DATE(r.created_at)+INTERVAL 1 DAY, r.paid_date, DATE(r.created_at))';
+    if (in_array('property', $enabled, true) && $can('real_estate.view')) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today, &$month, &$rentDue) {
+        $day = RENT_DAY_SQL;
         $row = $one("SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS count FROM tbl_rent_payments r
             WHERE r.business_id=? AND $day>=CURDATE()");
         $today['total'] += (float) $row['total'];
@@ -109,8 +114,10 @@ try {
         $late = $soon = $ending = 0;
         $now = new DateTimeImmutable('today');
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $tenancy) {
-            $days = compute_tenancy_rent_math((string) $tenancy['start_date'], rent_rates($tenancy),
-                (string) $tenancy['charge_type'], (float) $tenancy['total_paid'])['days_diff'];
+            $math = compute_tenancy_rent_math((string) $tenancy['start_date'], rent_rates($tenancy),
+                (string) $tenancy['charge_type'], (float) $tenancy['total_paid']);
+            $days = $math['days_diff'];
+            $rentDue += (float) $math['balance'];
             if ($days < 0) $late++;
             elseif ($days <= 7) $soon++;
             if ($tenancy['end_date'] && $tenancy['end_date'] <= $now->modify('+30 days')->format('Y-m-d')) $ending++;
@@ -152,7 +159,7 @@ try {
     });
 
     usort($items, fn($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
-    respond(200, ['today' => $today, 'month' => $month, 'due' => $due, 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
+    respond(200, ['today' => $today, 'month' => $month, 'due' => $due, 'rent_due' => $rentDue, 'items' => $history ? $items : array_slice($items, 0, 20), 'alerts' => $alerts]);
 } catch (Throwable $e) {
     error_log('Dashboard: ' . $e->getMessage());
     respond(500, ['message' => 'Could not load business updates.']);

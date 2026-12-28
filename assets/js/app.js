@@ -7568,13 +7568,18 @@ const setupSalesPage = () => {
     reportList.innerHTML = rows.slice(0, 20).map((row) => {
       const dt = new Date(String(row.date || "").replace(" ", "T"));
       const when = isNaN(dt.getTime()) ? row.date : ZipooDates.dateTime(dt);
-      return `<button type="button" class="report-list-row has-row-chevron" data-report-sale-id="${row.id}">
+      // Laundry orders and rent open their own screens.
+      const [open, close, items] = row.url
+        ? [`a href="${getBasePath()}${escH(row.url)}" style="text-decoration:none;color:inherit"`, "a", ""]
+        : [`button type="button" data-report-sale-id="${row.id}"`, "button", ` · ${row.items} item${row.items === 1 ? "" : "s"}`];
+      const type = { Laundry: salesLabel("Laundry", "Dobi"), Rent: salesLabel("Rent", "Kodi") }[row.type] || row.type;
+      return `<${open} class="report-list-row has-row-chevron">
         <div class="report-list-info">
-          <div class="report-list-title">${escH(row.number)} <span class="badge-stock in-stock">${escH(row.type)}</span></div>
-          <div class="report-list-meta">${escH(row.customer || "Walk-in Customer")} · ${escH(when || "-")} · ${row.items} item${row.items === 1 ? "" : "s"}</div>
+          <div class="report-list-title">${escH(row.number)} <span class="badge-stock in-stock">${escH(type)}</span></div>
+          <div class="report-list-meta">${escH(row.customer || "Walk-in Customer")} · ${escH(when || "-")}${items}</div>
         </div>
         <strong class="report-list-amount amount-fit" style="--amount-fit-base:0.9rem;">${formatCurrency(row.amount)}</strong>
-      </button>`;
+      </${close}>`;
     }).join("");
     fitAmounts(reportList);
   };
@@ -7582,10 +7587,11 @@ const setupSalesPage = () => {
   const loadSalesReports = async () => {
     const { from, to } = reportRangeToDates(reportRangeVal);
     try {
-      const posParams = new URLSearchParams({ history: "pos", from, to });
-      const [invoiceRes, posRes] = await Promise.allSettled([
+      const posParams = new URLSearchParams({ history: "pos", from, to, all: "1" });
+      const [invoiceRes, posRes, otherRes] = await Promise.allSettled([
         fetch(`${getBasePath()}api/sales.php`),
         fetch(`${getBasePath()}api/sales.php?${posParams.toString()}`),
+        fetch(`${getBasePath()}api/dashboard.php?report=1&from=${from}&to=${to}`),
       ]);
 
       let reportRows = [];
@@ -7618,6 +7624,10 @@ const setupSalesPage = () => {
             items: Number(sale.items_count || 0) || 0,
             date: sale.created_at || "",
           })));
+      }
+
+      if (otherRes.status === "fulfilled" && otherRes.value.ok) {
+        reportRows = reportRows.concat((await otherRes.value.json()).rows || []);
       }
 
       reportRows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
@@ -13130,36 +13140,36 @@ const setupReportsPage = () => {
   const dateKey = (value) => String(value || "").slice(0, 10);
   const today = new Date();
   const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-  const from = `${monthKey}-01`;
-  const to = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
   const load = async () => {
     const error = document.querySelector("[data-reports-error]");
     if (error) error.hidden = true;
     try {
-      const [salesRes, posRes, itemsRes, expensesRes] = await Promise.allSettled([
+      const [salesRes, otherRes, itemsRes, expensesRes] = await Promise.allSettled([
         fetch(`${getBasePath()}api/sales.php`),
-        fetch(`${getBasePath()}api/sales.php?history=pos&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+        fetch(`${getBasePath()}api/dashboard.php`),
         fetch(`${getBasePath()}api/items.php`),
         fetch(`${getBasePath()}api/accounts.php?action=expenses`),
       ]);
 
       let salesMonth = 0;
-      let payLaterDue = 0;
+      let txCount = 0;
+      let owed = 0;
       let debtCount = 0;
       if (salesRes.status === "fulfilled" && salesRes.value.ok) {
         const data = await salesRes.value.json();
-        salesMonth += Number(data.stats?.sales_month || 0) || 0;
-        payLaterDue = Number(data.stats?.pay_later_due || 0) || 0;
+        salesMonth += (Number(data.stats?.sales_month) || 0) + (Number(data.stats?.pos_month) || 0);
+        txCount += Number(data.stats?.txn_month) || 0;
+        owed += Number(data.stats?.amount_due) || 0;
         debtCount = Number(data.stats?.pay_later_count || 0) || 0;
       }
 
-      let txCount = 0;
-      if (posRes.status === "fulfilled" && posRes.value.ok) {
-        const data = await posRes.value.json();
-        const sales = (data.sales || []).filter((sale) => String(sale.status || "") !== "cancelled");
-        txCount = sales.length;
-        salesMonth += sales.reduce((sum, sale) => sum + (Number(sale.total_amount || 0) || 0), 0);
+      // Laundry orders and rent.
+      if (otherRes.status === "fulfilled" && otherRes.value.ok) {
+        const data = await otherRes.value.json();
+        salesMonth += Number(data.month?.total) || 0;
+        txCount += Number(data.month?.count) || 0;
+        owed += (Number(data.due?.total) || 0) + (Number(data.rent_due) || 0);
       }
 
       let lowStock = 0;
@@ -13182,7 +13192,7 @@ const setupReportsPage = () => {
 
       setText("[data-report-hub-sales]", fmt(salesMonth));
       setText("[data-report-hub-expenses]", fmt(expensesMonth));
-      setText("[data-report-hub-credit]", fmt(payLaterDue));
+      setText("[data-report-hub-credit]", fmt(owed));
       setText("[data-report-hub-low-stock]", String(lowStock));
       setText("[data-report-hub-sales-count]", `${txCount.toLocaleString()} transactions`);
       setText("[data-report-hub-profit]", fmt(salesMonth - expensesMonth));

@@ -9,6 +9,7 @@ require_once __DIR__ . '/audit_lib.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/vat_lib.php';
 require_once __DIR__ . '/pos_lib.php';
+require_once __DIR__ . '/other_sales_lib.php';
 require_once __DIR__ . '/dates_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -418,6 +419,7 @@ function load_sales_report_rows(PDO $pdo, int $businessId, string $range): array
         ];
     }
 
+    $rows = array_merge($rows, other_sales_rows(module_context(), $from, $to));
     usort($rows, static fn($a, $b) => strcmp((string) $b['date'], (string) $a['date']));
     return ['rows' => $rows, 'from' => $from, 'to' => $to, 'range' => $range];
 }
@@ -625,6 +627,8 @@ try {
             if ($hq !== '') { $conds[] = '(s.invoice_number LIKE :q OR s.customer_name LIKE :q)'; $hp[':q'] = '%' . $hq . '%'; }
             if ($debtOnly) { $conds[] = 's.payment_method = "pay_later" AND s.status != "cancelled" AND s.amount_paid < s.total_amount'; }
             $hwhere = implode(' AND ', $conds);
+            // A report adds up every sale of its period. The other lists only show the latest.
+            $hlimit = isset($_GET['all']) ? 100000 : 300;
             $stmt = $pdo->prepare(
                 "SELECT s.id, s.sale_type, s.invoice_number, s.customer_name, s.total_amount, s.amount_paid, s.payment_method, s.status, s.created_at,
                         u.full_name AS cashier,
@@ -634,7 +638,7 @@ try {
                         (SELECT si.quantity FROM tbl_sale_items si WHERE si.sale_id = s.id ORDER BY si.id ASC LIMIT 1) AS primary_item_qty,
                         (SELECT GROUP_CONCAT(CONCAT(CASE WHEN si.quantity > 1 THEN CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(si.quantity AS CHAR))), 'x ') ELSE '' END, COALESCE(NULLIF(si.item_name, ''), (SELECT name FROM tbl_items WHERE id = si.item_id))) SEPARATOR ', ') FROM tbl_sale_items si WHERE si.sale_id = s.id) AS items_summary
                  FROM tbl_sales s LEFT JOIN tbl_users u ON u.id = s.created_by
-                 WHERE {$hwhere} ORDER BY s.id DESC LIMIT 300"
+                 WHERE {$hwhere} ORDER BY s.id DESC LIMIT {$hlimit}"
             );
             $stmt->execute($hp);
             $rows = $stmt->fetchAll();
@@ -721,7 +725,8 @@ try {
                 SUM(CASE WHEN status IN ("sent") THEN (total_amount - amount_paid) ELSE 0 END) AS amount_due,
                 SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND issue_date = CURDATE() THEN total_amount ELSE 0 END) AS sales_today,
                 SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND issue_date = CURDATE() THEN 1 ELSE 0 END) AS txn_today,
-                SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND YEAR(issue_date) = YEAR(CURDATE()) AND MONTH(issue_date) = MONTH(CURDATE()) THEN total_amount ELSE 0 END) AS sales_month
+                SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND YEAR(issue_date) = YEAR(CURDATE()) AND MONTH(issue_date) = MONTH(CURDATE()) THEN total_amount ELSE 0 END) AS sales_month,
+                SUM(CASE WHEN status NOT IN ("cancelled", "draft") AND YEAR(issue_date) = YEAR(CURDATE()) AND MONTH(issue_date) = MONTH(CURDATE()) THEN 1 ELSE 0 END) AS txn_month
              FROM tbl_sales WHERE business_id = :bid AND sale_type = "invoice"'
         );
         $statStmt->execute([':bid' => $businessId]);
@@ -741,7 +746,7 @@ try {
         $posStmt = $pdo->prepare(
             'SELECT COALESCE(SUM(CASE WHEN created_at >= CURDATE() THEN total_amount ELSE 0 END), 0) AS today,
                 COALESCE(SUM(created_at >= CURDATE()), 0) AS txn_today,
-                COALESCE(SUM(total_amount), 0) AS month
+                COALESCE(SUM(total_amount), 0) AS month, COUNT(*) AS txn_month
              FROM tbl_sales
              WHERE business_id = :bid AND sale_type = "pos" AND status != "cancelled"
                AND created_at >= DATE_FORMAT(CURDATE(), "%Y-%m-01")'
@@ -771,6 +776,7 @@ try {
                 'pos_today' => (float) ($pos['today'] ?? 0),
                 'pos_txn_today' => (int) ($pos['txn_today'] ?? 0),
                 'pos_month' => (float) ($pos['month'] ?? 0),
+                'txn_month' => (int) ($stats['txn_month'] ?? 0) + (int) ($pos['txn_month'] ?? 0),
             ],
         ]);
     }
