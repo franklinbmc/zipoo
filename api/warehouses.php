@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/warehouses_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -86,6 +87,7 @@ try {
     }
 
     ensure_warehouse_stock_tables($pdo);
+    require_any_permission($pdo, $businessId, $userId, $_SERVER['REQUEST_METHOD'] === 'POST' ? 'warehouses.manage' : 'warehouses.view');
 
     // Lazy seed: guarantees a Main Warehouse for this (possibly pre-existing) business.
     $defaultWarehouseId = ensure_default_warehouse($pdo, $businessId);

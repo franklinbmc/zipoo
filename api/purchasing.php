@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/vat_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/dates_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -282,6 +283,7 @@ try {
     $businessId = (int) $biz['id'];
     require_once __DIR__ . '/modules_lib.php';
     require_business_module($pdo, $businessId, 'trade');
+    require_any_permission($pdo, $businessId, $userId, $_SERVER['REQUEST_METHOD'] === 'POST' ? 'purchasing.manage' : 'purchasing.view');
 
     ensure_vat_columns($pdo);
 

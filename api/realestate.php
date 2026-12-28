@@ -8,6 +8,7 @@ require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/billing_lib.php';
 require_once __DIR__ . '/wallet_lib.php';
 require_once __DIR__ . '/dates_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -529,6 +530,7 @@ try {
     if ($businessId <= 0) {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }
+    require_any_permission($pdo, $businessId, $userId, $_SERVER['REQUEST_METHOD'] === 'POST' ? 'real_estate.manage' : 'real_estate.view');
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $resource = trim((string) ($_GET['resource'] ?? ''));

@@ -147,6 +147,7 @@ try {
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        require_any_permission($pdo, $businessId, $userId, 'settings.view');
         $smtp = load_group_settings($pdo, $businessId, 'smtp');
         $sms = load_group_settings($pdo, $businessId, 'sms');
         $general = load_group_settings($pdo, $businessId, 'general');

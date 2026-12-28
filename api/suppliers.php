@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/vendor_access.php';
 require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/vat_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -112,6 +113,16 @@ try {
 
     if ($businessId <= 0) {
         respond(400, ['ok' => false, 'message' => 'No active business selected.']);
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_action_permission($pdo, $businessId, $userId, [
+            'create' => 'suppliers.manage',
+            'update' => 'suppliers.manage',
+            'delete' => 'suppliers.manage',
+        ], trim((string) ($_POST['action'] ?? 'create')));
+    } else {
+        require_any_permission($pdo, $businessId, $userId, 'suppliers.view', 'purchasing.view');
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {

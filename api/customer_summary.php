@@ -19,6 +19,7 @@ function respond(int $status, array $payload): never
 try {
     ['pdo' => $pdo, 'uid' => $uid, 'bid' => $bid, 'owner' => $owner, 'enabled' => $enabled, 'canLaundry' => $canLaundry] = module_context();
     $allowed = $owner ? null : user_permissions_for_business($pdo, $bid, $uid);
+    if (!$canLaundry) require_any_permission($pdo, $bid, $uid, 'customers.view', 'sales.view', 'real_estate.view');
     $find = $pdo->prepare('SELECT currency FROM tbl_businesses WHERE id=?');
     $find->execute([$bid]);
     $currency = (string) ($find->fetchColumn() ?: 'TZS');
@@ -129,7 +130,7 @@ try {
     });
 
     $rentals = [];
-    if (in_array('property', $enabled, true) && $id) {
+    if (in_array('property', $enabled, true) && $id && ($allowed === null || in_array('real_estate.view', $allowed, true))) {
         $section(function () use ($pdo, $bid, $id, $record, &$rentals) {
             $stmt = $pdo->prepare('SELECT t.id, t.status, t.rate, t.charge_type, t.start_date, u.name AS unit,
                     (SELECT COALESCE(SUM(amount),0) FROM tbl_rent_payments r WHERE r.tenancy_id=t.id) AS total_paid,

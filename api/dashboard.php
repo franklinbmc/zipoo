@@ -85,7 +85,7 @@ try {
         }
     });
 
-    if (in_array('property', $enabled, true)) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today) {
+    if (in_array('property', $enabled, true) && $can('real_estate.view')) $section(function () use ($pdo, $bid, $range, $limit, $history, $one, $alert, &$items, &$today) {
         $row = $one('SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS count FROM tbl_rent_payments
             WHERE business_id=? AND paid_date=CURDATE()');
         $today['total'] += (float) $row['total'];

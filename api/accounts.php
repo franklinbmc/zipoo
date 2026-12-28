@@ -410,6 +410,29 @@ try {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }
 
+    // Payroll is shown to those who already see salaries under Users. Changing it stays with the owner.
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_action_permission($pdo, $businessId, $userId, [
+            'deposit' => 'bank_cash.manage',
+            'withdraw' => 'bank_cash.manage',
+            'expense' => 'expenses.manage',
+            'email_expenses_pdf' => 'expenses.view',
+            'email_categories_pdf' => 'expenses.view',
+            'email_payroll_pdf' => 'settings.users.manage',
+        ], trim((string) ($_POST['action'] ?? '')));
+    } elseif (isset($_GET['id'])) {
+        require_any_permission($pdo, $businessId, $userId, 'bank_cash.view');
+    } else {
+        require_any_permission($pdo, $businessId, $userId, ...match ($_GET['action'] ?? '') {
+            'activity', 'reconciliation' => ['bank_cash.view'],
+            'expenses', 'expense_categories', 'export_expenses_excel', 'export_expenses_pdf',
+            'export_categories_excel', 'export_categories_pdf' => ['expenses.view', 'expenses.manage'],
+            'payroll', 'export_payroll_excel', 'export_payroll_pdf' => ['settings.users.manage'],
+            // Everyone who takes or spends money picks an account from this list.
+            default => ['bank_cash.view', 'expenses.manage', 'sales.create', 'sales.receive_payment', 'sales.debts.manage', 'real_estate.manage'],
+        });
+    }
+
     // Lazy seed: guarantees a default Cash account for this (possibly pre-existing) business.
     ensure_default_account($pdo, $businessId);
     ensure_default_expense_categories($pdo, $businessId);
@@ -572,11 +595,12 @@ try {
         }
 
         $accounts = load_accounts($pdo, $businessId);
-        respond(200, [
-            'ok' => true,
-            'accounts' => $accounts,
-            'summary' => account_summary($accounts),
-        ]);
+        $summary = account_summary($accounts);
+        if (!staff_can($pdo, $businessId, $userId, 'bank_cash.view')) {
+            $summary = null;
+            $accounts = array_map(static fn(array $account): array => ['balance' => null, 'opening_balance' => null] + $account, $accounts);
+        }
+        respond(200, ['ok' => true, 'accounts' => $accounts, 'summary' => $summary]);
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -750,7 +774,8 @@ try {
         ]);
 
         $accounts = load_accounts($pdo, $businessId);
-        respond(200, ['ok' => true, 'message' => 'Transaction recorded.', 'accounts' => $accounts, 'summary' => account_summary($accounts)]);
+        $seen = staff_can($pdo, $businessId, $userId, 'bank_cash.view') ? ['accounts' => $accounts, 'summary' => account_summary($accounts)] : [];
+        respond(200, ['ok' => true, 'message' => 'Transaction recorded.'] + $seen);
     }
 
     if ($action === 'create_expense_category') {

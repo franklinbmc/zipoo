@@ -21,6 +21,7 @@ try {
     if (!$owner && !$canLaundry && !in_array('sales.view', user_permissions_for_business($pdo, $bid, $uid), true)) {
         respond(403, ['message' => 'You are not allowed to handle customer money.']);
     }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$canLaundry) require_any_permission($pdo, $bid, $uid, 'sales.receive_payment');
     wallet_ready($pdo);
     $currency = wallet_currency($pdo, $bid);
     $data = $_SERVER['REQUEST_METHOD'] === 'POST' ? (json_decode((string) file_get_contents('php://input'), true) ?: []) : $_GET;

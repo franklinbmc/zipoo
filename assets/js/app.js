@@ -9100,7 +9100,7 @@ const setupBankPage = () => {
                 <span style="display:block;font-size:0.78rem;color:var(--color-muted);">${esc(a.type_label)}</span>
               </span>
             </span>
-            <strong style="color:var(--color-blue);font-size:0.95rem;white-space:nowrap;">${fmt(a.balance)}</strong>
+            <strong style="color:var(--color-blue);font-size:0.95rem;white-space:nowrap;">${a.balance === null ? "Balance hidden" : fmt(a.balance)}</strong>
           </button>`;
       }).join("");
     }

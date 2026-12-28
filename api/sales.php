@@ -487,6 +487,29 @@ try {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }
 
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_action_permission($pdo, $businessId, $userId, [
+            'create_invoice' => 'sales.create',
+            'create_pos_sale' => 'sales.create',
+            'update_invoice' => 'sales.edit',
+            'update_status' => match (trim((string) ($_POST['status'] ?? ''))) {
+                'paid' => ['sales.receive_payment', 'sales.debts.manage'],
+                'sent' => ['sales.edit', 'sales.create'],
+                default => 'sales.edit',
+            },
+            'cancel_invoice' => 'sales.manage_invoices',
+            'uncancel_invoice' => 'sales.manage_invoices',
+            'delete_invoice' => 'sales.manage_invoices',
+        ], trim((string) ($_POST['action'] ?? '')));
+    } elseif (!isset($_GET['id']) && in_array($_GET['action'] ?? '', ['export_report_excel', 'export_report_pdf'], true)) {
+        require_any_permission($pdo, $businessId, $userId, 'sales.reports.view');
+    } else {
+        require_any_permission($pdo, $businessId, $userId, 'sales.view', 'sales.create');
+        if (trim((string) ($_GET['debt'] ?? '')) !== '') {
+            require_any_permission($pdo, $businessId, $userId, 'sales.debts.view');
+        }
+    }
+
     ensure_sales_tables($pdo);
     ensure_accounts_tables($pdo);
     ensure_audit_logs_table($pdo);

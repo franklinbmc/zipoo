@@ -6,6 +6,7 @@ require_once __DIR__ . '/idempotency_lib.php';
 require_once __DIR__ . '/pos_lib.php';
 require_once __DIR__ . '/accounts_lib.php';
 require_once __DIR__ . '/shift_report_lib.php';
+require_once __DIR__ . '/permissions_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -111,12 +112,26 @@ try {
         respond(422, ['ok' => false, 'message' => 'No active business selected.']);
     }
 
+    // Selling needs an open shift, so whoever may sell may also run their own.
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_action_permission($pdo, $businessId, $userId, [
+            'open' => ['sales.shifts.manage', 'sales.create'],
+            'close' => ['sales.shifts.manage', 'sales.create'],
+            'email_report' => 'sales.shifts.view',
+        ], trim((string) ($_POST['action'] ?? '')));
+    } elseif (trim((string) ($_GET['action'] ?? 'current')) === 'current') {
+        require_any_permission($pdo, $businessId, $userId, 'sales.shifts.view', 'sales.shifts.manage', 'sales.create');
+    } else {
+        require_any_permission($pdo, $businessId, $userId, 'sales.shifts.view');
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $action = trim((string) ($_GET['action'] ?? 'current'));
 
         if ($action === 'current') {
             $shift = current_open_shift($pdo, $businessId, $userId);
-            $funds = account_funds($pdo, $businessId);
+            $funds = staff_can($pdo, $businessId, $userId, 'bank_cash.view')
+            ? account_funds($pdo, $businessId) : ['accounts' => [], 'summary' => null];
             if (!$shift) {
                 respond(200, ['ok' => true, 'shift' => null, 'accounts' => $funds['accounts'], 'summary' => $funds['summary']]);
             }
@@ -251,7 +266,8 @@ try {
             ':id' => (int) $shift['id'], ':bid' => $businessId,
         ]);
 
-        $funds = account_funds($pdo, $businessId);
+        $funds = staff_can($pdo, $businessId, $userId, 'bank_cash.view')
+                ? account_funds($pdo, $businessId) : ['accounts' => [], 'summary' => null];
         respond(200, ['ok' => true, 'message' => 'Shift closed.', 'summary' => [
             'shift_id' => (int) $shift['id'],
             'opening_balance' => (float) $shift['opening_balance'],

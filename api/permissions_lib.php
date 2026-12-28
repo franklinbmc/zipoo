@@ -423,3 +423,67 @@ function require_permission(PDO $pdo, int $businessId, int $userId, string $perm
         respond(403, ['ok' => false, 'message' => 'You do not have permission to perform this action.']);
     }
 }
+
+/** What this person may do in the business, or null for the owner, who may do everything. */
+function staff_permissions(PDO $pdo, int $businessId, int $userId): ?array
+{
+    static $known = [];
+    $key = "$businessId:$userId";
+    if (array_key_exists($key, $known)) {
+        return $known[$key];
+    }
+    $stmt = $pdo->prepare('SELECT 1 FROM tbl_businesses WHERE id = ? AND owner_user_id = ?');
+    $stmt->execute([$businessId, $userId]);
+    if ($stmt->fetchColumn()) {
+        return $known[$key] = null;
+    }
+    // Read directly: screens send several requests at once and need not set up the roles each time.
+    $read = function () use ($pdo, $businessId, $userId): array {
+        $stmt = $pdo->prepare('SELECT r.slug, p.permission_key FROM tbl_user_roles ur
+            JOIN tbl_roles r ON r.id = ur.role_id AND r.business_id = ur.business_id
+            LEFT JOIN tbl_role_permissions rp ON rp.role_id = r.id
+            LEFT JOIN tbl_permissions p ON p.id = rp.permission_id
+            WHERE ur.user_id = ? AND ur.business_id = ?');
+        $stmt->execute([$userId, $businessId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    };
+    try {
+        $rows = $read();
+    } catch (PDOException $error) {
+        if ($error->getCode() !== '42S02') {
+            throw $error;
+        }
+        $rows = [];
+    }
+    if (!$rows) {
+        user_role_for_business($pdo, $businessId, $userId); // Gives older staff accounts their role.
+        $rows = $read();
+    }
+    if (($rows[0]['slug'] ?? '') === 'superAdmin') {
+        return $known[$key] = null;
+    }
+    return $known[$key] = array_values(array_filter(array_column($rows, 'permission_key')));
+}
+
+/** True when the person has at least one of these permissions. */
+function staff_can(PDO $pdo, int $businessId, int $userId, string ...$anyOf): bool
+{
+    $has = staff_permissions($pdo, $businessId, $userId);
+    return $has === null || array_intersect($anyOf, $has) !== [];
+}
+
+function require_any_permission(PDO $pdo, int $businessId, int $userId, string ...$anyOf): void
+{
+    if (!staff_can($pdo, $businessId, $userId, ...$anyOf)) {
+        respond(403, ['ok' => false, 'message' => 'Your role does not allow this. Ask the business owner for access.']);
+    }
+}
+
+/**
+ * Checks an action against a list of action => permissions, any one of which is enough.
+ * An action missing from the list is refused for everyone but the owner.
+ */
+function require_action_permission(PDO $pdo, int $businessId, int $userId, array $rules, string $action): void
+{
+    require_any_permission($pdo, $businessId, $userId, ...(array) ($rules[$action] ?? []));
+}

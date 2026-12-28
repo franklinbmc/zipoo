@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/vendor_access.php';
+require_once __DIR__ . '/permissions_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -64,6 +65,7 @@ try {
     if ($businessId <= 0) {
         respond(400, ['ok' => false, 'message' => 'No active business selected.']);
     }
+    require_any_permission($pdo, $businessId, $userId, 'stock.movements.view');
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $itemId = isset($_GET['item_id']) ? (int) $_GET['item_id'] : 0;
