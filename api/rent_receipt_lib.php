@@ -352,7 +352,7 @@ function receipt_page(string $title, string $number, string $amountLabel, string
         .amount{margin:0 0 12px;padding:12px;border:2px solid #111;text-align:center}.amount b{font-size:20pt}
         .sign{margin-top:44px}.sign td{width:50%;border:0;padding:0 12px 0 0}.sign td:before{content:"";display:block;border-top:1px solid #111;margin-bottom:4px}
         .foot{margin-top:22px;border-top:1px dashed #555;padding-top:10px;text-align:center}
-        @media screen{body{max-width:' . ($thermal ? '320px' : '640px') . ';margin:0 auto;padding:16px}}';
+        @media screen{html{scrollbar-width:none}body{max-width:' . ($thermal ? '320px' : '640px') . ';margin:0 auto;padding:16px}}';
     $css .= $thermal
         ? '@page{size:80mm auto;margin:3mm}body{font-size:10pt}h1{font-size:14pt}h2{font-size:11pt}h1,h2,.top{text-align:center}
             .amount b{font-size:16pt}td{padding:4px 0;overflow-wrap:anywhere}@media print{small,.label{color:#000}}'

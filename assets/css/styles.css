@@ -8504,11 +8504,18 @@ button.report-list-row:focus-visible {
   *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
 }
 
-/* Billing: scrolls on every screen without drawing a scrollbar. */
+/* Billing and Real Estate: scroll on every screen without drawing a scrollbar. */
 html:has(.billing-page-shell),
-html:has(.billing-page-shell) * { scrollbar-width: none !important; }
+html:has(.billing-page-shell) *,
+html:has([data-realestate-page]),
+html:has([data-realestate-page]) * { scrollbar-width: none !important; }
+html:has([data-realestate-page])::-webkit-scrollbar,
+html:has([data-realestate-page]) *::-webkit-scrollbar,
 html:has(.billing-page-shell)::-webkit-scrollbar,
 html:has(.billing-page-shell) *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
+
+/* The body is locked by default. Real Estate scrolls, except behind an open screen or pop-up. */
+body:has([data-realestate-page]):not(:has(.fullscreen-modal:not([hidden]), .re-popup:not([hidden]))) { overflow: visible; }
 
 /* Desktop: every page and every full-screen form shares one content width.
    Exceptions: the point of sale and the laundry order editor use the whole screen, and short pop-ups share a smaller width. */
@@ -8748,8 +8755,13 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-receipt-sent.is-error { color: var(--color-danger); }
 /* Off screen, not hidden: browsers print nothing from a hidden frame. */
 .re-print-frame { position: fixed; top: 0; left: -10000px; width: 800px; height: 1100px; border: 0; }
-.re-receipt iframe { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--color-line); border-radius: 12px; background: #fff; }
-.re-receipt iframe[hidden] { display: none; }
+.re-receipt-view { flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; background: #fff; }
+.re-receipt-view:has(iframe[hidden]) { display: none; }
+.re-receipt-view iframe { display: block; width: 100%; height: 100%; border: 0; }
+/* The browser's PDF viewer draws its own scrollbar, which no style reaches. It is pushed out of sight. */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .re-receipt-view iframe { width: calc(100% + 17px); }
+}
 @media (min-width: 768px) {
   .td-head { grid-template-columns: auto minmax(0, 1fr) auto; }
   .td-payment { grid-template-columns: auto minmax(0, 1fr) auto auto; }
