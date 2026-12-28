@@ -6,12 +6,14 @@ declare(strict_types=1);
  * Sessions from before this feature count as version 0, so they last until the first change.
  */
 
+/** The account's password version, or -1 when the account no longer exists, which no session matches. */
 function password_version(PDO $pdo, string $table, int $id): int
 {
     try {
         $stmt = $pdo->prepare("SELECT password_version FROM $table WHERE id = ?");
         $stmt->execute([$id]);
-        return (int) $stmt->fetchColumn();
+        $version = $stmt->fetchColumn();
+        return $version === false ? -1 : (int) $version;
     } catch (PDOException $error) {
         // Column not created yet, so no change has been recorded.
         if ($error->getCode() !== '42S22') {

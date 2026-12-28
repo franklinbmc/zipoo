@@ -211,14 +211,17 @@ try {
             ':notes' => $notes !== '' ? $notes : null,
         ]);
 
-        $stmt = $pdo->prepare('SELECT * FROM tbl_customers WHERE id = :id LIMIT 1');
-        $stmt->execute([':id' => $customerId]);
+        $stmt = $pdo->prepare('SELECT * FROM tbl_customers WHERE id = :id AND business_id = :bid LIMIT 1');
+        $stmt->execute([':id' => $customerId, ':bid' => $businessId]);
         $customer = $stmt->fetch();
+        if (!$customer) {
+            respond(404, ['ok' => false, 'message' => 'Customer not found.']);
+        }
 
         respond(200, [
             'ok' => true,
             'message' => 'Customer updated successfully.',
-            'customer' => $customer ? customer_payload($customer) : null,
+            'customer' => customer_payload($customer),
         ]);
     }
 

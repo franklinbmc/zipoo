@@ -11,7 +11,8 @@ declare(strict_types=1);
  * the action again, so sales, payments and stock changes are never duplicated.
  *
  * Include this file right after db.php in any API that accepts queued writes.
- * It is a no-op for requests without the header, and it never throws.
+ * It is a no-op without the header or when signed out, and it never throws.
+ * Stored responses belong to the user who made the write: nobody else can replay them.
  */
 require_once __DIR__ . '/db.php';
 
@@ -24,6 +25,11 @@ require_once __DIR__ . '/db.php';
     if (!preg_match('/^[A-Za-z0-9\-]{16,64}$/', $opId)) {
         return;
     }
+    $userId = (int) ($_SESSION['zipoo_user_id'] ?? 0);
+    if ($userId <= 0) {
+        return;
+    }
+    $opId = hash('sha256', $userId . ':' . $opId);
 
     try {
         $pdo = db();

@@ -241,14 +241,17 @@ try {
             ':notes' => $notes !== '' ? $notes : null,
         ]);
 
-        $stmt = $pdo->prepare('SELECT * FROM tbl_suppliers WHERE id = :id LIMIT 1');
-        $stmt->execute([':id' => $supplierId]);
+        $stmt = $pdo->prepare('SELECT * FROM tbl_suppliers WHERE id = :id AND business_id = :bid LIMIT 1');
+        $stmt->execute([':id' => $supplierId, ':bid' => $businessId]);
         $supplier = $stmt->fetch();
+        if (!$supplier) {
+            respond(404, ['ok' => false, 'message' => 'Supplier not found.']);
+        }
 
         respond(200, [
             'ok' => true,
             'message' => 'Supplier updated successfully.',
-            'supplier' => $supplier ? supplier_payload($supplier) : null,
+            'supplier' => supplier_payload($supplier),
         ]);
     }
 

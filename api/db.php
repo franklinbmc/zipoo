@@ -111,7 +111,7 @@ function drop_stale_admin_session(): void
     }
 }
 
-/** Signs out sessions (including other devices) of deactivated or inactive users, and after a password change. */
+/** Signs out sessions (including other devices) of deleted, deactivated or inactive users, and after a password change. */
 function drop_blocked_session(): void
 {
     $userId = (int) ($_SESSION['zipoo_user_id'] ?? 0);
