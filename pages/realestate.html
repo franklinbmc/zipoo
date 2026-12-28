@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=180">
-  <script src="/assets/js/offline.js?v=10"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=181">
+  <script src="/assets/js/offline.js?v=11"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -238,9 +238,16 @@
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
         </button>
         <h2 id="re-unit-name" data-unit-name>Unit</h2>
-        <button class="icon-button" type="button" data-unit-edit aria-label="Edit unit">
-          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M352 96l64 64-240 240-88 24 24-88zM304 144l64 64" /></svg>
-        </button>
+        <div class="re-menu" data-unit-menu>
+          <button class="icon-button" type="button" aria-label="More options" aria-haspopup="menu" aria-expanded="false" data-unit-menu-toggle>
+            <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 120v.1M256 256v.1M256 392v.1" /></svg>
+          </button>
+          <div class="re-menu-list" role="menu" hidden data-unit-menu-list>
+            <button type="button" role="menuitem" data-unit-edit>Edit unit</button>
+            <button type="button" role="menuitem" data-unit-extra="utilities">Utilities &amp; accounts</button>
+            <button type="button" role="menuitem" data-unit-extra="amenities">Amenities</button>
+          </div>
+        </div>
       </header>
       <div class="fullscreen-body re-screen">
         <div class="re-head">
@@ -305,6 +312,7 @@
 
         <div style="font-size:0.78rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin-bottom:8px;">Payment History</div>
         <div class="stock-list" data-td-payments></div>
+        <button class="btn btn-outline full" type="button" hidden aria-expanded="false" data-td-payments-all>Show all payments</button>
         <div class="company-users-empty" hidden data-td-payments-empty style="text-align:center;padding:24px 16px;background:#f8fafc;border:1px dashed var(--color-line);border-radius:12px;">
           <p style="margin:0;font-size:0.84rem;color:var(--color-muted);">No rent recorded for this tenancy yet.</p>
         </div>
@@ -400,42 +408,7 @@
             <input type="text" inputmode="numeric" name="rate" step="0.01" min="0" placeholder="0.00" required>
           </label>
         </div>
-        <!-- Utilities & Accounts (LUKU, Water, Internet, Property Number, etc.) -->
-        <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--color-line);">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <div>
-              <span style="font-weight:700;color:var(--color-navy);font-size:0.88rem;">Utilities &amp; Accounts</span>
-              <p style="margin:2px 0 0;font-size:0.75rem;color:var(--color-muted);">LUKU meter, DAWASCO / Water, Internet, Property no., etc.</p>
-            </div>
-            <button type="button" class="btn btn-outline btn-sm" data-unit-add-utility style="font-size:0.75rem;padding:3px 10px;">+ Add Field</button>
-          </div>
-          <div data-unit-utilities-list style="display:flex;flex-direction:column;gap:8px;"></div>
-        </div>
-
-        <!-- Amenities -->
-        <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--color-line);">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <div>
-              <span style="font-weight:700;color:var(--color-navy);font-size:0.88rem;">Amenities</span>
-              <p style="margin:2px 0 0;font-size:0.75rem;color:var(--color-muted);">Select or type custom unit amenities.</p>
-            </div>
-          </div>
-          <div data-unit-amenities-quick style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Air Conditioning" style="padding:3px 8px;font-size:0.75rem;">Air Conditioning</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="WiFi / Fiber" style="padding:3px 8px;font-size:0.75rem;">WiFi / Fiber</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Balcony" style="padding:3px 8px;font-size:0.75rem;">Balcony</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Parking" style="padding:3px 8px;font-size:0.75rem;">Parking</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Water Heater" style="padding:3px 8px;font-size:0.75rem;">Water Heater</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Backup Generator" style="padding:3px 8px;font-size:0.75rem;">Backup Generator</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Security Guard" style="padding:3px 8px;font-size:0.75rem;">Security Guard</button>
-            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Fenced Compound" style="padding:3px 8px;font-size:0.75rem;">Fenced Compound</button>
-          </div>
-          <label class="form-field" style="margin-bottom:0;">
-            <input type="text" data-unit-amenities-custom placeholder="Or type additional amenities (comma-separated)...">
-          </label>
-        </div>
-
-        <label class="form-field" style="margin-top:14px;">
+        <label class="form-field">
           <span>Notes</span>
           <textarea name="notes" rows="2" placeholder="Optional details..."></textarea>
         </label>
@@ -515,6 +488,66 @@
         <p class="inline-error" hidden data-tenancy-form-error></p>
         <button class="btn btn-primary full" type="submit" data-tenancy-form-submit>Start Tenancy</button>
       </form>
+    </section>
+  </div>
+
+  <!-- Modal: a unit's utilities and accounts, or its amenities -->
+  <div class="fullscreen-modal" hidden data-unit-extra-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-extra-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-unit-extra-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="re-extra-title" data-unit-extra-title>Utilities &amp; accounts</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <form class="fullscreen-body" data-unit-extra-form novalidate>
+        <div class="re-extra" data-unit-extra-section="utilities">
+          <p>Fill in the ones this unit has. Empty ones are not saved.</p>
+          <div class="re-extra" data-unit-utilities-list></div>
+          <button type="button" class="btn btn-outline" data-unit-add-utility>+ Add another</button>
+        </div>
+        <div class="re-extra" data-unit-extra-section="amenities">
+          <p>Tap what this unit has.</p>
+          <div class="re-amenities" data-unit-amenities-quick>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Air Conditioning">Air Conditioning</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="WiFi / Fiber">WiFi / Fiber</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Balcony">Balcony</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Parking">Parking</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Water Heater">Water Heater</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Backup Generator">Backup Generator</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Security Guard">Security Guard</button>
+            <button type="button" class="btn btn-outline btn-sm" data-amenity-chip="Fenced Compound">Fenced Compound</button>
+          </div>
+          <label class="form-field">
+            <span>Others</span>
+            <input type="text" data-unit-amenities-custom placeholder="Separate them with commas">
+          </label>
+        </div>
+        <p class="inline-error" hidden data-unit-extra-error></p>
+        <button class="btn btn-primary full" type="submit" data-unit-extra-submit>Save</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Modal: Rent receipt -->
+  <div class="fullscreen-modal" hidden data-receipt-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-receipt-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-receipt-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="re-receipt-title">Rent receipt</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <div class="fullscreen-body re-receipt">
+        <p class="re-empty" role="status" data-receipt-note></p>
+        <iframe title="Rent receipt" hidden data-receipt-frame></iframe>
+        <div class="re-actions">
+          <button class="btn btn-primary" type="button" disabled data-receipt-print>Print</button>
+          <button class="btn btn-outline" type="button" disabled data-receipt-share>Download PDF</button>
+        </div>
+      </div>
     </section>
   </div>
 
@@ -797,6 +830,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=224" defer></script>
+  <script src="/assets/js/app.js?v=225" defer></script>
 </body>
 </html>

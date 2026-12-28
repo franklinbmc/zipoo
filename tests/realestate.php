@@ -54,4 +54,15 @@ foreach (['2026-09-30', '2027-02-30', 'soon'] as $bad) {
     throw new RuntimeException('Invalid lease end accepted: ' . $bad);
 }
 
+require_once __DIR__ . '/../api/rent_receipt_lib.php';
+$receipt = ['number' => rent_receipt_number(12), 'paid_date' => '2026-12-28', 'tenant' => 'A <b>', 'phone' => '', 'property' => 'Flats', 'unit' => '1',
+    'rate' => 300000.0, 'charge_type' => 'monthly', 'period' => '01-12-2026 → 31-12-2026', 'account' => 'Cash', 'amount' => 300000.0, 'paid_until' => '2026-12-31', 'balance' => 0.0];
+foreach ([true, false] as $thermal) {
+    $page = rent_receipt_html($receipt, ['business_name' => 'Shop & Co', 'currency' => 'TZS', 'receipt_footer' => 'Asante'], $thermal);
+    foreach (['R-00012', '28-12-2026', 'A &lt;b&gt;', 'Shop &amp; Co', 'TZS 300,000', 'Asante'] as $text) {
+        $check('receipt has ' . $text, true, str_contains($page, $text));
+    }
+    $check('receipt escapes names', false, str_contains($page, 'A <b>'));
+}
+
 echo "Real estate tests passed.\n";

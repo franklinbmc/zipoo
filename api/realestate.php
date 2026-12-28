@@ -577,6 +577,30 @@ try {
             respond(200, ['ok' => true, 'payments' => load_payments($pdo, $businessId, (int) ($_GET['unit_id'] ?? 0))]);
         }
 
+        // One payment's receipt: a page to preview and print, or a PDF to share.
+        if ($resource === 'receipt') {
+            require_once __DIR__ . '/rent_receipt_lib.php';
+            require_once __DIR__ . '/print_lib.php';
+            require_once __DIR__ . '/laundry_print_lib.php';
+            $receipt = rent_receipt($pdo, $businessId, (int) ($_GET['payment_id'] ?? 0));
+            if (!$receipt) {
+                respond(404, ['ok' => false, 'message' => 'Payment not found.']);
+            }
+            $biz = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id = :bid LIMIT 1');
+            $biz->execute([':bid' => $businessId]);
+            $business = ($biz->fetch(PDO::FETCH_ASSOC) ?: []) + ['logo' => business_logo($pdo, $businessId)];
+            if (($_GET['format'] ?? '') === 'pdf') {
+                $pdf = laundry_print_pdf(rent_receipt_html($receipt, $business, false));
+                header('Content-Type: application/pdf');
+                header('Content-Disposition: inline; filename="' . $receipt['number'] . '.pdf"');
+                echo $pdf;
+            } else {
+                header('Content-Type: text/html; charset=utf-8');
+                echo rent_receipt_html($receipt, $business, business_printer($pdo, $businessId) === 'thermal');
+            }
+            exit;
+        }
+
         // Who rented + rent-status summary per tenancy.
         if ($resource === 'rent_overview') {
             respond(200, [
@@ -762,7 +786,8 @@ try {
         if ($action === 'unit_update') {
             $id = (int) ($_POST['unit_id'] ?? 0);
             fetch_or_404($pdo, 'tbl_property_units', $businessId, $id, 'Unit');
-            $pdo->prepare('UPDATE tbl_property_units SET name = :name, charge_type = :ct, rate = :rate, notes = :notes, utilities = :util, amenities = :amen WHERE id = :id AND business_id = :bid')
+            // Utilities and amenities are edited apart from the unit: one that is not sent stays as it is.
+            $pdo->prepare('UPDATE tbl_property_units SET name = :name, charge_type = :ct, rate = :rate, notes = :notes, utilities = COALESCE(:util, utilities), amenities = COALESCE(:amen, amenities) WHERE id = :id AND business_id = :bid')
                 ->execute([':name' => $name, ':ct' => $chargeType, ':rate' => $rate, ':notes' => $notes !== '' ? $notes : null, ':util' => $utilitiesJson, ':amen' => $amenitiesJson, ':id' => $id, ':bid' => $businessId]);
         } else {
             $pdo->prepare('INSERT INTO tbl_property_units (business_id, property_id, name, charge_type, rate, status, notes, utilities, amenities) VALUES (:bid, :pid, :name, :ct, :rate, "vacant", :notes, :util, :amen)')
@@ -942,8 +967,8 @@ try {
                 ':pstart' => $periodStart, ':pend' => $periodEnd,
                 ':paid' => $paidDate, ':acc' => $fromWallet ? null : $accountId, ':txn' => $txnId, ':notes' => $notes !== '' ? $notes : null, ':by' => $userId,
             ]);
+            $paymentId = (int) $pdo->lastInsertId();
             if ($fromWallet) {
-                $paymentId = (int) $pdo->lastInsertId();
                 wallet_take($pdo, $businessId, $userId, (int) $tenancy['customer_id'], (int) round($amount * 100),
                     'Rent' . ($periodLabel !== '' ? ' ' . $periodLabel : ''), 'rent:' . $paymentId);
             }
@@ -955,6 +980,7 @@ try {
         respond(201, [
             'ok' => true,
             'message' => 'Rent payment recorded.',
+            'payment_id' => $paymentId,
             'tenancies' => load_tenancies($pdo, $businessId),
             'payments' => load_payments($pdo, $businessId),
             'tenants' => load_rent_overview($pdo, $businessId),

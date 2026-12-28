@@ -1186,6 +1186,10 @@
     const unit_id = Number(f.unit_id || 0);
     const property_id = Number(f.property_id || 0);
     const changes = { name, charge_type: f.charge_type || "monthly", rate: round2(num(f.rate)), notes: f.notes || "" };
+    // Sent only when they were edited, as on the server.
+    for (const key of ["utilities", "amenities"]) {
+      if (f[key] !== undefined) { try { changes[key] = JSON.parse(f[key]); } catch { /* keep what is shown */ } }
+    }
     const derived = { unit_id, property_id, changes };
     const view = await peek(`realestate.php?resource=units&property_id=${property_id}`, sc);
     const patched = view ? applyOne({ endpoint: "realestate", action: "unit_update", entries: op.entries, derived }, new URL(`${API_PREFIX}realestate.php?resource=units&property_id=${property_id}`, location.origin), clone(view)) : { units: [] };

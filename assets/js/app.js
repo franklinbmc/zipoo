@@ -126,6 +126,9 @@ const AUTO_SW_TRANSLATIONS = {
   "Sale Completed": "Mauzo Yamekamilika",
   "Paid": "Imelipwa",
   "Print Receipt": "Chapisha Risiti",
+  "Receipt": "Risiti",
+  "Rent receipt": "Risiti ya Kodi",
+  "Download PDF": "Pakua PDF",
   "New Sale": "Mauzo Mapya",
   "Start Shift": "Anza Zamu",
   "Count the cash in the drawer to open the till.": "Hesabu fedha kwenye droo ili kufungua zamu.",
@@ -11048,17 +11051,19 @@ const setupRealEstatePage = () => {
   const unitDetailsHtml = (u, tenancy) => {
     const utils = (Array.isArray(u.utilities) ? u.utilities : []).filter((x) => x && x.name && x.value);
     const amens = (Array.isArray(u.amenities) ? u.amenities : []).filter(Boolean);
+    const list = (rows) => `<dl class="re-details">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
     const rows = [
       ["Rent", `${fmt(u.rate)} per ${u.charge_type === "daily" ? "day" : "month"}`],
-      ...utils.map((x) => [x.name, x.value]),
-      ...(amens.length ? [["Amenities", amens.join(", ")]] : []),
       ...(u.notes ? [["Notes", u.notes]] : []),
     ];
+    // Added from the menu at the top, and shown only once there is something to show.
+    const extras = (utils.length ? `<h3 class="re-title">Utilities &amp; accounts</h3>${list(utils.map((x) => [x.name, x.value]))}` : "")
+      + (amens.length ? `<h3 class="re-title">Amenities</h3><ul class="re-amenities">${amens.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "");
     const used = unitTenancies(u.id).length > 0;
     const remove = u.status === "inactive" ? "" : (tenancy
       ? '<p class="re-hint">To archive this unit, end the tenancy first.</p>'
       : `<button type="button" class="re-quiet-danger" data-unit-delete="${u.id}">${used ? "Archive this unit" : "Delete this unit"}</button>`);
-    return `<dl class="re-details">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${remove}`;
+    return `${list(rows)}${extras}${remove}`;
   };
 
   const renderUnitScreen = () => {
@@ -11075,7 +11080,7 @@ const setupRealEstatePage = () => {
     const badge = document.querySelector("[data-unit-status]");
     badge.textContent = archived ? "Archived" : (tenancy ? "Occupied" : "Vacant");
     badge.className = `badge-stock ${archived ? "out-of-stock" : (tenancy ? "in-stock" : "low-stock")}`;
-    document.querySelector("[data-unit-workspace] [data-unit-edit]").style.visibility = archived ? "hidden" : "";
+    document.querySelector("[data-unit-menu]").style.visibility = archived ? "hidden" : "";
     unitTenantEl.innerHTML = unitTenantHtml(u, tenancy);
 
     const counts = { tenants: old.length, payments: payments.length };
@@ -11098,11 +11103,10 @@ const setupRealEstatePage = () => {
       }).join("")}</div>` : '<p class="re-empty">No old tenants yet. When a tenancy ends, it is kept here.</p>';
     } else {
       unitPanel.innerHTML = payments.length ? `<div class="re-lines">${payments.map((p) => `
-        <button type="button" class="re-row" data-rent-open="${p.tenancy_id}">
+        <div class="re-pay"><button type="button" class="re-row" data-rent-open="${p.tenancy_id}">
           <span><strong>${esc(p.tenant_name)}</strong><small>${esc(ZipooDates.text(p.period_label))}</small></span>
           <span class="re-row-end"><b>${fmt(p.amount)}</b><small>${formatDate(p.paid_date)}${p.account_name ? ` • ${esc(p.account_name)}` : ""}</small></span>
-          ${lineArrow}
-        </button>`).join("")}</div>` : '<p class="re-empty">No rent recorded for this unit yet.</p>';
+        </button><button type="button" class="btn btn-outline btn-sm" data-rent-receipt="${p.id}">Receipt</button></div>`).join("")}</div>` : '<p class="re-empty">No rent recorded for this unit yet.</p>';
     }
   };
 
@@ -11489,8 +11493,8 @@ const setupRealEstatePage = () => {
     row.dataset.utilityRow = "";
     row.style.cssText = "display:grid;grid-template-columns:1fr 1fr 34px;gap:8px;align-items:center;";
     row.innerHTML = `
-      <input type="text" data-utility-name placeholder="Field (e.g. LUKU)" value="${esc(name)}" style="font-size:0.85rem;padding:7px 10px;">
-      <input type="text" data-utility-value placeholder="Number / Account" value="${esc(val)}" style="font-size:0.85rem;padding:7px 10px;">
+      <input type="text" data-utility-name aria-label="Name" placeholder="Name (e.g. LUKU)" value="${esc(name)}">
+      <input type="text" data-utility-value aria-label="Number or account" placeholder="Number / Account" value="${esc(val)}">
       <button type="button" class="icon-button" data-utility-remove aria-label="Remove field" style="width:34px;height:34px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;">
         <svg viewBox="0 0 512 512" aria-hidden="true" style="width:14px;height:14px;color:var(--color-danger,#ef4444);"><path d="M112 112l288 288M400 112L112 400"/></svg>
       </button>`;
@@ -11508,7 +11512,7 @@ const setupRealEstatePage = () => {
 
   unitAmenitiesQuick?.addEventListener("click", (e) => {
     const chip = e.target.closest("[data-amenity-chip]");
-    if (chip) chip.classList.toggle("active");
+    if (chip) chip.setAttribute("aria-pressed", String(chip.classList.toggle("active")));
   });
 
   const getSelectedAmenities = () => {
@@ -11535,36 +11539,6 @@ const setupRealEstatePage = () => {
       unitFormPropertyName.textContent = currentProperty ? `${currentProperty.name}${currentProperty.location ? ` (${currentProperty.location})` : ""}` : "-";
     }
     if (unitFormTitle) unitFormTitle.textContent = u ? `Edit Unit — ${propTitle}` : `Add Unit to ${propTitle}`;
-
-    // Reset / populate utilities list
-    if (unitUtilitiesList) {
-      unitUtilitiesList.replaceChildren();
-      const existingUtils = (u && Array.isArray(u.utilities) && u.utilities.length)
-        ? u.utilities
-        : [
-            { name: "LUKU", value: "" },
-            { name: "Water Account", value: "" },
-            { name: "Property No.", value: "" },
-            { name: "Internet", value: "" },
-          ];
-      existingUtils.forEach((item) => {
-        if (item) unitUtilitiesList.appendChild(renderUtilityRow(item.name || "", item.value || ""));
-      });
-    }
-
-    // Reset / populate amenities
-    const activeAmens = (u && Array.isArray(u.amenities)) ? u.amenities : [];
-    const customAmens = [];
-    unitAmenitiesQuick?.querySelectorAll("[data-amenity-chip]").forEach((b) => {
-      const val = b.dataset.amenityChip;
-      const isActive = activeAmens.includes(val);
-      b.classList.toggle("active", isActive);
-    });
-    activeAmens.forEach((a) => {
-      const isQuick = unitAmenitiesQuick?.querySelector(`[data-amenity-chip="${CSS.escape(a)}"]`);
-      if (!isQuick && !customAmens.includes(a)) customAmens.push(a);
-    });
-    if (unitAmenitiesCustom) unitAmenitiesCustom.value = customAmens.join(", ");
 
     if (u && unitForm) {
       unitForm.elements.name.value = u.name || "";
@@ -11595,18 +11569,6 @@ const setupRealEstatePage = () => {
       b.set("charge_type", unitForm.elements.charge_type.value);
       b.set("rate", String(num(unitForm.elements.rate.value)));
       b.set("notes", unitForm.elements.notes.value.trim());
-
-      // Collect utilities list
-      const utilsData = [];
-      unitUtilitiesList?.querySelectorAll("[data-utility-row]").forEach((row) => {
-        const uName = row.querySelector("[data-utility-name]")?.value.trim();
-        const uVal = row.querySelector("[data-utility-value]")?.value.trim();
-        if (uName) utilsData.push({ name: uName, value: uVal || "" });
-      });
-      b.set("utilities", JSON.stringify(utilsData));
-
-      // Collect amenities
-      b.set("amenities", JSON.stringify(getSelectedAmenities()));
 
       await api({ body: b });
       await loadAll();
@@ -11655,6 +11617,72 @@ const setupRealEstatePage = () => {
     openUnitScreen(row.dataset.leaseOpen);
   });
 
+  // Unit menu (three dots)
+  const unitMenuList = document.querySelector("[data-unit-menu-list]");
+  const unitMenuToggle = document.querySelector("[data-unit-menu-toggle]");
+  const showUnitMenu = (open) => {
+    if (!unitMenuList) return;
+    unitMenuList.hidden = !open;
+    unitMenuToggle.setAttribute("aria-expanded", String(open));
+    if (open) unitMenuList.querySelector("button").focus();
+  };
+  document.addEventListener("click", (e) => showUnitMenu(!!e.target.closest("[data-unit-menu-toggle]") && unitMenuList?.hidden));
+  unitMenuList?.addEventListener("keydown", (e) => {
+    const items = [...unitMenuList.querySelectorAll("button")];
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus(); }
+    if (e.key === "Escape") { e.stopPropagation(); showUnitMenu(false); unitMenuToggle.focus(); }
+  });
+
+  // Utilities and accounts, or amenities, of one unit
+  const unitExtraModal = document.querySelector("[data-unit-extra-modal]");
+  const unitExtraForm = document.querySelector("[data-unit-extra-form]");
+  const unitExtraError = document.querySelector("[data-unit-extra-error]");
+  let unitExtra = null;
+  const openUnitExtra = (u, kind) => {
+    unitExtra = { u, kind };
+    unitExtraForm.reset();
+    unitExtraError.hidden = true;
+    document.querySelector("[data-unit-extra-title]").textContent = kind === "utilities" ? "Utilities & accounts" : "Amenities";
+    unitExtraForm.querySelectorAll("[data-unit-extra-section]").forEach((el) => { el.hidden = el.dataset.unitExtraSection !== kind; });
+    const utils = (Array.isArray(u.utilities) ? u.utilities : []).filter((x) => x && x.name && x.value);
+    const rows = utils.length ? utils : ["LUKU", "Water Account", "Property No.", "Internet"].map((name) => ({ name, value: "" }));
+    unitUtilitiesList.replaceChildren(...rows.map((x) => renderUtilityRow(x.name, x.value)));
+    const amens = (Array.isArray(u.amenities) ? u.amenities : []).filter(Boolean);
+    const chips = [...unitAmenitiesQuick.querySelectorAll("[data-amenity-chip]")];
+    chips.forEach((b) => {
+      b.classList.toggle("active", amens.includes(b.dataset.amenityChip));
+      b.setAttribute("aria-pressed", String(b.classList.contains("active")));
+    });
+    unitAmenitiesCustom.value = amens.filter((a) => !chips.some((b) => b.dataset.amenityChip === a)).join(", ");
+    unitExtraModal.hidden = false;
+  };
+  document.querySelector("[data-unit-extra-close]")?.addEventListener("click", () => { unitExtraModal.hidden = true; });
+  unitExtraForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submit = unitExtraForm.querySelector("[data-unit-extra-submit]");
+    const { u, kind } = unitExtra;
+    unitExtraError.hidden = true;
+    submit.disabled = true;
+    try {
+      let value = getSelectedAmenities();
+      if (kind === "utilities") {
+        value = [...unitUtilitiesList.querySelectorAll("[data-utility-row]")].map((row) => ({
+          name: row.querySelector("[data-utility-name]").value.trim(),
+          value: row.querySelector("[data-utility-value]").value.trim(),
+        })).filter((x) => x.value);
+        if (value.some((x) => !x.name)) throw new Error("Give each number a name, for example LUKU.");
+      }
+      await postAction({
+        action: "unit_update", unit_id: u.id, property_id: u.property_id, name: u.name, charge_type: u.charge_type,
+        rate: u.rate, notes: u.notes || "", [kind]: JSON.stringify(value),
+      });
+      await loadAll();
+      unitExtraModal.hidden = true;
+    } catch (err) { unitExtraError.textContent = err.message; unitExtraError.hidden = false; }
+    finally { submit.disabled = false; }
+  });
+
   // Unit screen actions
   document.querySelector("[data-unit-workspace-close]")?.addEventListener("click", () => { closeWorkspace(unitWorkspace); currentUnitId = null; });
   unitWorkspace?.querySelector(".re-tabs").addEventListener("keydown", (e) => {
@@ -11672,6 +11700,7 @@ const setupRealEstatePage = () => {
     const data = button.dataset;
     if (data.unitTab) { unitTab = data.unitTab; renderUnitScreen(); return; }
     if ("unitEdit" in data) { openUnitForm(u); return; }
+    if (data.unitExtra) { openUnitExtra(u, data.unitExtra); return; }
     if (data.unitNewTenancy) { openTenancyForm(data.unitNewTenancy); return; }
     if (data.quickPay) { openRentForm(data.quickPay); return; }
     if (data.remindRent) { openRentReminder(data.remindRent); return; }
@@ -11950,7 +11979,8 @@ const setupRealEstatePage = () => {
     if (rentPeriodHint) rentPeriodHint.textContent = "";
     try {
       const [tenD, accRes] = await Promise.all([
-        api({ query: "?resource=tenancies" }),
+        // The main load, not ?resource=tenancies: offline, that copy misses payments made since the form was last open.
+        api({ query: "" }),
         fetch(`${getBasePath()}api/accounts.php`).then((r) => r.json()).catch(() => ({ accounts: [] })),
       ]);
       activeTenanciesCache = (tenD.tenancies || []).filter((t) => t.status === "active" || computeRentMath(t).balance > 0);
@@ -12039,12 +12069,88 @@ const setupRealEstatePage = () => {
       b.set("paid_date", rentForm.elements.paid_date.value || todayStr());
       if (rentAccountSel?.value) b.set("account_id", rentAccountSel.value);
       b.set("notes", rentForm.elements.notes.value.trim());
-      await api({ body: b });
+      const saved = await api({ body: b });
       if (rentFormModal) rentFormModal.hidden = true;
+      // A payment saved offline has no number yet, so its receipt waits until it is sent.
+      if (saved?.payment_id) openReceipt(saved.payment_id);
       await loadAll();
       if (tenancyDetailWorkspace && !tenancyDetailWorkspace.hidden) await openTenancyDetail(tenancyId);
     } catch (err) { if (rentFormError) { rentFormError.textContent = err.message; rentFormError.hidden = false; } }
     finally { if (rentFormSubmit) rentFormSubmit.disabled = false; }
+  });
+
+  // Rent receipt: preview, print, and share or download as a PDF
+  const receiptModal = document.querySelector("[data-receipt-modal]");
+  const receiptNote = document.querySelector("[data-receipt-note]");
+  const receiptFrame = document.querySelector("[data-receipt-frame]");
+  const receiptPrint = document.querySelector("[data-receipt-print]");
+  const receiptShare = document.querySelector("[data-receipt-share]");
+  let receiptRun = 0;
+  let receiptUrl = "";
+  let receiptFile = null;
+  const canShareFile = (file) => { try { return !!navigator.canShare?.({ files: [file] }); } catch { return false; } };
+  const closeReceipt = () => {
+    receiptRun += 1;
+    receiptModal.hidden = true;
+    receiptFrame.removeAttribute("src");
+    if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+    receiptUrl = "";
+    receiptFile = null;
+  };
+  const openReceipt = async (id) => {
+    if (!receiptModal) return;
+    closeReceipt();
+    const run = receiptRun;
+    const note = (text) => { receiptNote.textContent = text; receiptNote.hidden = !text; };
+    receiptFrame.hidden = true;
+    receiptPrint.disabled = true;
+    receiptShare.disabled = true;
+    receiptShare.textContent = "Download PDF";
+    receiptModal.hidden = false;
+    // Offline records have temporary numbers from 1000000000000 up (offline.js).
+    if (Number(id) >= 1000000000000) { note("This payment was saved offline. Its receipt will be ready once it has synced."); return; }
+    note("Preparing the receipt...");
+    const load = async (format, type) => {
+      const res = await fetch(`/api/realestate.php?resource=receipt&payment_id=${encodeURIComponent(id)}&format=${format}`, { cache: "no-store" });
+      if (res.ok && (res.headers.get("Content-Type") || "").includes(type)) return res.blob();
+      const data = await res.json().catch(() => ({}));
+      throw new Error(res.status === 503 || data.offline || res.ok ? "Receipts need an internet connection. The payment is saved, so you can open its receipt later." : (data.message || "Could not prepare the receipt."));
+    };
+    // The PDF is fetched ahead, because phones only allow sharing straight after a tap.
+    const pdf = load("pdf", "application/pdf");
+    pdf.catch(() => {});
+    try {
+      const page = await load("html", "text/html");
+      if (run !== receiptRun) return;
+      receiptUrl = URL.createObjectURL(page);
+      receiptFrame.onload = () => { if (run === receiptRun) receiptPrint.disabled = false; };
+      receiptFrame.src = receiptUrl;
+      receiptFrame.hidden = false;
+      note("");
+      const blob = await pdf;
+      if (run !== receiptRun) return;
+      receiptFile = new File([blob], `rent-receipt-${id}.pdf`, { type: "application/pdf" });
+      receiptShare.textContent = canShareFile(receiptFile) ? "Share" : "Download PDF";
+      receiptShare.disabled = false;
+    } catch (err) { if (run === receiptRun) note(err.message); }
+  };
+  document.querySelector("[data-receipt-close]")?.addEventListener("click", closeReceipt);
+  receiptPrint?.addEventListener("click", () => { receiptFrame.contentWindow.focus(); receiptFrame.contentWindow.print(); });
+  receiptShare?.addEventListener("click", async () => {
+    if (!receiptFile) return;
+    if (canShareFile(receiptFile)) {
+      try { await navigator.share({ files: [receiptFile], title: "Rent receipt" }); return; }
+      catch (err) { if (err.name === "AbortError") return; }
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(receiptFile);
+    link.download = receiptFile.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  });
+  document.addEventListener("click", (e) => {
+    const id = e.target.closest("[data-rent-receipt]")?.dataset.rentReceipt;
+    if (id) openReceipt(id);
   });
 
   // 5. Tenancy Detail (Info + Payments)
@@ -12061,9 +12167,12 @@ const setupRealEstatePage = () => {
   const tdEndBtn = document.querySelector("[data-td-end]");
   const tdPayments = document.querySelector("[data-td-payments]");
   const tdPaymentsEmpty = document.querySelector("[data-td-payments-empty]");
+  const tdPaymentsAll = document.querySelector("[data-td-payments-all]");
   let currentTenancyDetail = null;
+  let showAllPayments = false;
 
   const renderTenancyDetail = (t) => {
+    if (!sameId(currentTenancyDetail?.id, t.id)) showAllPayments = false;
     currentTenancyDetail = t;
     const active = t.status === "active";
     if (tdTitle) tdTitle.textContent = t.tenant_name;
@@ -12119,17 +12228,24 @@ const setupRealEstatePage = () => {
       }
     }
 
+    // Newest first. Only the latest shows until the person asks for the rest.
     const list = t.payments || [];
+    if (tdPaymentsAll) {
+      tdPaymentsAll.hidden = list.length < 2;
+      tdPaymentsAll.textContent = showAllPayments ? "Show latest only" : `Show all payments (${list.length})`;
+      tdPaymentsAll.setAttribute("aria-expanded", String(showAllPayments));
+    }
     if (!list.length) { if (tdPayments) tdPayments.replaceChildren(); if (tdPaymentsEmpty) tdPaymentsEmpty.hidden = false; return; }
     if (tdPaymentsEmpty) tdPaymentsEmpty.hidden = true;
     if (tdPayments) {
-      tdPayments.innerHTML = list.map((pmt) => {
+      tdPayments.innerHTML = (showAllPayments ? list : list.slice(0, 1)).map((pmt) => {
         const period = ZipooDates.text(pmt.period_label);
         const sub = [period, `paid ${formatDate(pmt.paid_date)}`, pmt.account_name].filter(Boolean).map(esc).join(" • ");
         return `
           <div class="td-payment">
             <strong>${fmt(pmt.amount)}</strong>
             <span class="td-meta">${sub}</span>
+            <button type="button" class="btn btn-outline btn-sm" data-rent-receipt="${pmt.id}">Receipt</button>
             <button type="button" class="btn btn-danger-outline btn-sm" data-td-payment-delete="${pmt.id}" aria-label="Delete">${svgMarkup("close", { size: 14 })}</button>
           </div>`;
       }).join("");
@@ -12144,7 +12260,12 @@ const setupRealEstatePage = () => {
     } catch (err) { await showAppModal("Real Estate", err.message); }
   };
 
+  tdPaymentsAll?.addEventListener("click", () => {
+    showAllPayments = !showAllPayments;
+    renderTenancyDetail(currentTenancyDetail);
+  });
   document.querySelector("[data-tenancy-detail-close]")?.addEventListener("click", () => {
+    showAllPayments = false;
     closeWorkspace(tenancyDetailWorkspace);
     loadAll();
   });
@@ -13124,7 +13245,7 @@ const ACCESS_RULES = [
   ['[data-acc-deposit], [data-acc-withdraw]', "bank_cash.manage"],
   ['[data-open-create-account], [data-acc-transfer], [data-acc-edit], [data-acc-setdefault], [data-acc-delete]', "owner"],
   // Rentals
-  [`[data-open-create-property], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-delete],
+  [`[data-open-create-property], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-menu], [data-unit-delete],
     [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
     [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
   // Settings, with the headings of groups that would be left empty
