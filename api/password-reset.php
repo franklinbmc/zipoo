@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
@@ -67,6 +68,16 @@ function is_local_env(): bool
     $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
     return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
         && preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/iD', $host) === 1;
+}
+
+/** Allows five guesses per code. Unknown accounts are limited alike, so the answer reveals nothing. */
+function limit_code_guess(PDO $pdo, string $login, mixed $record): string
+{
+    $name = $record ? 'reset-code:' . $record['id'] : 'reset-code-login:' . $login;
+    if ($wait = rate_limit_hit($pdo, [$name => [5, 900]])) {
+        respond_rate_limited($wait, 'Too many wrong codes. Please request a new code.');
+    }
+    return $name;
 }
 
 function mask_target(string $val): string
@@ -189,6 +200,17 @@ try {
         $stmt->execute([':login' => $normalized]);
         $user = $stmt->fetch();
 
+        // Each new code allows five more guesses, so new codes are limited too.
+        $account = $user ? 'user-' . $user['id'] : $normalized;
+        $wait = rate_limit_hit($pdo, [
+            'reset-request-ip:' . client_ip() => [30, 3600],
+            'reset-request:' . $account => [3, 900],
+            'reset-request-day:' . $account => [10, 86400],
+        ]);
+        if ($wait) {
+            respond_rate_limited($wait, 'Too many reset requests. Try again ' . wait_text($wait) . '.');
+        }
+
         if (!$user) {
             // Keep user privacy, but give helpful response
             respond(200, [
@@ -270,6 +292,7 @@ try {
         $stmt->execute([':login' => $normalized]);
         $user = $stmt->fetch();
         if (!$user) {
+            limit_code_guess($pdo, $normalized, null);
             respond(422, ['ok' => false, 'message' => 'Invalid or expired verification code.']);
         }
 
@@ -281,11 +304,13 @@ try {
         );
         $resetStmt->execute([':uid' => (int) $user['id']]);
         $record = $resetStmt->fetch();
+        $guess = limit_code_guess($pdo, $normalized, $record);
 
         if (!$record || !password_verify($otp, (string) $record['otp_hash'])) {
             respond(422, ['ok' => false, 'message' => 'Invalid or expired verification code.']);
         }
 
+        rate_limit_success($pdo, [$guess]);
         respond(200, [
             'ok' => true,
             'message' => 'Code verified successfully. Enter your new password.',
@@ -339,9 +364,12 @@ try {
                 );
                 $stmt->execute([':uid' => (int) $user['id']]);
                 $rec = $stmt->fetch();
+                limit_code_guess($pdo, $normalized, $rec);
                 if ($rec && password_verify($otp, (string) $rec['otp_hash'])) {
                     $resetRecord = $rec;
                 }
+            } else {
+                limit_code_guess($pdo, $normalized, null);
             }
         }
 
@@ -365,6 +393,8 @@ try {
             $pdo->rollBack();
             throw $e;
         }
+        // The owner proved access, so a lockout caused by someone else's guesses ends here.
+        rate_limit_success($pdo, array_slice(array_keys(login_limits('login', 'user-' . $userId)), 0, 2));
 
         respond(200, [
             'ok' => true,

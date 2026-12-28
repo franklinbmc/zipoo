@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
@@ -133,6 +134,10 @@ try {
         $email = strtolower(trim((string) ($_POST['email'] ?? '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             respond(422, ['ok' => false, 'message' => 'Enter a valid admin email.']);
+        }
+        $wait = rate_limit_hit($pdo, ['saas-reset-request-ip:' . client_ip() => [30, 3600], 'saas-reset-request:' . $email => [3, 900]]);
+        if ($wait) {
+            respond_rate_limited($wait, 'Too many reset requests. Try again ' . wait_text($wait) . '.');
         }
 
         $stmt = $pdo->prepare('SELECT id, full_name, email FROM tbl_saas_admins WHERE email = :email AND ' . saas_admin_active_sql($pdo) . ' LIMIT 1');

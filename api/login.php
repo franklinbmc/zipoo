@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/permissions_lib.php';
 require_once __DIR__ . '/account_status_lib.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 
 
 header('Content-Type: application/json; charset=utf-8');
@@ -45,9 +46,16 @@ try {
     $stmt->execute([':login' => $normalizedLogin]);
     $user = $stmt->fetch();
 
+    // By user when known, so phone and email share one limit.
+    $limits = login_limits('login', $user ? 'user-' . $user['id'] : $normalizedLogin);
+    if ($wait = rate_limit_hit($pdo, $limits)) {
+        respond_rate_limited($wait, 'Too many login attempts. Try again ' . wait_text($wait) . ' or reset your password.');
+    }
+
     if (!$user || !password_verify($password, $user['password_hash'])) {
         respond(401, ['ok' => false, 'message' => 'Invalid phone/email or password.']);
     }
+    login_limits_success($pdo, $limits);
 
     if (account_is_deactivated($pdo, (int) $user['id'])) {
         respond(403, ['ok' => false, 'message' => 'This account is deactivated. Contact Zipoo support to reactivate it.']);

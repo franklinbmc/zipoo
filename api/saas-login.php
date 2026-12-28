@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/rate_limit_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -45,9 +46,15 @@ try {
     $stmt->execute([':email' => $email]);
     $admin = $stmt->fetch();
 
+    $limits = login_limits('saas-login', $email);
+    if ($wait = rate_limit_hit($pdo, $limits)) {
+        respond_rate_limited($wait, 'Too many login attempts. Try again ' . wait_text($wait) . '.');
+    }
+
     if (!$admin || !password_verify($password, $admin['password_hash'])) {
         respond(401, ['ok' => false, 'message' => 'Invalid admin credentials.']);
     }
+    login_limits_success($pdo, $limits);
 
     $_SESSION['saas_admin_id'] = (int) $admin['id'];
     $_SESSION['saas_admin_name'] = $admin['full_name'];
