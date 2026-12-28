@@ -12467,19 +12467,50 @@ const setupRealEstatePage = () => {
   const receiptFrame = document.querySelector("[data-receipt-frame]");
   const receiptPrint = document.querySelector("[data-receipt-print]");
   const receiptShare = document.querySelector("[data-receipt-share]");
+  const receiptRoll = document.querySelector("[data-receipt-roll]");
+  // Phones cannot show a PDF inside a page, so they preview the same document as a web page.
+  const showsPdf = navigator.pdfViewerEnabled === true;
   let receiptRun = 0;
-  let receiptUrl = "";
+  let receiptUrls = [];
+  let printFrame = null;
+  let rollFrame = null;
   let receiptFile = null;
   let receiptTitle = "";
+  let receiptId = 0;
+  let receiptKey = "payment_id";
+  const receiptTerms = document.querySelector("[data-receipt-terms]");
+  const receiptEmail = document.querySelector("[data-receipt-email]");
+  const receiptEmailForm = document.querySelector("[data-receipt-email-form]");
+  const receiptEmailNote = document.querySelector("[data-receipt-email-note]");
+  const emailNote = (text, isError = false) => {
+    receiptEmailNote.textContent = text;
+    receiptEmailNote.hidden = !text;
+    receiptEmailNote.classList.toggle("is-error", isError);
+  };
   const canShareFile = (file) => { try { return !!navigator.canShare?.({ files: [file] }); } catch { return false; } };
   const closeReceipt = () => {
     receiptRun += 1;
     receiptModal.hidden = true;
     receiptFrame.removeAttribute("src");
-    if (receiptUrl) URL.revokeObjectURL(receiptUrl);
-    receiptUrl = "";
+    receiptUrls.forEach((url) => URL.revokeObjectURL(url));
+    receiptUrls = [];
+    printFrame?.remove();
+    rollFrame?.remove();
+    printFrame = rollFrame = null;
     receiptFile = null;
   };
+  const receiptBlobUrl = (blob) => { const url = URL.createObjectURL(blob); receiptUrls.push(url); return url; };
+  // Resolves with a frame that is ready to print.
+  const makePrintFrame = (blob) => new Promise((resolve) => {
+    const frame = document.createElement("iframe");
+    frame.className = "re-print-frame";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.onload = () => resolve(frame);
+    frame.src = receiptBlobUrl(blob);
+    document.body.append(frame);
+  });
+  const printReceipt = (frame) => { frame?.contentWindow.focus(); frame?.contentWindow.print(); };
   const openReceipt = async (id, kind = "rent") => {
     if (!receiptModal) return;
     closeReceipt();
@@ -12487,19 +12518,28 @@ const setupRealEstatePage = () => {
     receiptTitle = deposit ? "Deposit receipt" : "Rent receipt";
     document.querySelector("[data-receipt-title]").textContent = receiptTitle;
     receiptFrame.title = receiptTitle;
+    receiptId = id;
+    receiptKey = deposit ? "deposit_id" : "payment_id";
+    receiptTerms.style.visibility = deposit ? "hidden" : "";
     const run = receiptRun;
     const note = (text) => { receiptNote.textContent = text; receiptNote.hidden = !text; };
     receiptFrame.hidden = true;
     receiptPrint.disabled = true;
     receiptShare.disabled = true;
+    receiptRoll.hidden = true;
+    receiptEmail.disabled = true;
+    receiptEmailForm.hidden = true;
+    receiptEmailForm.elements.email.value = "";
+    receiptEmailForm.querySelector("button").disabled = false;
+    emailNote("");
     receiptShare.textContent = "Download PDF";
     receiptModal.hidden = false;
     // Offline records have temporary numbers from 1000000000000 up (offline.js).
     if (Number(id) >= 1000000000000) { note("This payment was saved offline. Its receipt will be ready once it has synced."); return; }
     note("Preparing the receipt...");
     const load = async (format, type) => {
-      const res = await fetch(`/api/realestate.php?resource=receipt&${deposit ? "deposit_id" : "payment_id"}=${encodeURIComponent(id)}&format=${format}`, { cache: "no-store" });
-      if (res.ok && (res.headers.get("Content-Type") || "").includes(type)) return res.blob();
+      const res = await fetch(`/api/realestate.php?resource=receipt&${receiptKey}=${encodeURIComponent(id)}&format=${format}`, { cache: "no-store" });
+      if (res.ok && (res.headers.get("Content-Type") || "").includes(type)) return { blob: await res.blob(), roll: res.headers.get("X-Receipt-Roll") === "1", email: decodeURIComponent(res.headers.get("X-Receipt-Email") || "") };
       const data = await res.json().catch(() => ({}));
       throw new Error(res.status === 503 || data.offline || res.ok ? "Receipts need an internet connection. The record is saved, so you can open its receipt later." : (data.message || "Could not prepare the receipt."));
     };
@@ -12507,22 +12547,95 @@ const setupRealEstatePage = () => {
     const pdf = load("pdf", "application/pdf");
     pdf.catch(() => {});
     try {
-      const page = await load("html", "text/html");
+      const { blob: page } = await load("html", "text/html");
       if (run !== receiptRun) return;
-      receiptUrl = URL.createObjectURL(page);
-      receiptFrame.onload = () => { if (run === receiptRun) receiptPrint.disabled = false; };
-      receiptFrame.src = receiptUrl;
-      receiptFrame.hidden = false;
-      note("");
-      const blob = await pdf;
+      const show = (blob, view = "") => { receiptFrame.src = receiptBlobUrl(blob) + view; receiptFrame.hidden = false; note(""); };
+      if (!showsPdf) show(page);
+      const frame = await makePrintFrame(page);
+      if (run !== receiptRun) { frame.remove(); return; }
+      printFrame = frame;
+      receiptPrint.disabled = false;
+      const { blob, roll, email } = await pdf;
       if (run !== receiptRun) return;
+      if (showsPdf) show(blob, "#toolbar=0&navpanes=0&view=FitH");
       receiptFile = new File([blob], `${deposit ? "deposit" : "rent"}-receipt-${id}.pdf`, { type: "application/pdf" });
       receiptShare.textContent = canShareFile(receiptFile) ? "Share" : "Download PDF";
       receiptShare.disabled = false;
+      receiptEmailForm.elements.email.value = email;
+      receiptEmail.disabled = false;
+      if (roll) {
+        const slip = await makePrintFrame((await load("roll", "text/html")).blob);
+        if (run !== receiptRun) { slip.remove(); return; }
+        rollFrame = slip;
+        receiptRoll.hidden = false;
+      }
     } catch (err) { if (run === receiptRun) note(err.message); }
   };
   document.querySelector("[data-receipt-close]")?.addEventListener("click", closeReceipt);
-  receiptPrint?.addEventListener("click", () => { receiptFrame.contentWindow.focus(); receiptFrame.contentWindow.print(); });
+  receiptModal?.addEventListener("click", (e) => { if (e.target === receiptModal) closeReceipt(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && receiptModal && !receiptModal.hidden && termsModal.hidden) closeReceipt(); });
+  receiptPrint?.addEventListener("click", () => printReceipt(printFrame));
+  receiptRoll?.addEventListener("click", () => printReceipt(rollFrame));
+
+  receiptEmail?.addEventListener("click", () => {
+    receiptEmailForm.hidden = !receiptEmailForm.hidden;
+    emailNote("");
+    if (!receiptEmailForm.hidden) receiptEmailForm.elements.email.focus();
+  });
+  receiptEmailForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const box = receiptEmailForm.elements.email;
+    const send = receiptEmailForm.querySelector("button");
+    box.value = box.value.trim();
+    if (!box.value || !box.checkValidity()) { emailNote("Enter a valid email address.", true); box.focus(); return; }
+    const run = receiptRun;
+    send.disabled = true;
+    emailNote("Sending...");
+    try {
+      const { message } = await postAction({ action: "receipt_email", [receiptKey]: receiptId, email: box.value });
+      if (run !== receiptRun) return;
+      receiptEmailForm.hidden = true;
+      emailNote(message);
+    } catch (err) { if (run === receiptRun) emailNote(err.message, true); }
+    if (run === receiptRun) send.disabled = false;
+  });
+
+  // The terms printed on every rent contract. Admins only.
+  const termsModal = document.querySelector("[data-terms-modal]");
+  const termsForm = document.querySelector("[data-terms-form]");
+  const termsError = document.querySelector("[data-terms-error]");
+  const termsButtons = [document.querySelector("[data-terms-submit]"), document.querySelector("[data-terms-standard]")];
+  let standardTerms = "";
+  const termsProblem = (text) => { termsError.textContent = text; termsError.hidden = !text; };
+  document.querySelectorAll("[data-terms-edit]").forEach((button) => button.addEventListener("click", async () => {
+    const box = termsForm.elements.terms;
+    box.value = "";
+    termsProblem("");
+    // Nothing can be saved until the present terms are on screen.
+    [box, ...termsButtons].forEach((x) => { x.disabled = true; });
+    termsModal.hidden = false;
+    try {
+      const res = await fetch("/api/realestate.php?resource=contract_terms", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || typeof data.terms !== "string") throw new Error(data.offline ? "" : data.message);
+      standardTerms = data.standard;
+      box.value = data.terms;
+      [box, ...termsButtons].forEach((x) => { x.disabled = false; });
+    } catch (err) { termsProblem((err instanceof SyntaxError || err instanceof TypeError ? "" : err.message) || "Contract terms need an internet connection."); }
+  }));
+  document.querySelector("[data-terms-close]")?.addEventListener("click", () => { termsModal.hidden = true; });
+  document.querySelector("[data-terms-standard]")?.addEventListener("click", () => { termsForm.elements.terms.value = standardTerms; });
+  termsForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    termsProblem("");
+    termsButtons.forEach((x) => { x.disabled = true; });
+    try {
+      await postAction({ action: "contract_terms", terms: termsForm.elements.terms.value });
+      termsModal.hidden = true;
+      if (!receiptModal.hidden) openReceipt(receiptId);
+    } catch (err) { termsProblem(err.message); }
+    termsButtons.forEach((x) => { x.disabled = false; });
+  });
   receiptShare?.addEventListener("click", async () => {
     if (!receiptFile) return;
     if (canShareFile(receiptFile)) {
@@ -13651,7 +13764,8 @@ const ACCESS_RULES = [
   // Rentals
   [`[data-open-create-property], [data-prop-menu], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-menu], [data-unit-delete],
     [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-rate-edit], [data-td-rent-change], [data-deposit-edit], [data-td-deposit-edit], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
-    [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
+    [data-td-payment-delete], [data-receipt-email], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
+  ['[data-terms-edit], [data-terms-section]', "settings.business.manage"],
   // Settings, with the headings of groups that would be left empty
   ['[data-open-smtp-settings]', "settings.smtp.manage"],
   ['[data-open-sms-settings], [data-open-sender-id-modal]', "settings.sms.manage"],

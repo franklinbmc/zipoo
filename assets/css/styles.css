@@ -5759,6 +5759,7 @@ button.settings-list-row:focus-visible {
 [data-tenancy-form-modal] .fullscreen-body,
 [data-lease-form-modal] .fullscreen-body,
 [data-rate-form-modal] .fullscreen-body,
+[data-terms-modal] .fullscreen-body,
 [data-deposit-modal] .fullscreen-body,
 [data-unit-extra-modal] .fullscreen-body,
 [data-rent-form-modal] .fullscreen-body,
@@ -8701,6 +8702,7 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-pay .re-row { flex: 1; min-width: 0; border-bottom: 0; }
 .re-pay .btn { flex: 0 0 auto; }
 [data-receipt-modal] { z-index: 82; }
+[data-terms-modal] { z-index: 84; }
 .re-menu { position: relative; }
 .re-menu .icon-button svg { stroke-width: 58; stroke-linecap: round; }
 .re-menu-list { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; display: grid; width: max-content; min-width: 200px; padding: 6px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-surface); box-shadow: 0 12px 32px rgba(15, 35, 70, 0.16); }
@@ -8730,7 +8732,21 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-amenities + .re-title { margin-top: 18px; }
 .re-amenities { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .re-amenities li { padding: 6px 12px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-surface); color: var(--color-navy); font-size: 0.86rem; }
-.re-receipt { display: flex; flex-direction: column; gap: 12px; }
+.re-popup { position: fixed; inset: 0; display: grid; place-items: center; padding: 12px; background: rgba(15, 23, 42, 0.55); }
+.re-popup[hidden] { display: none; }
+.re-popup-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(860px, 100%); height: min(1100px, 100%); overflow: hidden; border-radius: 16px; background: var(--color-bg); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); }
+.re-receipt { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 12px; }
+.re-receipt-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.re-receipt-actions .btn { flex: 1 1 130px; }
+.re-receipt-actions .btn[hidden] { display: none; }
+.re-receipt-email { display: flex; gap: 10px; }
+.re-receipt-email[hidden] { display: none; }
+.re-receipt-email input { flex: 1; min-width: 0; }
+.re-receipt-email .btn { flex: 0 0 auto; }
+.re-receipt-sent { margin: 0; color: var(--color-text); font-size: 0.9rem; text-align: center; overflow-wrap: anywhere; }
+.re-receipt-sent.is-error { color: var(--color-danger); }
+/* Off screen, not hidden: browsers print nothing from a hidden frame. */
+.re-print-frame { position: fixed; top: 0; left: -10000px; width: 800px; height: 1100px; border: 0; }
 .re-receipt iframe { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--color-line); border-radius: 12px; background: #fff; }
 .re-receipt iframe[hidden] { display: none; }
 @media (min-width: 768px) {

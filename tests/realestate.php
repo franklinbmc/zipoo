@@ -88,7 +88,9 @@ foreach (['2026-09-30', '2027-02-30', 'soon'] as $bad) {
 
 require_once __DIR__ . '/../api/rent_receipt_lib.php';
 $receipt = ['number' => rent_receipt_number(12), 'paid_date' => '2026-12-28', 'tenant' => 'A <b>', 'phone' => '', 'property' => 'Flats', 'unit' => '1',
-    'rate' => 300000.0, 'charge_type' => 'monthly', 'period' => '01-12-2026 → 31-12-2026', 'account' => 'Cash', 'amount' => 300000.0, 'paid_until' => '2026-12-31', 'balance' => 0.0];
+    'rate' => 300000.0, 'charge_type' => 'monthly', 'period' => '01-12-2026 → 31-12-2026', 'account' => 'Cash', 'amount' => 300000.0, 'paid_until' => '2026-12-31', 'balance' => 0.0,
+    'owner' => 'Owner & Son', 'owner_phone' => '0711', 'location' => '', 'start_date' => '2026-10-01', 'end_date' => null, 'ended' => false,
+    'rent_changes' => [['from' => '2027-02-01', 'rate' => 350000.0]], 'deposit' => 300000.0, 'deposit_held' => 200000.0];
 foreach ([true, false] as $thermal) {
     $page = rent_receipt_html($receipt, ['business_name' => 'Shop & Co', 'currency' => 'TZS', 'receipt_footer' => 'Asante'], $thermal);
     foreach (['R-00012', '28-12-2026', 'A &lt;b&gt;', 'Shop &amp; Co', 'TZS 300,000', 'Asante'] as $text) {
@@ -96,6 +98,16 @@ foreach ([true, false] as $thermal) {
     }
     $check('receipt escapes names', false, str_contains($page, 'A <b>'));
 }
+
+$page = rent_receipt_html($receipt, ['business_name' => 'Shop'], false);
+foreach (['tenancy agreement R-00012', 'Owner &amp; Son', 'No fixed end', 'TZS 350,000 from 01-02-2027', 'TZS 200,000', 'Witness for the Tenant', 'first day of each rental period'] as $text) {
+    $check('contract has ' . $text, true, str_contains($page, $text));
+}
+$page = rent_receipt_html(['ended' => true, 'end_date' => '2026-12-01'] + $receipt, ['business_name' => 'Shop'], false);
+$check('no terms after the tenant left', [false, false, true], [str_contains($page, 'agreement'), str_contains($page, 'Terms'), str_contains($page, 'Signature')]);
+
+$page = rent_receipt_html($receipt, ['business_name' => 'Shop', 'contract_terms' => "1. No <b>pets</b>\n\n 2) Quiet after 22:00\n30 days notice"], false);
+$check('own terms replace the standard ones', [true, false], [str_contains($page, '<li>No &lt;b&gt;pets&lt;/b&gt;</li><li>Quiet after 22:00</li><li>30 days notice</li>'), str_contains($page, 'sublet')]);
 
 $deposit = ['number' => 'D-00007', 'kind' => 'returned', 'date' => '2026-12-28', 'tenant' => 'A <b>', 'phone' => '', 'property' => 'Flats', 'unit' => '1', 'account' => 'Cash',
     'amount' => 100000.0, 'totals' => ['received' => 300000.0, 'rent' => 150000.0, 'kept' => 50000.0, 'returned' => 100000.0], 'reasons' => 'Broken <i>', 'held' => 0.0];

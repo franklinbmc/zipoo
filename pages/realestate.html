@@ -24,7 +24,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=185">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=186">
   <script src="/assets/js/offline.js?v=14"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
@@ -119,6 +119,11 @@
           </div>
           <span class="pos-banner-btn" data-tenants-home-badge style="background:#eff6ff;color:#1d4ed8;font-weight:800;border:1px solid #bfdbfe;">View &rarr;</span>
         </button>
+      </section>
+
+      <section class="re-section" style="margin-top:20px;" data-terms-section>
+        <h2 style="font-size:1.1rem;font-weight:900;color:var(--color-navy);margin:0 0 12px;">Rent contracts</h2>
+        <button type="button" class="btn btn-outline full" data-terms-edit>Edit contract terms</button>
       </section>
     </main>
   </div>
@@ -550,22 +555,31 @@
   </div>
 
   <!-- Modal: Rent receipt -->
-  <div class="fullscreen-modal" hidden data-receipt-modal>
-    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-receipt-title">
+  <div class="re-popup" hidden data-receipt-modal>
+    <section class="re-popup-panel" role="dialog" aria-modal="true" aria-labelledby="re-receipt-title">
       <header class="fullscreen-header">
         <button class="icon-button" type="button" data-receipt-close aria-label="Close">
           <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
         </button>
         <h2 id="re-receipt-title" data-receipt-title>Rent receipt</h2>
-        <span class="topbar-spacer" aria-hidden="true"></span>
+        <button class="icon-button" type="button" data-terms-edit data-receipt-terms aria-label="Edit contract terms" title="Edit contract terms">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M352 80l80 80L176 416l-104 24 24-104z" /></svg>
+        </button>
       </header>
-      <div class="fullscreen-body re-receipt">
+      <div class="re-receipt">
         <p class="re-empty" role="status" data-receipt-note></p>
         <iframe title="Rent receipt" hidden data-receipt-frame></iframe>
-        <div class="re-actions">
+        <div class="re-receipt-actions">
           <button class="btn btn-primary" type="button" disabled data-receipt-print>Print</button>
+          <button class="btn btn-outline" type="button" hidden data-receipt-roll>Print small receipt</button>
           <button class="btn btn-outline" type="button" disabled data-receipt-share>Download PDF</button>
+          <button class="btn btn-outline" type="button" disabled data-receipt-email>Email</button>
         </div>
+        <form class="re-receipt-email" hidden novalidate data-receipt-email-form>
+          <input type="email" name="email" maxlength="190" autocomplete="off" placeholder="Email address" aria-label="Email address">
+          <button class="btn btn-primary" type="submit">Send</button>
+        </form>
+        <p class="re-receipt-sent" role="status" hidden data-receipt-email-note></p>
       </div>
     </section>
   </div>
@@ -702,6 +716,30 @@
           <h3 class="re-title">Rent changes</h3>
           <div data-rate-list style="display:grid;gap:8px;"></div>
         </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Modal: Terms printed on every rent contract -->
+  <div class="fullscreen-modal" hidden data-terms-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-terms-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-terms-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="re-terms-title">Contract terms</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <form class="fullscreen-body" data-terms-form novalidate>
+        <p style="margin:0;color:var(--color-muted);font-size:0.9rem;">These terms print on every rent contract, including old ones you print again. Copies already signed do not change.</p>
+        <label class="form-field">
+          <span>Terms, one on each line</span>
+          <textarea name="terms" rows="16" maxlength="9000" style="padding:12px;line-height:1.5;resize:vertical;"></textarea>
+        </label>
+        <p style="margin:-4px 0 0;color:var(--color-muted);font-size:0.85rem;">Numbers are added for you. The names, dates, rent and signatures are filled in automatically.</p>
+        <p class="inline-error" hidden data-terms-error></p>
+        <button class="btn btn-primary full" type="submit" data-terms-submit>Save terms</button>
+        <button class="btn btn-outline full" type="button" data-terms-standard>Put back the standard terms</button>
       </form>
     </section>
   </div>
@@ -957,6 +995,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=229" defer></script>
+  <script src="/assets/js/app.js?v=230" defer></script>
 </body>
 </html>

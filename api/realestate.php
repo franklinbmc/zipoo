@@ -348,7 +348,23 @@ function get_smtp_config(PDO $pdo, int $businessId): array
     return $sStmt ? ($sStmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: []) : [];
 }
 
-function send_rent_email(array $smtp, string $toEmail, string $recipientName, string $subject, string $bodyHtml, string $bodyText, string $senderBusinessName = ''): array
+/** The receipt that deposit_id or payment_id names, the function that draws it, and the business details it prints. */
+function load_receipt(PDO $pdo, int $businessId, array $source): array
+{
+    require_once __DIR__ . '/rent_receipt_lib.php';
+    require_once __DIR__ . '/laundry_print_lib.php';
+    $isDeposit = isset($source['deposit_id']);
+    $receipt = $isDeposit ? deposit_receipt($pdo, $businessId, (int) $source['deposit_id']) : rent_receipt($pdo, $businessId, (int) ($source['payment_id'] ?? 0));
+    if (!$receipt) {
+        respond(404, ['ok' => false, 'message' => 'Payment not found.']);
+    }
+    $biz = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id = :bid LIMIT 1');
+    $biz->execute([':bid' => $businessId]);
+    $business = ($biz->fetch(PDO::FETCH_ASSOC) ?: []) + ['logo' => business_logo($pdo, $businessId), 'contract_terms' => contract_terms($pdo, $businessId)];
+    return [$receipt, $isDeposit ? 'deposit_receipt_html' : 'rent_receipt_html', $business];
+}
+
+function send_rent_email(array $smtp, string $toEmail, string $recipientName, string $subject, string $bodyHtml, string $bodyText, string $senderBusinessName = '', array $pdfs = []): array
 {
     if (empty($smtp['smtp_host']) || empty($smtp['from_email'])) {
         return ['ok' => false, 'message' => 'SMTP server is not configured.'];
@@ -384,6 +400,7 @@ function send_rent_email(array $smtp, string $toEmail, string $recipientName, st
         $mail->isHTML(true);
         $mail->Body = $bodyHtml;
         $mail->AltBody = $bodyText;
+        foreach ($pdfs as $filename => $pdf) $mail->addStringAttachment($pdf, $filename, 'base64', 'application/pdf');
         $mail->send();
         return ['ok' => true];
     } catch (\Throwable $e) {
@@ -587,28 +604,27 @@ try {
             respond(200, ['ok' => true, 'payments' => load_payments($pdo, $businessId, (int) ($_GET['unit_id'] ?? 0))]);
         }
 
+        if ($resource === 'contract_terms') {
+            require_once __DIR__ . '/rent_receipt_lib.php';
+            $standard = implode("\n", STANDARD_CONTRACT_TERMS);
+            respond(200, ['ok' => true, 'terms' => contract_terms($pdo, $businessId) ?: $standard, 'standard' => $standard]);
+        }
+
         // One rent payment's or deposit entry's receipt: a page to preview and print, or a PDF to share.
         if ($resource === 'receipt') {
-            require_once __DIR__ . '/rent_receipt_lib.php';
-            require_once __DIR__ . '/print_lib.php';
-            require_once __DIR__ . '/laundry_print_lib.php';
-            $isDeposit = isset($_GET['deposit_id']);
-            $receipt = $isDeposit ? deposit_receipt($pdo, $businessId, (int) $_GET['deposit_id']) : rent_receipt($pdo, $businessId, (int) ($_GET['payment_id'] ?? 0));
-            if (!$receipt) {
-                respond(404, ['ok' => false, 'message' => 'Payment not found.']);
-            }
-            $html = $isDeposit ? 'deposit_receipt_html' : 'rent_receipt_html';
-            $biz = $pdo->prepare('SELECT * FROM tbl_businesses WHERE id = :bid LIMIT 1');
-            $biz->execute([':bid' => $businessId]);
-            $business = ($biz->fetch(PDO::FETCH_ASSOC) ?: []) + ['logo' => business_logo($pdo, $businessId)];
+            [$receipt, $html, $business] = load_receipt($pdo, $businessId, $_GET);
             if (($_GET['format'] ?? '') === 'pdf') {
                 $pdf = laundry_print_pdf($html($receipt, $business, false));
                 header('Content-Type: application/pdf');
                 header('Content-Disposition: inline; filename="' . $receipt['number'] . '.pdf"');
+                // Fills in the address when the receipt is sent by email.
+                header('X-Receipt-Email: ' . rawurlencode($receipt['email']));
+                // Tells the page to offer a short slip as well.
+                if (business_printer($pdo, $businessId) === 'thermal') header('X-Receipt-Roll: 1');
                 echo $pdf;
             } else {
                 header('Content-Type: text/html; charset=utf-8');
-                echo $html($receipt, $business, business_printer($pdo, $businessId) === 'thermal');
+                echo $html($receipt, $business, ($_GET['format'] ?? '') === 'roll');
             }
             exit;
         }
@@ -710,6 +726,38 @@ try {
     }
 
     $action = trim((string) ($_POST['action'] ?? ''));
+
+    // ---------- Email a rent or deposit receipt as a PDF ----------
+    if ($action === 'receipt_email') {
+        $email = trim((string) ($_POST['email'] ?? ''));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            respond(422, ['ok' => false, 'message' => 'Enter a valid email address.']);
+        }
+        [$receipt, $html, $business] = load_receipt($pdo, $businessId, $_POST);
+        $name = (isset($_POST['deposit_id']) ? 'Deposit receipt ' : 'Rent receipt ') . $receipt['number'];
+        $shop = (string) ($business['business_name'] ?? '');
+        $lines = [
+            'Hello ' . $receipt['tenant'] . ',',
+            $name . ' for ' . $receipt['property'] . ', ' . $receipt['unit'] . ' is attached as a PDF.',
+            'Thank you.' . ($shop !== '' ? "\n" . $shop : ''),
+        ];
+        $body = implode('', array_map(static fn($line) => '<p>' . nl2br(htmlspecialchars($line, ENT_QUOTES, 'UTF-8')) . '</p>', $lines));
+        $sent = send_rent_email(get_smtp_config($pdo, $businessId), $email, $email === $receipt['email'] ? $receipt['tenant'] : '', $name . ($shop !== '' ? ' - ' . $shop : ''),
+            $body, implode("\n\n", $lines), $shop, [$receipt['number'] . '.pdf' => laundry_print_pdf($html($receipt, $business, false))]);
+        respond($sent['ok'] ? 200 : 502, ['ok' => $sent['ok'], 'message' => $sent['ok'] ? 'Sent to ' . $email . '.' : $sent['message']]);
+    }
+
+    // ---------- Contract terms (admins only) ----------
+    if ($action === 'contract_terms') {
+        require_any_permission($pdo, $businessId, $userId, 'settings.business.manage');
+        require_once __DIR__ . '/rent_receipt_lib.php';
+        try {
+            save_contract_terms($pdo, $businessId, (string) ($_POST['terms'] ?? ''));
+        } catch (DomainException $e) {
+            respond(422, ['ok' => false, 'message' => $e->getMessage()]);
+        }
+        respond(200, ['ok' => true, 'message' => 'Contract terms saved.']);
+    }
 
     // ---------- Properties ----------
     if ($action === 'property_create' || $action === 'property_update') {
