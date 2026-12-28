@@ -813,6 +813,23 @@
     return d;
   };
   PATCH["realestate.tenancy_rate_remove"] = PATCH["realestate.tenancy_rate"];
+  PATCH["realestate.deposit_receive"] = (d, op, u, gep) => {
+    const { tenancy_id, agreed, entry, account_id } = op.derived;
+    if (gep === "accounts") {
+      if (entry && account_id) bumpAccountBalance(d, (a) => String(a.id) === String(account_id), entry.amount);
+      return d;
+    }
+    if (gep !== "realestate" || !d) return d;
+    const set = (t) => {
+      if (!t || String(t.id) !== String(tenancy_id)) return;
+      t.deposit = agreed;
+      t.deposits = t.deposits || [];
+      if (entry && !t.deposits.some((x) => String(x.id) === String(entry.id))) t.deposits = [clone(entry), ...t.deposits];
+    };
+    (d.tenancies || []).forEach(set);
+    set(d.tenancy);
+    return d;
+  };
   PATCH["realestate.tenancy_end"] = (d, op, u, gep) => {
     if (gep !== "realestate" || !d) return d;
     const tid = String(op.derived.tenancy_id);
@@ -1293,6 +1310,23 @@
     derived: { tenancy_id: Number(f.tenancy_id || 0), from: f.from, rate: null }, status: 200, label: `Rent change removed: ${f.from}`,
     response: { ok: true, offline: true, message: "Rent change removed (saved offline)." },
   });
+
+  BUILDERS["realestate.deposit_receive"] = async (op, f, sc) => {
+    const amount = round2(num(f.amount));
+    const view = await peek("accounts.php", sc);
+    const accounts = (view && view.accounts) || [];
+    const acc = f.account_id === "none" ? null : accounts.find((a) => String(a.id) === String(f.account_id)) || accounts.find((a) => a.is_default) || null;
+    const entry = amount > 0 ? {
+      id: nextTempId(), kind: "received", amount, date: f.date || sqlNow().slice(0, 10), account_name: acc ? acc.name : "", rent_payment_id: null, notes: "", pending_sync: true,
+    } : null;
+    return {
+      derived: { tenancy_id: Number(f.tenancy_id || 0), agreed: round2(num(f.agreed)), entry, account_id: acc ? acc.id : null }, status: 200, label: `Deposit: ${Math.round(amount).toLocaleString()}`,
+      response: { ok: true, offline: true, message: "Deposit recorded (saved offline)." },
+    };
+  };
+  // Giving money back depends on what is held and owed on the server.
+  BUILDERS["realestate.deposit_settle"] = async () => fail(422, "Returning or using a deposit needs a connection.");
+  BUILDERS["realestate.deposit_remove"] = async () => fail(422, "Removing a deposit entry needs a connection.");
 
   BUILDERS["realestate.tenancy_end"] = async (op, f, sc) => {
     const tenancy_id = Number(f.tenancy_id || 0);

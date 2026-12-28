@@ -141,6 +141,70 @@ function ensure_property_units_extended_columns(PDO $pdo): void
     $addColumn('tbl_property_units', 'amenities', 'TEXT NULL AFTER utilities');
 }
 
+/**
+ * Money held for tenants. A deposit is not income: it is held until it is returned, used for rent owed, or kept.
+ * tbl_tenancies.deposit is the amount agreed. from_deposit marks a rent payment that was taken from the deposit.
+ */
+function ensure_deposit_tables(PDO $pdo): void
+{
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS tbl_tenancy_deposits (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            business_id INT UNSIGNED NOT NULL,
+            tenancy_id INT UNSIGNED NOT NULL,
+            kind ENUM("received", "returned", "rent", "kept") NOT NULL,
+            amount DECIMAL(14, 2) NOT NULL,
+            entry_date DATE NOT NULL,
+            account_id INT UNSIGNED NULL,
+            account_txn_id BIGINT UNSIGNED NULL,
+            rent_payment_id BIGINT UNSIGNED NULL,
+            notes TEXT NULL,
+            created_by INT UNSIGNED NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            KEY idx_deposit_tenancy (business_id, tenancy_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    if (!$pdo->query("SHOW COLUMNS FROM tbl_rent_payments LIKE 'from_deposit'")->fetchAll()) {
+        $pdo->exec('ALTER TABLE tbl_rent_payments ADD COLUMN from_deposit TINYINT(1) NOT NULL DEFAULT 0');
+    }
+}
+
+/** Deposit entries of a business grouped by tenancy, newest first. */
+function load_deposits(PDO $pdo, int $businessId, int $tenancyId = 0): array
+{
+    $stmt = $pdo->prepare('SELECT d.*, a.name AS account_name FROM tbl_tenancy_deposits d LEFT JOIN tbl_accounts a ON a.id = d.account_id
+        WHERE d.business_id = :bid' . ($tenancyId > 0 ? ' AND d.tenancy_id = :tid' : '') . ' ORDER BY d.id DESC');
+    $stmt->execute([':bid' => $businessId] + ($tenancyId > 0 ? [':tid' => $tenancyId] : []));
+    $list = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $d) {
+        $list[(int) $d['tenancy_id']][] = [
+            'id' => (int) $d['id'],
+            'kind' => (string) $d['kind'],
+            'amount' => (float) $d['amount'],
+            'date' => (string) $d['entry_date'],
+            'account_name' => (string) ($d['account_name'] ?? ''),
+            'rent_payment_id' => $d['rent_payment_id'] !== null ? (int) $d['rent_payment_id'] : null,
+            'notes' => (string) ($d['notes'] ?? ''),
+        ];
+    }
+    return $list;
+}
+
+/** What is still held: received less everything returned, used for rent or kept. */
+function deposit_held(array $entries): float
+{
+    $cents = 0;
+    foreach ($entries as $d) $cents += ($d['kind'] === 'received' ? 1 : -1) * (int) round($d['amount'] * 100);
+    return $cents / 100;
+}
+
+/** How a rent payment was made, for lists and receipts. */
+function rent_paid_from(array $payment): string
+{
+    if (!empty($payment['from_deposit'])) return 'Deposit';
+    return $payment['account_id'] === null ? 'Customer wallet' : (string) ($payment['account_name'] ?? '');
+}
+
 /** Self-heals the yearly choice on units and tenancies of pre-existing databases. */
 function ensure_yearly_charge_type(PDO $pdo): void
 {

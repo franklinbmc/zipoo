@@ -5759,6 +5759,7 @@ button.settings-list-row:focus-visible {
 [data-tenancy-form-modal] .fullscreen-body,
 [data-lease-form-modal] .fullscreen-body,
 [data-rate-form-modal] .fullscreen-body,
+[data-deposit-modal] .fullscreen-body,
 [data-unit-extra-modal] .fullscreen-body,
 [data-rent-form-modal] .fullscreen-body,
 [data-staff-form-modal] .fullscreen-body,
@@ -5795,6 +5796,7 @@ button.settings-list-row:focus-visible {
 [data-tenancy-form-modal],
 [data-lease-form-modal],
 [data-rate-form-modal],
+[data-deposit-modal],
 [data-unit-extra-modal],
 [data-staff-form-modal] {
   z-index: 70;
@@ -8655,6 +8657,10 @@ html[data-theme="dark"] .re-owed { color: #ff8b9c; }
 html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
 .re-row-end b.re-owed { color: var(--color-danger); }
 .re-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 8px; }
+.re-chips-2 { grid-template-columns: 1fr 1fr; margin: 0; }
+.re-deposit { display: grid; gap: 12px; }
+.re-chips[hidden],
+.re-deposit[hidden] { display: none; }
 .re-chips .btn.active { border-color: var(--color-blue); background: var(--color-blue); color: #fff; }
 .re-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .re-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-line); }

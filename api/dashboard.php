@@ -106,7 +106,7 @@ try {
         $alert('rent_late', $late, 'realestate');
         $alert('rent_soon', $soon, 'realestate');
         $alert('lease_ending', $ending, 'realestate');
-        $stmt = $pdo->prepare('SELECT r.amount, r.created_at, r.paid_date, r.account_id, a.name AS account, c.full_name, u.name AS unit FROM tbl_rent_payments r
+        $stmt = $pdo->prepare('SELECT r.*, a.name AS account, c.full_name, u.name AS unit FROM tbl_rent_payments r
             LEFT JOIN tbl_accounts a ON a.id=r.account_id
             LEFT JOIN tbl_customers c ON c.id=r.customer_id LEFT JOIN tbl_property_units u ON u.id=r.unit_id
             WHERE r.business_id=? AND r.paid_date BETWEEN ? AND ? ORDER BY r.id DESC LIMIT ' . $limit);
@@ -114,7 +114,7 @@ try {
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $payment) {
             $items[] = ['title' => trim($payment['unit'] . ' · ' . $payment['full_name'], ' ·'), 'source' => 'rent',
                 'total_amount' => (float) $payment['amount'], 'created_at' => $history ? $payment['paid_date'] . substr($payment['created_at'], 10) : $payment['created_at'], 'url' => 'realestate',
-                'method' => $payment['account_id'] === null ? 'Wallet' : (string) $payment['account']];
+                'method' => !empty($payment['from_deposit']) ? 'Deposit' : ($payment['account_id'] === null ? 'Wallet' : (string) $payment['account'])];
         }
     });
 

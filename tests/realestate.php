@@ -69,6 +69,12 @@ $check('an old receipt ignores later changes', 2, count(rent_rates($tenancy, '20
 $check('change moves to the next period', ['2027-01-15', '2027-02-15', '2027-02-28', '2027-01-20'],
     [rent_change_start('2026-10-15', '2027-01-15', 'monthly'), rent_change_start('2026-10-15', '2027-01-16', 'monthly'), rent_change_start('2026-10-31', '2027-02-01', 'monthly'), rent_change_start('2026-10-15', '2027-01-20', 'daily')]);
 
+$entry = static fn(string $kind, float $amount): array => ['kind' => $kind, 'amount' => $amount];
+$check('no deposit', 0.0, (float) deposit_held([]));
+$check('deposit held', 50000.5, (float) deposit_held([$entry('received', 300000.5), $entry('rent', 100000), $entry('kept', 50000), $entry('returned', 100000)]));
+$check('rent from the deposit is not the wallet', ['Deposit', 'Customer wallet', 'Cash'], array_map('rent_paid_from', [
+    ['from_deposit' => 1, 'account_id' => null], ['account_id' => null], ['from_deposit' => 0, 'account_id' => 3, 'account_name' => 'Cash']]));
+
 $check('no fixed lease end', null, lease_end_date(' ', '2026-10-01'));
 $check('lease end', '2027-09-30', lease_end_date('2027-09-30', '2026-10-01'));
 foreach (['2026-09-30', '2027-02-30', 'soon'] as $bad) {

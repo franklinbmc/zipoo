@@ -40,7 +40,7 @@ function rent_receipt(PDO $pdo, int $businessId, int $paymentId): ?array
         'rate' => rent_rate_on($rates, (string) ($r['period_start'] ?? $r['paid_date'])),
         'charge_type' => (string) $r['charge_type'],
         'period' => (string) ($r['period_label'] ?? ''),
-        'account' => $r['account_id'] === null ? 'Customer wallet' : (string) ($r['account_name'] ?? ''),
+        'account' => rent_paid_from($r),
         'amount' => (float) $r['amount'],
         'paid_until' => $math['paid_until'],
         'balance' => $math['balance'],
@@ -82,7 +82,7 @@ function rent_receipt_html(array $receipt, array $business, bool $thermal): stri
         'Unit' => $h($receipt['unit']),
         'Rent' => $money($receipt['rate']) . ' per ' . rent_period_word($receipt['charge_type']),
         'Rent for' => $h(show_date($receipt['period'])),
-        'Paid to' => $h($receipt['account']),
+        (in_array($receipt['account'], ['Deposit', 'Customer wallet'], true) ? 'Paid from' : 'Paid to') => $h($receipt['account']),
         'Paid until' => $receipt['paid_until'] ? $h(show_date($receipt['paid_until'])) : '',
         'Balance owed' => $money($receipt['balance']),
     ];

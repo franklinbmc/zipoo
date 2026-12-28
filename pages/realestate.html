@@ -24,8 +24,8 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Real Estate: properties, units, tenants and rent collection.">
   <title>Real Estate - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=183">
-  <script src="/assets/js/offline.js?v=13"></script>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=184">
+  <script src="/assets/js/offline.js?v=14"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/dark.css?v=7">
   <script src="/assets/js/theme.js?v=1"></script>
@@ -295,6 +295,7 @@
           <div class="stock-kpi-card"><span class="kpi-label">Rent</span><strong class="kpi-val" data-td-rate>-</strong><small data-td-rate-next hidden style="color:var(--color-muted);"></small></div>
           <div class="stock-kpi-card"><span class="kpi-label">Total Paid</span><strong class="kpi-val" data-td-total>-</strong></div>
           <div class="stock-kpi-card"><span class="kpi-label">Balance Owed</span><strong class="kpi-val" data-td-balance>-</strong></div>
+          <div class="stock-kpi-card"><span class="kpi-label">Deposit</span><strong class="kpi-val" data-td-deposit>-</strong><small data-td-deposit-note hidden style="color:var(--color-muted);"></small></div>
           <div class="stock-kpi-card"><span class="kpi-label">Paid Until</span><strong class="kpi-val" data-td-paiduntil>-</strong></div>
           <div class="stock-kpi-card"><span class="kpi-label">Status / Due</span><strong class="kpi-val" data-td-remaining>-</strong></div>
           <div class="stock-kpi-card td-next" style="grid-column:1 / -1;background:#eff6ff;border-color:#bfdbfe;"><span class="kpi-label" style="color:#1e40af;">Next Payment Date</span><strong class="kpi-val" data-td-next-payment style="color:#1d4ed8;font-size:0.95rem;">-</strong></div>
@@ -317,6 +318,7 @@
           <button class="btn btn-outline full" type="button" data-td-remind>Send Reminder</button>
           <button class="btn btn-outline full" type="button" data-td-rent-change hidden>Change rent</button>
           <button class="btn btn-outline full" type="button" data-td-lease hidden>Set lease end</button>
+          <button class="btn btn-outline full" type="button" data-td-deposit-edit hidden style="grid-column:1 / -1;">Deposit</button>
           <button class="btn btn-danger-outline full" type="button" data-td-end hidden style="grid-column:1 / -1;">End Tenancy</button>
         </div>
 
@@ -494,6 +496,11 @@
           <input type="date" name="end_date" id="re-new-lease-end">
         </div>
         <label class="form-field">
+          <span>Agreed deposit (optional)</span>
+          <input type="text" inputmode="numeric" name="deposit" placeholder="0">
+          <small style="color:var(--color-muted);">Record the money on the unit when you receive it.</small>
+        </label>
+        <label class="form-field">
           <span>Notes</span>
           <textarea name="notes" rows="2" placeholder="Optional details..."></textarea>
         </label>
@@ -587,6 +594,83 @@
         </div>
         <p class="inline-error" hidden data-lease-form-error></p>
         <button class="btn btn-primary full" type="submit" data-lease-form-submit>Save</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Modal: Deposit -->
+  <div class="fullscreen-modal" hidden data-deposit-modal>
+    <section class="fullscreen-panel" role="dialog" aria-modal="true" aria-labelledby="re-deposit-title">
+      <header class="fullscreen-header">
+        <button class="icon-button" type="button" data-deposit-close aria-label="Close">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg>
+        </button>
+        <h2 id="re-deposit-title">Deposit</h2>
+        <span class="topbar-spacer" aria-hidden="true"></span>
+      </header>
+      <form class="fullscreen-body" data-deposit-form novalidate>
+        <p data-deposit-info style="margin:0;color:var(--color-muted);font-size:0.9rem;"></p>
+        <div class="re-chips re-chips-2" data-deposit-modes hidden>
+          <button type="button" class="btn btn-outline btn-sm" data-deposit-mode="receive">Receive</button>
+          <button type="button" class="btn btn-outline btn-sm" data-deposit-mode="settle">Return or use</button>
+        </div>
+        <div class="re-deposit" data-deposit-inputs>
+          <div class="re-deposit" data-deposit-receive>
+            <label class="form-field">
+              <span>Agreed deposit</span>
+              <input type="text" inputmode="numeric" name="agreed" placeholder="0">
+            </label>
+            <label class="form-field">
+              <span>Received now</span>
+              <input type="text" inputmode="numeric" name="amount" placeholder="0">
+            </label>
+          </div>
+          <div class="re-deposit" data-deposit-settle hidden>
+            <label class="form-field">
+              <span>Use for rent owed</span>
+              <input type="text" inputmode="numeric" name="rent" placeholder="0">
+              <small data-deposit-owed style="color:var(--color-muted);"></small>
+            </label>
+            <label class="form-field">
+              <span>Keep for damage or other costs</span>
+              <input type="text" inputmode="numeric" name="kept" placeholder="0">
+            </label>
+            <label class="form-field" data-deposit-reason hidden>
+              <span>Why are you keeping it? <strong style="color:var(--color-danger,#ef4444);">*</strong></span>
+              <input type="text" name="reason" maxlength="200" placeholder="e.g. Broken window">
+            </label>
+            <label class="form-field">
+              <span>Return to tenant</span>
+              <input type="text" inputmode="numeric" name="returned" placeholder="0">
+            </label>
+          </div>
+          <p data-deposit-hint aria-live="polite" style="margin:0;color:var(--color-muted);font-size:0.85rem;"></p>
+          <label class="form-field">
+            <span>Date</span>
+            <input type="date" name="date" required>
+          </label>
+          <div class="form-field">
+            <span data-deposit-account-label>Into account</span>
+            <div class="search-select" data-search-select data-deposit-account-select>
+              <input type="hidden" name="account_id" data-search-select-value>
+              <button class="search-select-trigger" type="button" data-search-select-trigger aria-expanded="false">
+                <span data-search-select-label>Default account</span>
+                <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 184l144 144 144-144" /></svg>
+              </button>
+              <div class="search-select-panel" hidden data-search-select-panel>
+                <input type="search" data-search-select-search placeholder="Search accounts...">
+                <div class="search-select-options" data-search-select-options></div>
+              </div>
+            </div>
+            <small style="color:var(--color-muted);">For a deposit already counted in your balance, choose "Do not change Bank &amp; Cash".</small>
+          </div>
+          <button class="btn btn-primary full" type="submit" data-deposit-submit>Save deposit</button>
+        </div>
+        <p class="inline-error" hidden data-deposit-error></p>
+        <div data-deposit-list-wrap hidden>
+          <h3 class="re-title">Deposit history</h3>
+          <div data-deposit-list style="display:grid;gap:8px;"></div>
+        </div>
       </form>
     </section>
   </div>
@@ -873,6 +957,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=227" defer></script>
+  <script src="/assets/js/app.js?v=228" defer></script>
 </body>
 </html>

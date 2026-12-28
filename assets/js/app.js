@@ -11042,6 +11042,21 @@ const setupRealEstatePage = () => {
 
   const currentUnit = () => [...allUnits, ...archivedUnits].find((u) => sameId(u.id, currentUnitId));
 
+  // A deposit is money held for the tenant, not rent.
+  const depositInfo = (t) => {
+    const entries = t?.deposits || [];
+    const cents = (list) => list.reduce((total, d) => total + Math.round((Number(d.amount) || 0) * 100), 0);
+    const held = (cents(entries.filter((d) => d.kind === "received")) - cents(entries.filter((d) => d.kind !== "received"))) / 100;
+    const agreed = Number(t?.deposit) || 0;
+    const due = t?.status === "active" ? Math.max(0, Math.round((agreed - held) * 100) / 100) : 0;
+    return {
+      entries, held, agreed, due,
+      text: held > 0 ? `Holding ${fmt(held)}` : (due > 0 ? `${fmt(due)} not received` : (entries.length ? "Settled" : "None")),
+      note: held > 0 && due > 0 ? `${fmt(due)} still to receive` : "",
+      button: held > 0 ? "Manage" : (due > 0 ? "Receive" : (entries.length ? "View" : "Add")),
+    };
+  };
+
   const unitTenantHtml = (u, tenancy) => {
     if (u.status === "inactive") {
       return `<p>This unit is archived. Its tenants and payments are kept below.</p>
@@ -11055,6 +11070,7 @@ const setupRealEstatePage = () => {
     const phone = String(tenancy.tenant_phone || "").trim();
     const lease = leaseInfo(tenancy);
     const change = nextRentChange(tenancy);
+    const deposit = depositInfo(tenancy);
     return `
       <div class="re-tenant">
         <div>
@@ -11074,6 +11090,10 @@ const setupRealEstatePage = () => {
       <div class="re-lease${lease?.soon ? " soon" : ""}">
         <span><small>Lease ends</small><strong>${lease ? formatDate(tenancy.end_date) : "No fixed end"}</strong>${lease?.soon ? `<em>${lease.text}</em>` : ""}</span>
         <button type="button" class="btn btn-outline btn-sm" data-lease-edit="${tenancy.id}">${lease ? "Renew" : "Set date"}</button>
+      </div>
+      <div class="re-lease">
+        <span><small>Deposit</small><strong>${deposit.text}</strong>${deposit.note ? `<em>${deposit.note}</em>` : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-deposit-edit="${tenancy.id}">${deposit.button}</button>
       </div>
       <button type="button" class="btn btn-primary full" data-quick-pay="${tenancy.id}">Record rent</button>
       <div class="re-actions">
@@ -11131,9 +11151,10 @@ const setupRealEstatePage = () => {
     } else if (unitTab === "tenants") {
       unitPanel.innerHTML = old.length ? `<div class="re-lines">${old.map((t) => {
         const owed = computeRentMath(t).balance;
+        const { held } = depositInfo(t);
         return `<button type="button" class="re-row" data-rent-open="${t.id}">
           <span><strong>${esc(t.tenant_name)}</strong><small>${formatDate(t.start_date)} → ${t.end_date ? formatDate(t.end_date) : "Ended"}</small></span>
-          <span class="re-row-end"><b>Paid ${fmt(t.total_paid)}</b>${owed > 0 ? `<small class="re-owed">Owes ${fmt(owed)}</small>` : ""}</span>
+          <span class="re-row-end"><b>Paid ${fmt(t.total_paid)}</b>${owed > 0 ? `<small class="re-owed">Owes ${fmt(owed)}</small>` : ""}${held > 0 ? `<small>Deposit held ${fmt(held)}</small>` : ""}</span>
           ${lineArrow}
         </button>`;
       }).join("")}</div>` : '<p class="re-empty">No old tenants yet. When a tenancy ends, it is kept here.</p>';
@@ -11212,12 +11233,14 @@ const setupRealEstatePage = () => {
 
     const next = active.filter(({ math }) => math.expectedDate && math.daysDiff >= 0).sort((a, b) => a.math.daysDiff - b.math.daysDiff)[0];
     const ending = active.filter(({ t }) => leaseInfo(t)?.soon).length;
+    const held = sum(tenancies, ({ t }) => depositInfo(t).held);
     details.innerHTML = [
       ["Type", PROPERTY_TYPES[p.type] || p.type],
       ["Location", p.location || "Not set"],
       ["Current tenants", active.length],
       ["Next rent due", next ? `${next.math.expectedDateFormatted} • ${next.t.tenant_name}` : ""],
       ["Leases to renew", ending || ""],
+      ["Deposits held", held > 0 ? fmt(held) : ""],
       ["Rent collected so far", fmt(sum(tenancies, ({ t }) => t.total_paid))],
       ["Added on", p.created_at ? formatDate(p.created_at.slice(0, 10)) : ""],
       ["Notes", p.notes],
@@ -11805,6 +11828,7 @@ const setupRealEstatePage = () => {
     if (data.remindRent) { openRentReminder(data.remindRent); return; }
     if (data.rentOpen) { openTenancyDetail(data.rentOpen); return; }
     if (data.rateEdit) { openRateForm(tenancyCache.find((t) => sameId(t.id, data.rateEdit))); return; }
+    if (data.depositEdit) { openDepositForm(tenancyCache.find((t) => sameId(t.id, data.depositEdit))); return; }
     if (data.leaseEdit) { openLeaseForm(tenancyCache.find((t) => sameId(t.id, data.leaseEdit))); return; }
     try {
       if (data.tenancyEnd) {
@@ -11812,12 +11836,13 @@ const setupRealEstatePage = () => {
         const owed = tenancy ? computeRentMath({ ...tenancy, status: "ended", end_date: isoDate(new Date()) }).balance : 0;
         const ok = await showConfirmModal({
           title: "End tenancy",
-          message: `End ${tenancy?.tenant_name || "this tenant"}'s tenancy today? ${owed > 0 ? `They will still owe ${fmt(owed)}, which you can record under Old tenants. ` : ""}The unit becomes vacant.`,
+          message: `End ${tenancy?.tenant_name || "this tenant"}'s tenancy today? ${owed > 0 ? `They will still owe ${fmt(owed)}, which you can record under Old tenants. ` : ""}${depositEndNote(tenancy)}The unit becomes vacant.`,
           confirmLabel: "End tenancy", danger: true,
         });
         if (!ok) return;
         await postAction({ action: "tenancy_end", tenancy_id: data.tenancyEnd });
         await loadAll();
+        settleDepositAfterEnd(data.tenancyEnd);
       } else if (data.unitRestore) {
         await postAction({ action: "unit_restore", unit_id: data.unitRestore });
         await loadAll();
@@ -11971,12 +11996,13 @@ const setupRealEstatePage = () => {
     const endId = e.target.closest("[data-tenancy-end]")?.dataset.tenancyEnd;
     if (endId) {
       e.stopPropagation();
-      const ok = await showConfirmModal({ title: "End tenancy", message: "End this tenancy? The unit will be marked vacant.", confirmLabel: "End tenancy", danger: true });
+      const ok = await showConfirmModal({ title: "End tenancy", message: `End this tenancy? ${depositEndNote(tenancyCache.find((t) => sameId(t.id, endId)))}The unit will be marked vacant.`, confirmLabel: "End tenancy", danger: true });
       if (!ok) return;
       try {
         const b = new FormData(); b.set("action", "tenancy_end"); b.set("tenancy_id", endId);
         await api({ body: b });
         await loadAll();
+        settleDepositAfterEnd(endId);
       } catch (err) { await showAppModal("Real Estate", err.message); }
       return;
     }
@@ -12038,6 +12064,135 @@ const setupRealEstatePage = () => {
   const addMonths = (d, n) => { const r = new Date(d); const day = r.getDate(); r.setMonth(r.getMonth() + n); if (r.getDate() < day) r.setDate(0); return r; };
   const addDays = (d, n) => { const r = new Date(d); r.setDate(r.getDate() + n); return r; };
   const currentRentTenancy = () => activeTenanciesCache.find((x) => String(x.id) === String(rentTenancySel?.value));
+
+  // Deposit: receive it, then return it, use it for rent owed or keep some.
+  const depositModal = document.querySelector("[data-deposit-modal]");
+  const depositForm = document.querySelector("[data-deposit-form]");
+  const depositError = document.querySelector("[data-deposit-error]");
+  const depositFields = depositForm?.elements;
+  let depositTenancy = null;
+  let depositMode = "receive";
+  let returnTyped = false; // once typed, the amount to return is no longer worked out
+
+  const showMoney = (value) => (value > 0 ? groupThousands(String(value)) : "");
+  const depositEndNote = (t) => { const { held } = depositInfo(t); return held > 0 ? `You hold a deposit of ${fmt(held)}, which you can settle next. ` : ""; };
+  const updateDepositHint = () => {
+    const { held } = depositInfo(depositTenancy);
+    if (depositMode === "receive") {
+      const left = Math.round((num(depositFields.agreed.value) - held - num(depositFields.amount.value)) * 100) / 100;
+      document.querySelector("[data-deposit-hint]").textContent = left > 0 ? `${fmt(left)} will still be to receive.` : (left < 0 ? "That is more than the agreed deposit." : "");
+      return;
+    }
+    const used = num(depositFields.rent.value) + num(depositFields.kept.value);
+    if (depositTenancy.status !== "active" && !returnTyped) depositFields.returned.value = showMoney(Math.round((held - used) * 100) / 100);
+    const left = Math.round((held - used - num(depositFields.returned.value)) * 100) / 100;
+    document.querySelector("[data-deposit-hint]").textContent = left < 0 ? `That is ${fmt(-left)} more than the deposit held.` : (left > 0 ? `${fmt(left)} stays held.` : "Nothing stays held after this.");
+    document.querySelector("[data-deposit-reason]").hidden = !(num(depositFields.kept.value) > 0);
+  };
+  const setDepositMode = (mode) => {
+    depositMode = mode;
+    const t = depositTenancy;
+    const { held, agreed, due, entries } = depositInfo(t);
+    const owed = computeRentMath(t).balance;
+    const closed = t.status !== "active" && held <= 0;
+    returnTyped = false;
+    depositError.hidden = true;
+    depositForm.reset();
+    depositFields.date.value = todayStr();
+    depositFields.agreed.value = showMoney(agreed);
+    depositFields.amount.value = showMoney(due);
+    depositFields.rent.value = t.status === "active" ? "" : showMoney(Math.min(held, owed));
+    document.querySelector("[data-deposit-owed]").textContent = owed > 0 ? `Owes ${fmt(owed)} rent` : "No rent owed";
+    document.querySelector("[data-deposit-modes]").hidden = t.status !== "active" || held <= 0;
+    document.querySelectorAll("[data-deposit-mode]").forEach((b) => { b.classList.toggle("active", b.dataset.depositMode === mode); b.setAttribute("aria-pressed", String(b.dataset.depositMode === mode)); });
+    document.querySelector("[data-deposit-inputs]").hidden = closed;
+    document.querySelector("[data-deposit-receive]").hidden = mode !== "receive";
+    document.querySelector("[data-deposit-settle]").hidden = mode !== "settle";
+    document.querySelector("[data-deposit-account-label]").textContent = mode === "receive" ? "Into account" : "Return from account";
+    document.querySelector("[data-deposit-submit]").textContent = mode === "receive" ? "Save deposit" : "Settle deposit";
+    const kinds = { received: "Received", returned: "Returned to tenant", rent: "Used for rent", kept: "Kept" };
+    document.querySelector("[data-deposit-list-wrap]").hidden = !entries.length;
+    document.querySelector("[data-deposit-list]").innerHTML = entries.map((d) => `
+      <div class="re-lease">
+        <span><small>${kinds[d.kind] || esc(d.kind)} • ${formatDate(d.date)}${d.account_name ? ` • ${esc(d.account_name)}` : ""}</small><strong>${fmt(d.amount)}</strong>${d.notes ? `<em>${esc(ZipooDates.text(d.notes))}</em>` : ""}</span>
+        ${d.pending_sync ? "<em>Not sent yet</em>" : `<button type="button" class="btn btn-danger-outline btn-sm" data-deposit-remove="${d.id}">Remove</button>`}
+      </div>`).join("");
+    updateDepositHint();
+  };
+  const openDepositForm = async (tenancy) => {
+    if (!tenancy || !depositForm) return;
+    depositTenancy = tenancy;
+    const { held, due, text } = depositInfo(tenancy);
+    document.querySelector("[data-deposit-info]").textContent = `${tenancy.tenant_name} • ${tenancy.property_name}, ${tenancy.unit_name}. Deposit: ${text}.`;
+    setDepositMode(tenancy.status !== "active" || (held > 0 && due <= 0) ? "settle" : "receive");
+    const wrap = document.querySelector("[data-deposit-account-select]");
+    const { accounts = [] } = await fetch(`${getBasePath()}api/accounts.php`).then((r) => r.json()).catch(() => ({}));
+    setSearchSelectOptions(wrap, [...accounts.map((a) => ({ value: String(a.id), label: `${a.name} (${a.type_label})` })), { value: "none", label: "Do not change Bank & Cash" }],
+      "Default account", String(accounts.find((a) => a.is_default)?.id || ""));
+    depositModal.hidden = false;
+  };
+  const settleDepositAfterEnd = (id) => {
+    const t = tenancyCache.find((x) => sameId(x.id, id));
+    if (t && depositInfo(t).held > 0) openDepositForm(t);
+  };
+  const saveDeposit = async (body) => {
+    await postAction({ tenancy_id: depositTenancy.id, ...body });
+    await loadAll();
+    if (!tenancyDetailWorkspace.hidden) await openTenancyDetail(depositTenancy.id);
+    depositTenancy = tenancyCache.find((t) => sameId(t.id, depositTenancy.id)) || depositTenancy;
+  };
+  ["agreed", "amount", "rent", "kept", "returned"].forEach((name) => attachThousandsFormatting(depositFields?.[name]));
+  depositForm?.addEventListener("input", (e) => {
+    if (e.target.name === "returned") returnTyped = true;
+    updateDepositHint();
+  });
+  document.querySelector("[data-deposit-close]")?.addEventListener("click", () => { depositModal.hidden = true; });
+  document.querySelector("[data-deposit-modes]")?.addEventListener("click", (e) => {
+    const mode = e.target.closest("[data-deposit-mode]")?.dataset.depositMode;
+    if (mode) setDepositMode(mode);
+  });
+  document.querySelector("[data-deposit-list]")?.addEventListener("click", async (e) => {
+    const button = e.target.closest("[data-deposit-remove]");
+    const entry = button && depositInfo(depositTenancy).entries.find((d) => sameId(d.id, button.dataset.depositRemove));
+    if (!entry) return;
+    const effect = {
+      received: "The money is taken back out of the account it went into.", returned: "The money goes back into the account it came from, and is held again.",
+      rent: "The rent payment is deleted, and the money is held again.", kept: "The money is held again.",
+    }[entry.kind];
+    const ok = await showConfirmModal({ title: "Remove deposit entry", message: `Remove this entry of ${fmt(entry.amount)}? ${effect}`, confirmLabel: "Remove", danger: true });
+    if (!ok) return;
+    depositError.hidden = true;
+    button.disabled = true;
+    try {
+      await saveDeposit({ action: "deposit_remove", entry_id: entry.id });
+      openDepositForm(depositTenancy);
+    } catch (err) { depositError.textContent = err.message; depositError.hidden = false; button.disabled = false; }
+  });
+  depositForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submit = document.querySelector("[data-deposit-submit]");
+    const { held, agreed } = depositInfo(depositTenancy);
+    const value = (name) => num(depositFields[name].value);
+    const common = { date: depositFields.date.value || todayStr(), account_id: depositFields.account_id.value };
+    depositError.hidden = true;
+    submit.disabled = true;
+    try {
+      if (depositMode === "receive") {
+        if (!(value("amount") > 0) && value("agreed") === agreed) throw new Error("Enter the amount received.");
+        if (Math.round((held + value("amount")) * 100) > Math.round(value("agreed") * 100)) throw new Error("That is more than the agreed deposit.");
+        await saveDeposit({ action: "deposit_receive", agreed: value("agreed"), amount: value("amount"), ...common });
+      } else {
+        const total = value("rent") + value("kept") + value("returned");
+        if (!(total > 0)) throw new Error("Enter how much to return, use for rent or keep.");
+        if (Math.round(total * 100) > Math.round(held * 100)) throw new Error("That is more than the deposit held.");
+        if (value("rent") > computeRentMath(depositTenancy).balance) throw new Error("That is more than the rent owed.");
+        if (value("kept") > 0 && !depositFields.reason.value.trim()) throw new Error("Write why you are keeping part of the deposit.");
+        await saveDeposit({ action: "deposit_settle", rent: value("rent"), kept: value("kept"), reason: depositFields.reason.value.trim(), returned: value("returned"), ...common });
+      }
+      depositModal.hidden = true;
+    } catch (err) { depositError.textContent = err.message; depositError.hidden = false; }
+    finally { submit.disabled = false; }
+  });
 
   // Change rent: a new price from a date on. Earlier periods keep theirs.
   const rateFormModal = document.querySelector("[data-rate-form-modal]");
@@ -12405,6 +12560,13 @@ const setupRealEstatePage = () => {
     const tdRateNext = document.querySelector("[data-td-rate-next]");
     const change = active ? nextRentChange(t) : null;
     if (tdRateNext) { tdRateNext.hidden = !change; tdRateNext.textContent = change ? `${fmt(change.rate)} from ${formatDate(change.from)}` : ""; }
+    const deposit = depositInfo(t);
+    const tdDeposit = document.querySelector("[data-td-deposit]");
+    if (tdDeposit) tdDeposit.textContent = deposit.text;
+    const tdDepositNote = document.querySelector("[data-td-deposit-note]");
+    if (tdDepositNote) { tdDepositNote.hidden = !deposit.note; tdDepositNote.textContent = deposit.note; }
+    const tdDepositBtn = document.querySelector("[data-td-deposit-edit]");
+    if (tdDepositBtn) { tdDepositBtn.hidden = !active && !deposit.entries.length; tdDepositBtn.textContent = `${deposit.button} deposit`; }
     const tdRentBtn = document.querySelector("[data-td-rent-change]");
     if (tdRentBtn) tdRentBtn.hidden = !active;
     if (tdTotal) tdTotal.textContent = fmt(t.total_paid || 0);
@@ -12497,17 +12659,19 @@ const setupRealEstatePage = () => {
     loadAll();
   });
   tdRecordBtn?.addEventListener("click", () => { if (currentTenancyDetail) openRentForm(String(currentTenancyDetail.id)); });
+  document.querySelector("[data-td-deposit-edit]")?.addEventListener("click", () => openDepositForm(currentTenancyDetail));
   document.querySelector("[data-td-rent-change]")?.addEventListener("click", () => openRateForm(currentTenancyDetail));
   document.querySelector("[data-td-lease]")?.addEventListener("click", () => openLeaseForm(currentTenancyDetail));
   tdEndBtn?.addEventListener("click", async () => {
     if (!currentTenancyDetail) return;
-    const ok = await showConfirmModal({ title: "End tenancy", message: "End this tenancy? The unit will be marked vacant.", confirmLabel: "End tenancy", danger: true });
+    const ok = await showConfirmModal({ title: "End tenancy", message: `End this tenancy? ${depositEndNote(currentTenancyDetail)}The unit will be marked vacant.`, confirmLabel: "End tenancy", danger: true });
     if (!ok) return;
     try {
       const b = new FormData(); b.set("action", "tenancy_end"); b.set("tenancy_id", String(currentTenancyDetail.id));
       await api({ body: b });
       await openTenancyDetail(currentTenancyDetail.id);
-      loadAll();
+      await loadAll();
+      settleDepositAfterEnd(currentTenancyDetail.id);
     } catch (err) { await showAppModal("Real Estate", err.message); }
   });
   tdPayments?.addEventListener("click", async (e) => {
@@ -13474,7 +13638,7 @@ const ACCESS_RULES = [
   ['[data-open-create-account], [data-acc-transfer], [data-acc-edit], [data-acc-setdefault], [data-acc-delete]', "owner"],
   // Rentals
   [`[data-open-create-property], [data-prop-menu], [data-prop-edit], [data-prop-delete], [data-open-create-unit], [data-unit-edit], [data-unit-menu], [data-unit-delete],
-    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-rate-edit], [data-td-rent-change], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
+    [data-unit-new-tenancy], [data-unit-restore], [data-prop-restore], [data-lease-edit], [data-td-lease], [data-rate-edit], [data-td-rent-change], [data-deposit-edit], [data-td-deposit-edit], [data-tenancy-end], [data-quick-pay], [data-remind-rent], [data-td-record], [data-td-remind], [data-td-end],
     [data-td-payment-delete], [data-open-create-staff], [data-staff-edit], [data-staff-delete]`, "real_estate.manage"],
   // Settings, with the headings of groups that would be left empty
   ['[data-open-smtp-settings]', "settings.smtp.manage"],

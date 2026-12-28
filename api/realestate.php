@@ -181,7 +181,8 @@ function load_tenancies(PDO $pdo, int $businessId): array
          ORDER BY (t.status = "active") DESC, t.id DESC'
     );
     $stmt->execute([':bid' => $businessId]);
-    return array_map(static function ($t) {
+    $deposits = load_deposits($pdo, $businessId);
+    return array_map(static function ($t) use ($deposits) {
         return [
             'id' => (int) $t['id'],
             'property_id' => (int) $t['property_id'],
@@ -198,6 +199,7 @@ function load_tenancies(PDO $pdo, int $businessId): array
             'start_date' => (string) $t['start_date'],
             'end_date' => $t['end_date'] !== null ? (string) $t['end_date'] : null,
             'deposit' => (float) $t['deposit'],
+            'deposits' => $deposits[(int) $t['id']] ?? [],
             'status' => (string) $t['status'],
             'notes' => (string) ($t['notes'] ?? ''),
         ];
@@ -228,7 +230,7 @@ function load_payments(PDO $pdo, int $businessId, int $unitId = 0): array
             'amount' => (float) $r['amount'],
             'period_label' => (string) ($r['period_label'] ?? ''),
             'paid_date' => (string) $r['paid_date'],
-            'account_name' => $r['account_id'] === null ? 'Customer wallet' : (string) ($r['account_name'] ?? ''),
+            'account_name' => rent_paid_from($r),
             'notes' => (string) ($r['notes'] ?? ''),
         ];
     }, $stmt->fetchAll());
@@ -535,6 +537,7 @@ try {
     ensure_property_units_extended_columns($pdo);
     ensure_rent_changes_column($pdo);
     ensure_yearly_charge_type($pdo);
+    ensure_deposit_tables($pdo);
     ensure_accounts_tables($pdo);
     ensure_rent_txn_type($pdo);
 
@@ -649,7 +652,7 @@ try {
                     'period_start' => $r['period_start'] !== null ? (string) $r['period_start'] : null,
                     'period_end' => $r['period_end'] !== null ? (string) $r['period_end'] : null,
                     'paid_date' => (string) $r['paid_date'],
-                    'account_name' => (string) ($r['account_name'] ?? ''),
+                    'account_name' => rent_paid_from($r),
                     'notes' => (string) ($r['notes'] ?? ''),
                 ];
             }, $pStmt->fetchAll());
@@ -680,6 +683,7 @@ try {
                 'start_date' => (string) $t['start_date'],
                 'end_date' => $t['end_date'] !== null ? (string) $t['end_date'] : null,
                 'deposit' => (float) $t['deposit'],
+                'deposits' => load_deposits($pdo, $businessId, $tenancyId)[$tenancyId] ?? [],
                 'notes' => (string) ($t['notes'] ?? ''),
                 'total_paid' => round($totalPaid, 2),
                 'paid_until' => $math['paid_until'],
@@ -840,7 +844,7 @@ try {
         $unitId = (int) ($_POST['unit_id'] ?? 0);
         $customerId = (int) ($_POST['customer_id'] ?? 0);
         $startDate = trim((string) ($_POST['start_date'] ?? date('Y-m-d')));
-        $deposit = round((float) ($_POST['deposit'] ?? 0), 2);
+        $deposit = max(0, round((float) ($_POST['deposit'] ?? 0), 2));
         $leaseEnd = lease_end_date((string) ($_POST['end_date'] ?? ''), $startDate);
         $notes = trim((string) ($_POST['notes'] ?? ''));
 
@@ -1045,6 +1049,8 @@ try {
                 $pdo->prepare('DELETE FROM tbl_account_transactions WHERE id = :id AND business_id = :bid')
                     ->execute([':id' => (int) $payment['account_txn_id'], ':bid' => $businessId]);
             }
+            // Rent taken from the deposit goes back to it.
+            $pdo->prepare('DELETE FROM tbl_tenancy_deposits WHERE rent_payment_id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
             $pdo->prepare('DELETE FROM tbl_rent_payments WHERE id = :id AND business_id = :bid')->execute([':id' => $id, ':bid' => $businessId]);
             $pdo->commit();
         } catch (Throwable $e) {
@@ -1059,6 +1065,110 @@ try {
             'tenants' => load_rent_overview($pdo, $businessId),
             'summary' => load_summary($pdo, $businessId),
         ]);
+    }
+
+    // ---------- Deposits ----------
+    // Receive one, settle one (return it, use it for rent owed, keep some), or take an entry back.
+    if (in_array($action, ['deposit_receive', 'deposit_settle', 'deposit_remove'], true)) {
+        $id = (int) ($_POST['tenancy_id'] ?? 0);
+        $money = static fn(string $key): float => round((float) ($_POST[$key] ?? 0), 2);
+        $date = trim((string) ($_POST['date'] ?? '')) ?: date('Y-m-d');
+        $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (!$day || $day->format('Y-m-d') !== $date) {
+            respond(422, ['ok' => false, 'message' => 'Enter a valid date.']);
+        }
+        // "none": the money is already counted, or never went through Bank & Cash.
+        $accountId = null;
+        if (($_POST['account_id'] ?? '') !== 'none') {
+            $chk = $pdo->prepare('SELECT id FROM tbl_accounts WHERE id = :id AND business_id = :bid AND status = "active" LIMIT 1');
+            $chk->execute([':id' => (int) ($_POST['account_id'] ?? 0), ':bid' => $businessId]);
+            $accountId = (int) ($chk->fetchColumn() ?: 0) ?: ensure_default_account($pdo, $businessId);
+        }
+        $pdo->beginTransaction();
+        try {
+            // The lock keeps the same deposit from being given back twice.
+            $stmt = $pdo->prepare('SELECT t.*, c.full_name AS tenant_name, u.name AS unit_name FROM tbl_tenancies t JOIN tbl_customers c ON c.id = t.customer_id
+                LEFT JOIN tbl_property_units u ON u.id = t.unit_id WHERE t.id = :id AND t.business_id = :bid FOR UPDATE');
+            $stmt->execute([':id' => $id, ':bid' => $businessId]);
+            $tenancy = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$tenancy) throw new DomainException('Tenancy not found.');
+            $entries = load_deposits($pdo, $businessId, $id)[$id] ?? [];
+            $held = deposit_held($entries);
+            $who = $tenancy['tenant_name'] . ($tenancy['unit_name'] ? ', ' . $tenancy['unit_name'] : '');
+            $add = static function (string $kind, float $amount, ?string $notes = null, ?int $paymentId = null) use ($pdo, $businessId, $userId, $id, $date, $accountId, $who): void {
+                $moves = $kind === 'received' || $kind === 'returned' ? $accountId : null;
+                $txnId = $moves === null ? null : post_account_txn($pdo, $businessId, $moves, $kind === 'received' ? 'in' : 'out', $kind === 'received' ? 'deposit' : 'withdrawal',
+                    $amount, 'TENANT_DEPOSIT', (string) $id, ($kind === 'received' ? 'Tenant deposit: ' : 'Tenant deposit returned: ') . $who, $userId);
+                $pdo->prepare('INSERT INTO tbl_tenancy_deposits (business_id, tenancy_id, kind, amount, entry_date, account_id, account_txn_id, rent_payment_id, notes, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([$businessId, $id, $kind, $amount, $date, $moves, $txnId, $paymentId, $notes, $userId]);
+            };
+
+            if ($action === 'deposit_receive') {
+                if ($tenancy['status'] !== 'active') throw new DomainException('This tenancy has ended.');
+                $agreed = $money('agreed');
+                $amount = $money('amount');
+                if ($agreed < 0 || $amount < 0) throw new DomainException('Enter an amount greater than zero.');
+                if ($amount == 0 && $agreed === round((float) $tenancy['deposit'], 2)) throw new DomainException('Enter the amount received.');
+                if (round($held + $amount, 2) > $agreed) throw new DomainException('That is more than the agreed deposit.');
+                $pdo->prepare('UPDATE tbl_tenancies SET deposit = :dep WHERE id = :id AND business_id = :bid')->execute([':dep' => $agreed, ':id' => $id, ':bid' => $businessId]);
+                if ($amount > 0) $add('received', $amount);
+                $message = $amount > 0 ? 'Deposit recorded.' : 'Agreed deposit saved.';
+            } elseif ($action === 'deposit_settle') {
+                $rent = $money('rent');
+                $kept = $money('kept');
+                $returned = $money('returned');
+                $reason = trim((string) ($_POST['reason'] ?? ''));
+                if (min($rent, $kept, $returned) < 0 || $rent + $kept + $returned <= 0) throw new DomainException('Enter how much to return, use for rent or keep.');
+                if (round($rent + $kept + $returned, 2) > $held) throw new DomainException('That is more than the deposit held (' . number_format($held, 0) . ').');
+                if ($kept > 0 && $reason === '') throw new DomainException('Write why you are keeping part of the deposit.');
+                if ($rent > 0) {
+                    $sum = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM tbl_rent_payments WHERE tenancy_id = :id');
+                    $sum->execute([':id' => $id]);
+                    $before = (float) $sum->fetchColumn();
+                    $owed = compute_tenancy_rent_math((string) $tenancy['start_date'], rent_rates($tenancy), (string) $tenancy['charge_type'], $before, $tenancy['status'] === 'ended' ? $tenancy['end_date'] : null)['balance'];
+                    if ($rent > round((float) $owed, 2)) throw new DomainException('The tenant owes only ' . number_format((float) $owed, 0) . ' rent.');
+                    $period = rent_payment_period((string) $tenancy['start_date'], rent_rates($tenancy), (string) $tenancy['charge_type'], $before, $rent);
+                    $label = $period ? show_date($period['start'] . ' → ' . $period['end']) . ($period['part'] ? ' (part paid)' : '') : null;
+                    $pdo->prepare('INSERT INTO tbl_rent_payments (business_id, tenancy_id, unit_id, property_id, customer_id, amount, period_label, period_start, period_end, paid_date, notes, created_by, from_deposit)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "From deposit", ?, 1)')->execute([$businessId, $id, (int) $tenancy['unit_id'], (int) $tenancy['property_id'],
+                        (int) $tenancy['customer_id'], $rent, $label, $period['start'] ?? null, $period['end'] ?? null, $date, $userId]);
+                    $add('rent', $rent, $label, (int) $pdo->lastInsertId());
+                }
+                if ($kept > 0) $add('kept', $kept, $reason);
+                if ($returned > 0) {
+                    if ($accountId !== null) {
+                        $pdo->prepare('SELECT id FROM tbl_accounts WHERE id = ? FOR UPDATE')->execute([$accountId]);
+                        $balance = account_balance($pdo, $businessId, $accountId);
+                        if ($returned > $balance) throw new DomainException('That account has only ' . number_format($balance, 0) . '. Choose another account.');
+                    }
+                    $add('returned', $returned);
+                }
+                $message = 'Deposit saved.';
+            } else {
+                $entryId = (int) ($_POST['entry_id'] ?? 0);
+                $stmt = $pdo->prepare('SELECT * FROM tbl_tenancy_deposits WHERE id = :id AND tenancy_id = :tid AND business_id = :bid');
+                $stmt->execute([':id' => $entryId, ':tid' => $id, ':bid' => $businessId]);
+                $entry = $stmt->fetch(PDO::FETCH_ASSOC);
+                if (!$entry) throw new DomainException('Deposit entry not found.');
+                if ($entry['kind'] === 'received' && round($held - (float) $entry['amount'], 2) < 0) {
+                    throw new DomainException('Part of this deposit was already returned or used. Remove that entry first.');
+                }
+                if ($entry['account_txn_id'] !== null) {
+                    $pdo->prepare('DELETE FROM tbl_account_transactions WHERE id = ? AND business_id = ?')->execute([(int) $entry['account_txn_id'], $businessId]);
+                }
+                if ($entry['rent_payment_id'] !== null) {
+                    $pdo->prepare('DELETE FROM tbl_rent_payments WHERE id = ? AND business_id = ?')->execute([(int) $entry['rent_payment_id'], $businessId]);
+                }
+                $pdo->prepare('DELETE FROM tbl_tenancy_deposits WHERE id = ? AND business_id = ?')->execute([$entryId, $businessId]);
+                $message = 'Deposit entry removed.';
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            if ($e instanceof DomainException) respond(422, ['ok' => false, 'message' => $e->getMessage()]);
+            throw $e;
+        }
+        respond(200, ['ok' => true, 'message' => $message]);
     }
 
     // ---------- Tenant quick-create (into tbl_customers) ----------
