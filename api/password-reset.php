@@ -63,8 +63,10 @@ function app_origin(): string
 
 function is_local_env(): bool
 {
+    // Both must hold: Host is client-supplied, and a proxy can make REMOTE_ADDR loopback.
     $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-    return str_contains($host, 'localhost') || str_contains($host, '127.0.0.1');
+    return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+        && preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/iD', $host) === 1;
 }
 
 function mask_target(string $val): string
@@ -238,8 +240,13 @@ try {
             ],
         ];
 
-        // If local environment or delivery not configured, provide dev info so local testing is friction-free
-        if (is_local_env() || (!$emailSent && !$smsSent)) {
+        if (!$emailSent && !$smsSent && !is_local_env()) {
+            error_log('Password reset delivery failed for user ' . $userId);
+            respond(503, ['ok' => false, 'message' => 'We could not send your reset code. Please try again later or contact Zipoo support.']);
+        }
+
+        // Local testing only: never return the code or token anywhere else, even when delivery fails.
+        if (is_local_env()) {
             $payload['dev_otp'] = $otp;
             $payload['dev_token'] = $token;
             $payload['dev_reset_url'] = $resetUrl;
