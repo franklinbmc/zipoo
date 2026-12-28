@@ -339,7 +339,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Optional notes...": "Maelezo ya hiari...",
   "Taxpayer ID": "Namba ya mlipa kodi",
   "VAT Reg. No.": "Namba ya usajili VAT",
-  "Minimum 4 characters": "Angalau herufi 4",
+  "Minimum 8 characters": "Angalau herufi 8",
   "Enter new password if changing": "Weka nenosiri jipya kama unabadilisha",
   "Qty": "Idadi",
   "Cost": "Gharama",

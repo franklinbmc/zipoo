@@ -312,8 +312,8 @@ try {
             respond(422, ['ok' => false, 'message' => 'Phone number is required.']);
         }
 
-        if ($password === '' || strlen($password) < 4) {
-            respond(422, ['ok' => false, 'message' => 'Password must be at least 4 characters long.']);
+        if (mb_strlen($password, 'UTF-8') < 8) {
+            respond(422, ['ok' => false, 'message' => 'Password must be at least 8 characters long.']);
         }
 
         validate_user_fields($phone, $email, $monthlySalary, $tin, $nida, $nssf);
@@ -446,8 +446,8 @@ try {
         }
 
         if ($password !== '') {
-            if (strlen($password) < 4) {
-                respond(422, ['ok' => false, 'message' => 'New password must be at least 4 characters long.']);
+            if (mb_strlen($password, 'UTF-8') < 8) {
+                respond(422, ['ok' => false, 'message' => 'New password must be at least 8 characters long.']);
             }
             $stmt = $pdo->prepare(
                 'UPDATE tbl_users 

@@ -199,7 +199,7 @@
         </div>
         <label class="form-field">
           <span>Account Password <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
-          <input type="password" name="password" placeholder="Minimum 4 characters" minlength="4" required>
+          <input type="password" name="password" placeholder="Minimum 8 characters" minlength="8" required>
         </label>
         <label class="form-field">
           <span>Status</span>
@@ -287,7 +287,7 @@
         </label>
         <label class="form-field">
           <span>New Password (Leave blank to keep existing)</span>
-          <input type="password" name="password" placeholder="Enter new password if changing" data-edit-user-password>
+          <input type="password" name="password" placeholder="Enter new password if changing" minlength="8" data-edit-user-password>
         </label>
         <p class="inline-error" hidden data-user-edit-error></p>
         <button class="btn btn-primary full" type="submit" data-user-edit-submit>Update User</button>
@@ -304,6 +304,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=213" defer></script>
+  <script src="/assets/js/app.js?v=214" defer></script>
 </body>
 </html>

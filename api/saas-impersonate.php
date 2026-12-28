@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/audit_lib.php';
+require_once __DIR__ . '/same_origin_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -14,6 +15,12 @@ function respond(int $status, array $payload): void
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    respond(405, ['ok' => false, 'message' => 'Method not allowed.']);
+}
+if (!is_same_origin_request()) {
+    respond(403, ['ok' => false, 'message' => 'This request did not come from Zipoo. Refresh the page and try again.']);
+}
 if (empty($_SESSION['saas_admin_id'])) {
     respond(401, ['ok' => false, 'message' => 'SaaS admin login required.']);
 }
