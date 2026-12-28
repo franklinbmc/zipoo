@@ -82,15 +82,25 @@ function safe_session_start(): void
 
 require_once __DIR__ . '/password_version_lib.php';
 
-/** Signs out an admin whose password changed since this session began, with any support session they opened. */
+const SAAS_IDLE_SECONDS = 2 * 3600;
+const SAAS_MAX_SECONDS = 12 * 3600;
+
+/**
+ * Signs out an admin, with any support session they opened, after two idle hours, twelve hours in all,
+ * or a password change. Sessions from before these limits have no times and end at once.
+ */
 function drop_stale_admin_session(): void
 {
     $adminId = (int) ($_SESSION['saas_admin_id'] ?? 0);
     if ($adminId <= 0) {
         return;
     }
+    $now = time();
+    $expired = $now - (int) ($_SESSION['saas_seen_at'] ?? 0) > SAAS_IDLE_SECONDS
+        || $now - (int) ($_SESSION['saas_login_at'] ?? 0) > SAAS_MAX_SECONDS;
+    $_SESSION['saas_seen_at'] = $now;
     try {
-        if (!password_version_is_current(db(), 'tbl_saas_admins', $adminId)) {
+        if ($expired || !password_version_is_current(db(), 'tbl_saas_admins', $adminId)) {
             unset($_SESSION['saas_admin_id'], $_SESSION['saas_admin_name']);
             if (!empty($_SESSION['zipoo_impersonating'])) {
                 $_SESSION = [];

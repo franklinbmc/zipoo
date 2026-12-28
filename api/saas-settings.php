@@ -49,12 +49,11 @@ function upload_asset(string $field): ?string
     $allowed = [
         'image/png' => 'png',
         'image/jpeg' => 'jpg',
-        'image/svg+xml' => 'svg',
         'image/webp' => 'webp',
     ];
     $mime = mime_content_type($_FILES[$field]['tmp_name']);
     if (!isset($allowed[$mime])) {
-        respond(422, ['ok' => false, 'message' => 'Only PNG, JPG, SVG, and WEBP files are allowed.']);
+        respond(422, ['ok' => false, 'message' => 'Only PNG, JPG, and WEBP files are allowed.']);
     }
 
     $directory = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'platform';

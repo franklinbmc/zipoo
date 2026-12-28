@@ -1,5 +1,6 @@
 Options -Indexes
 
-<FilesMatch "\.(?:php|phtml|phar|cgi|pl|py|sh)$">
+# SVG files can carry scripts, so none are served from here.
+<FilesMatch "(?i)\.(?:php|phtml|phar|cgi|pl|py|sh|svgz?)$">
   Require all denied
 </FilesMatch>
