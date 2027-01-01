@@ -161,6 +161,14 @@ const AUTO_SW_TRANSLATIONS = {
   "Search customer": "Tafuta mteja",
   "Search by name or phone": "Tafuta kwa jina au simu",
   "Full Name": "Jina Kamili",
+  "Name": "Jina",
+  "Product": "Bidhaa",
+  "Service": "Huduma",
+  "Selling Price": "Bei ya Kuuza",
+  "+ New product/service": "+ Bidhaa/huduma mpya",
+  "New product/service": "Bidhaa/huduma mpya",
+  "Quantity in stock": "Idadi iliyopo stoku",
+  "Save and add to sale": "Hifadhi na uongeze kwenye mauzo",
   "TIN (optional)": "TIN (si lazima)",
   "+ Add new customer": "+ Ongeza mteja mpya",
   "Save and select": "Hifadhi na uchague",
@@ -7391,7 +7399,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the open page with it.
-    if (!fs && !codeScanner.close() && !closePosCustomers() && !closePosCheckout()) closePosProducts();
+    if (!fs && !codeScanner.close() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -9229,6 +9237,108 @@ const setupSalesPage = () => {
     if (!posCustomersPage?.open) return;
     if (posCustomerAdding() && history.state?.posCustomers) showPosCustomerForm(false);
     else posCustomersPage.close();
+  });
+
+  // New product or service, added without leaving the sale.
+  const posItemPage = document.querySelector("[data-pos-item-page]");
+  const posItemForm = document.querySelector("[data-pos-item-form]");
+  const posItemError = document.querySelector("[data-pos-item-error]");
+  const posItemSave = document.querySelector("[data-pos-item-save]");
+  attachThousandsFormatting(posItemForm?.elements.selling_price);
+  const posItemCode = document.querySelector("[data-pos-item-code]");
+  let posItemBarcode = ""; // an unknown code that was scanned into the search is saved with the new product
+  const syncPosItemType = () => {
+    const isService = posItemForm?.elements.type.value === "service";
+    posItemForm?.querySelectorAll("[data-pos-item-product]").forEach((field) => { field.hidden = isService; });
+    if (posItemCode) posItemCode.hidden = isService || !posItemBarcode;
+  };
+  posItemForm?.querySelectorAll('[name="type"]').forEach((radio) => radio.addEventListener("change", syncPosItemType));
+  function closePosItem() {
+    if (!posItemPage?.open) return false;
+    posItemPage.close();
+    history.back(); // drop the Back step added when it opened
+    return true;
+  }
+  document.querySelector("[data-pos-item-add]")?.addEventListener("click", () => {
+    if (!posItemPage || !posItemForm || posItemPage.open) return;
+    posItemForm.reset();
+    // What was searched for, or scanned without a match, is usually the item being added.
+    const typed = (posSearch?.value || "").trim();
+    const isCode = /^\d{6,}$/.test(typed);
+    posItemForm.elements.name.value = isCode ? "" : typed;
+    posItemBarcode = isCode ? typed : "";
+    if (posItemCode) posItemCode.textContent = `Barcode: ${posItemBarcode}`;
+    posItemForm.elements.initial_stock.value = "1";
+    if (posItemError) posItemError.hidden = true;
+    syncPosItemType();
+    posItemPage.showModal();
+    history.pushState({ posItem: true, posProducts: posProductsStep }, ""); // the product page below stays open
+    (posItemForm.elements.name.value ? posItemForm.elements.selling_price : posItemForm.elements.name).focus();
+  });
+  document.querySelector("[data-pos-item-close]")?.addEventListener("click", closePosItem);
+  posItemPage?.addEventListener("cancel", (event) => { event.preventDefault(); closePosItem(); });
+  window.addEventListener("popstate", () => {
+    if (posItemPage?.open) posItemPage.close();
+  });
+  // Enter goes from the name to the price, then saves.
+  posItemForm?.elements.name.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || posItemForm.elements.selling_price.value) return;
+    event.preventDefault();
+    posItemForm.elements.selling_price.focus();
+  });
+  posItemForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (posItemSave?.disabled) return;
+    const fields = posItemForm.elements;
+    const plain = (value) => Number(String(value || "").replace(/,/g, "")) || 0;
+    const fail = (message, field) => {
+      if (posItemError) { posItemError.textContent = message; posItemError.hidden = false; }
+      field?.focus();
+    };
+    const isService = fields.type.value === "service";
+    const name = fields.name.value.trim();
+    const barcode = isService ? "" : posItemBarcode;
+    const price = plain(fields.selling_price.value);
+    const stock = isService ? 0 : plain(fields.initial_stock.value);
+    if (!name) return fail(salesLabel("Enter the name.", "Andika jina."), fields.name);
+    if (!(price > 0)) return fail(salesLabel("Enter the selling price.", "Andika bei ya kuuza."), fields.selling_price);
+    if (!isService && !(stock >= 1)) return fail(salesLabel("Enter how many you have, at least 1.", "Andika idadi uliyonayo, angalau 1."), fields.initial_stock);
+    const same = cachedProducts.find((p) => (!p.status || p.status === "active") && String(p.name || "").trim().toLowerCase() === name.toLowerCase())
+      || (barcode ? findPosCode(barcode)[0] : null);
+    if (same) return fail(salesLabel(`"${same.name}" is already in your products. Go back and search for it.`, `"${same.name}" tayari ipo kwenye bidhaa zako. Rudi nyuma uitafute.`));
+    if (posItemError) posItemError.hidden = true;
+    if (posItemSave) posItemSave.disabled = true;
+    const ticket = activeTicketId;
+    try {
+      const body = new FormData();
+      body.set("action", "create");
+      body.set("type", isService ? "service" : "product");
+      body.set("name", name);
+      body.set("selling_price", String(price));
+      body.set("initial_stock", String(stock));
+      body.set("barcode", barcode);
+      body.set("category", posCategory === "all" ? "General" : posCategory);
+      body.set("unit", isService ? "service" : "pcs");
+      body.set("vat_applicable", "1"); // the same defaults as the full form
+      body.set("tax_inclusive", "0");
+      const res = await fetch(`${getBasePath()}api/items.php`, { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.item) throw new Error(data.message || salesLabel("Could not save the item.", "Imeshindikana kuhifadhi bidhaa."));
+      cachedProducts = [...cachedProducts, data.item].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      const stillHere = posItemPage.open && ticket === activeTicketId;
+      if (stillHere && posSearch) posSearch.value = "";
+      renderPosCategories();
+      renderPosProducts();
+      // Closed while saving: the item is kept, but the sale is left as it was.
+      if (!stillHere) return;
+      closePosItem();
+      addFoundPosProduct(data.item);
+      focusPosSearch();
+    } catch (err) {
+      fail(err instanceof TypeError ? salesLabel("No connection. Check your internet and try again.", "Hakuna mtandao. Angalia intaneti kisha jaribu tena.") : err.message);
+    } finally {
+      if (posItemSave) posItemSave.disabled = false;
+    }
   });
 
   // Checkout flow
@@ -14343,6 +14453,7 @@ const ACCESS_RULES = [
   ['[data-invoice-cancel-btn], [data-invoice-uncancel-btn], [data-invoice-delete-btn]', "sales.delete"],
   // Stock
   ['[data-stock-quick-add], [data-open-create-item]', "products.create"],
+  ['[data-pos-item-add]', "products.create sales.create"],
   ['[data-item-detail-edit-btn]', "products.edit"],
   ['[data-item-detail-delete-btn]', "products.delete"],
   ['[data-item-detail-adjust-btn], [data-open-stock-adjust]', "stock.movements.manage"],

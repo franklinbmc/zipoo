@@ -103,7 +103,7 @@ try {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_action_permission($pdo, $businessId, $userId, [
-            'create' => 'products.create',
+            'create' => ['products.create', 'sales.create'], // cashiers add items during a sale
             'update' => 'products.edit',
             'delete' => 'products.delete',
             'adjust_stock' => 'stock.movements.manage',

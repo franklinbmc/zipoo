@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=197">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=198">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=15">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=16">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -186,6 +186,7 @@
           <button class="scan-button" type="button" data-pos-scan aria-label="Scan QR code or barcode" title="Scan QR code or barcode">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 7h4v4H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h.01M17 14v3h-3"/></svg>
           </button>
+          <button class="btn btn-outline pos-item-add" type="button" data-pos-item-add>+ New product/service</button>
         </div>
 
         <!-- Cart table -->
@@ -263,6 +264,39 @@
       </label>
       <p class="pos-customers-error" data-pos-customer-error role="alert" hidden></p>
       <button class="btn btn-primary full" type="submit" data-pos-customer-save>Save and select</button>
+    </form>
+  </dialog>
+
+  <!-- POS: add a product or service during a sale -->
+  <dialog class="pos-customers is-adding" data-pos-item-page aria-labelledby="pos-item-title">
+    <header class="pos-customers-head">
+      <button class="icon-button" type="button" data-pos-item-close aria-label="Back">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+      </button>
+      <h2 id="pos-item-title">New product/service</h2>
+    </header>
+    <form class="pos-customers-form" data-pos-item-form novalidate>
+      <div class="pos-item-types" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="type" value="product" checked><span>Product</span></label>
+        <label><input type="radio" name="type" value="service"><span>Service</span></label>
+      </div>
+      <label class="form-field">
+        <span><span>Name</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
+        <input type="text" name="name" maxlength="190" autocomplete="off" required>
+      </label>
+      <div class="pos-item-row">
+        <label class="form-field">
+          <span><span>Selling Price</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
+          <input type="text" name="selling_price" inputmode="decimal" autocomplete="off" placeholder="0" required>
+        </label>
+        <label class="form-field" data-pos-item-product>
+          <span>Quantity in stock</span>
+          <input type="text" name="initial_stock" inputmode="decimal" autocomplete="off">
+        </label>
+      </div>
+      <p class="pos-item-code" data-pos-item-code hidden></p>
+      <p class="pos-customers-error" data-pos-item-error role="alert" hidden></p>
+      <button class="btn btn-primary full" type="submit" data-pos-item-save>Save and add to sale</button>
     </form>
   </dialog>
 
@@ -930,6 +964,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=248" defer></script>
+  <script src="/assets/js/app.js?v=249" defer></script>
 </body>
 </html>

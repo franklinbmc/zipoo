@@ -184,6 +184,8 @@ html[data-theme=dark] .pos-shift-strip .pos-shift-closed{background:hsl(0,42%,18
 html[data-theme=dark] .pos-customers{background:var(--color-bg, hsl(220,28%,8%))}
 html[data-theme=dark] .pos-customers > .pos-customers-list{background:hsl(220,24%,13%)}
 html[data-theme=dark] .pos-customers-error{color:hsl(0,74%,68%)}
+html[data-theme=dark] .pos-item-types span{background:hsl(220,24%,13%)}
+html[data-theme=dark] .pos-item-types input:checked + span{color:hsl(220,85%,68%)}
 @media (max-width: 1023.98px){
 html[data-theme=dark] .pos-body > .pos-open-products{border-top:1px solid hsla(220,18%,13%,0.22)}
 html[data-theme=dark] .pos-product-item{background:hsl(220,24%,13%)}
