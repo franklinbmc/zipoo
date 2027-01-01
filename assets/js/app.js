@@ -8353,13 +8353,12 @@ const setupSalesPage = () => {
   attachThousandsFormatting(startShiftAmount);
   attachThousandsFormatting(closeShiftAmount);
 
-  const shiftStripHtml = (isPos = false) => {
+  const shiftStripHtml = () => {
     if (currentShift) {
       const opened = new Date(String(currentShift.opened_at).replace(" ", "T"));
       const t = isNaN(opened.getTime()) ? "" : opened.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-      const salesInfo = isPos ? "" : ` · cash sales ${formatCurrency(currentShift.cash_sales || 0)}`;
       return `<div class="pos-shift-open">
-        <span><strong>Shift open</strong>${t ? " · since " + t : ""}${salesInfo}</span>
+        <span><strong>Shift open</strong>${t ? " · since " + t : ""} · cash sales ${formatCurrency(currentShift.cash_sales || 0)}</span>
         <button type="button" class="btn btn-danger-outline btn-sm" data-close-shift-open>Close Shift</button>
       </div>`;
     }
@@ -8369,8 +8368,9 @@ const setupSalesPage = () => {
     </div>`;
   };
   const renderShiftUI = () => {
-    if (posShiftStrip) posShiftStrip.innerHTML = shiftStripHtml(true);
-    if (shiftWsStatus) shiftWsStatus.innerHTML = shiftStripHtml(false);
+    // While selling, only a missing shift needs attention. An open one is shown and closed under Sales > Shift.
+    if (posShiftStrip) posShiftStrip.innerHTML = currentShift ? "" : shiftStripHtml();
+    if (shiftWsStatus) shiftWsStatus.innerHTML = shiftStripHtml();
     if (shiftStatusBadge) shiftStatusBadge.textContent = currentShift ? "Open" : "Closed";
     renderPosCart();
   };
@@ -8658,6 +8658,7 @@ const setupSalesPage = () => {
     if (detailBtn) openShiftDetailsWorkspace(detailBtn);
   });
   document.querySelectorAll("[data-open-shift-workspace]").forEach((b) => b.addEventListener("click", () => { openWorkspace(shiftWorkspace); refreshShift(); loadShiftsList(); }));
+  if (shiftStatusBadge) refreshShift(); // so the Sales page shows Open or Closed correctly from the start
   document.querySelector("[data-shift-close]")?.addEventListener("click", () => closeWorkspace(shiftWorkspace));
   document.querySelector("[data-shift-detail-close]")?.addEventListener("click", () => closeWorkspace(shiftDetailWorkspace));
 
