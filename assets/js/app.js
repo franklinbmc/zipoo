@@ -189,11 +189,14 @@ const AUTO_SW_TRANSLATIONS = {
   "Receipt": "Risiti",
   "Rent receipt": "Risiti ya Kodi",
   "Download PDF": "Pakua PDF",
+  "Download Excel": "Pakua Excel",
   "New Sale": "Mauzo Mapya",
   "Start Shift": "Anza Zamu",
   "Count the cash in the drawer to open the till.": "Hesabu fedha kwenye droo ili kufungua zamu.",
   "Opening Cash Balance": "Salio la Mwanzo la Taslimu",
   "Counted Closing Cash": "Fedha Taslimu Zilizohesabiwa",
+  "Expected Cash": "Taslimu Inayotarajiwa",
+  "Counted Cash": "Taslimu Iliyohesabiwa",
   "Opening cash": "Taslimu ya kuanzia",
   "Wallet cash added": "Taslimu ya pochi iliyoongezwa",
   "Expected cash": "Taslimu inayotarajiwa",
@@ -7404,7 +7407,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the open page with it.
-    if (!fs && !codeScanner.close() && !hideCloseShift() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
+    if (!fs && !codeScanner.close() && !hideCloseShift() && !hideShiftSummary() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -8648,8 +8651,33 @@ const setupSalesPage = () => {
       sumVariance.style.color = v === 0 ? "#16a34a" : (v < 0 ? "#dc2626" : "#2563eb");
     }
     if (shiftEmailStatus) { shiftEmailStatus.hidden = true; shiftEmailStatus.textContent = ""; }
-    if (shiftSummaryModal) shiftSummaryModal.hidden = false;
+    showShiftSummary(true);
   };
+  // justClosed: with the closing figures. Otherwise only the reports of an earlier shift, whose figures aren't loaded here.
+  function showShiftSummary(justClosed) {
+    if (!shiftSummaryModal?.hidden) return;
+    const title = document.querySelector("#shift-summary-title");
+    if (title) title.textContent = justClosed ? salesLabel("Shift Closed Successfully", "Zamu Imefungwa Kikamilifu") : salesLabel("Shift Reports", "Ripoti za Zamu");
+    shiftSummaryModal.querySelector("[data-shift-summary-figures]").style.display = justClosed ? "grid" : "none";
+    shiftSummaryModal.hidden = false;
+    // The phone's Back button closes this page. After closing a shift it takes over that page's Back step.
+    if (closeShiftModal && !closeShiftModal.hidden) {
+      closeShiftModal.hidden = true;
+      history.replaceState({ shiftSummary: true }, "");
+    } else {
+      history.pushState({ shiftSummary: true }, "");
+    }
+  }
+  function hideShiftSummary() {
+    if (!shiftSummaryModal || shiftSummaryModal.hidden) return false;
+    shiftSummaryModal.hidden = true;
+    history.back(); // drop the Back step added when it opened
+    return true;
+  }
+  window.addEventListener("popstate", () => {
+    if (shiftSummaryModal) shiftSummaryModal.hidden = true;
+    if (startShiftModal && !startShiftModal.hidden) startShiftAmount?.focus(); // the next shift starts here
+  });
 
   shiftDownloadPdfBtn?.addEventListener("click", () => {
     if (activeReportShiftId) {
@@ -8701,9 +8729,7 @@ const setupSalesPage = () => {
     }
   });
 
-  document.querySelector("[data-shift-summary-done]")?.addEventListener("click", () => {
-    if (shiftSummaryModal) shiftSummaryModal.hidden = true;
-  });
+  document.querySelector("[data-shift-summary-done]")?.addEventListener("click", hideShiftSummary);
 
   const closeShiftConfirm = document.querySelector("[data-close-shift-confirm]");
   closeShiftConfirm?.addEventListener("click", async () => {
@@ -8723,7 +8749,6 @@ const setupSalesPage = () => {
       const res = await fetch(`${getBasePath()}api/shifts.php`, { method: "POST", body: b });
       const d = await res.json();
       if (!res.ok || !d.ok) throw new Error(d.message || "Could not close shift.");
-      hideCloseShift();
       const s = d.summary || {};
       openShiftSummaryModal(s, currentShift);
       await refreshShift();
@@ -8861,7 +8886,7 @@ const setupSalesPage = () => {
         activeReportShiftId = id;
         if (shiftSummaryMeta) shiftSummaryMeta.textContent = shiftReportsTitle(id);
         if (shiftEmailStatus) { shiftEmailStatus.hidden = true; shiftEmailStatus.textContent = ""; }
-        if (shiftSummaryModal) shiftSummaryModal.hidden = false;
+        showShiftSummary(false);
       }
       return;
     }
