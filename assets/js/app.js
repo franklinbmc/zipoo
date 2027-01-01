@@ -159,6 +159,12 @@ const AUTO_SW_TRANSLATIONS = {
   "Scan QR code or barcode": "Skani QR au barcode",
   "Customer": "Mteja",
   "Search customer": "Tafuta mteja",
+  "Search by name or phone": "Tafuta kwa jina au simu",
+  "Full Name": "Jina Kamili",
+  "TIN (optional)": "TIN (si lazima)",
+  "+ Add new customer": "+ Ongeza mteja mpya",
+  "Save and select": "Hifadhi na uchague",
+  "No customers match your search.": "Hakuna mteja anayelingana na utafutaji wako.",
   "Use Customer": "Tumia Mteja",
   "COMPLETE SALE": "KAMILISHA MAUZO",
   "Payment": "Malipo",
@@ -7384,8 +7390,8 @@ const setupSalesPage = () => {
     if (fs && !posWorkspace?.hidden) {
       posWorkspace?.classList.add("pos-fs");
     }
-    // In a full-screen browser the phone's Back button only leaves full screen, so close the product page with it.
-    if (!fs && !codeScanner.close()) closePosProducts();
+    // In a full-screen browser the phone's Back button only leaves full screen, so close the open page with it.
+    if (!fs && !codeScanner.close() && !closePosCustomers()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -7548,6 +7554,7 @@ const setupSalesPage = () => {
         );
         setSearchSelectOptions(invoiceCustomerSelect, options, "Walk-in Customer", invoiceCustomerValue?.value || "");
       }
+      if (posCustomersPage?.open) renderPosCustomers();
     } catch { /* offline */ }
   };
 
@@ -8189,12 +8196,15 @@ const setupSalesPage = () => {
   const posCheckoutBtn = document.querySelector("[data-pos-checkout]");
   const posPickerDone = document.querySelector("[data-pos-picker-done]");
 
-  // Customer modal
-  const posCustomerModal = document.querySelector("[data-pos-customer-modal]");
-  const posCustomerSelect = document.querySelector("[data-pos-customer-select]");
-  const posCustomerSelectValue = posCustomerSelect?.querySelector("[data-search-select-value]");
-  const posCustomerConfirmBtn = document.querySelector("[data-pos-customer-confirm]");
-  const posCustomerCancelBtn = document.querySelector("[data-pos-customer-cancel]");
+  // Select Customer page
+  const posCustomersPage = document.querySelector("[data-pos-customers]");
+  const posCustomersSearch = document.querySelector("[data-pos-customers-search]");
+  const posCustomersList = document.querySelector("[data-pos-customers-list]");
+  const posCustomersEmpty = document.querySelector("[data-pos-customers-empty]");
+  const posCustomersTitle = document.querySelector("[data-pos-customers-title]");
+  const posCustomerForm = document.querySelector("[data-pos-customer-form]");
+  const posCustomerError = document.querySelector("[data-pos-customer-error]");
+  const posCustomerSave = document.querySelector("[data-pos-customer-save]");
 
   // Checkout modal
   const posCheckoutModal = document.querySelector("[data-pos-checkout-modal]");
@@ -9066,19 +9076,106 @@ const setupSalesPage = () => {
     if (typeof persistActiveTicket === "function") persistActiveTicket();
   };
 
-  posChangeCustomerBtn?.addEventListener("click", () => {
-    const options = [{ value: "", label: "Walk-in Customer" }].concat(
-      cachedCustomers.map((c) => ({ value: String(c.id), label: `${c.full_name}${c.phone ? ` (${c.phone})` : ""}` }))
-    );
-    setSearchSelectOptions(posCustomerSelect, options, null, posCustomer.id ? String(posCustomer.id) : "");
-    if (posCustomerModal) posCustomerModal.hidden = false;
+  // The customer list is a full page. One tap on a name selects it and goes back to the sale.
+  function renderPosCustomers() {
+    if (!posCustomersList) return;
+    const walkIn = { id: 0, full_name: "Walk-in Customer", phone: "" };
+    const query = (posCustomersSearch?.value || "").trim().toLowerCase();
+    const digits = query.replace(/[\s()+-]/g, "").replace(/^0+/, ""); // 0712... also finds +255 712...
+    const isPhone = /^\d+$/.test(digits);
+    const shown = [walkIn, ...cachedCustomers].filter((c) => !query
+      || `${c.full_name || ""} ${c.id ? "" : salesLabel("", "Mteja wa papo hapo")}`.toLowerCase().includes(query)
+      || (isPhone && String(c.phone || "").replace(/\D/g, "").includes(digits)));
+    posCustomersList.replaceChildren(...shown.map((c) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "pos-customers-row";
+      row.setAttribute("aria-pressed", String(Number(c.id) === posCustomer.id));
+      row.innerHTML = '<span class="pos-customers-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="pos-customers-text"><strong></strong><small></small></span>';
+      row.querySelector("strong").textContent = c.id ? c.full_name : salesLabel("Walk-in Customer", "Mteja wa papo hapo");
+      row.querySelector("small").textContent = c.phone || "";
+      row.addEventListener("click", () => {
+        setPosCustomer(c.id, c.full_name);
+        closePosCustomers();
+      });
+      return row;
+    }));
+    if (posCustomersEmpty) posCustomersEmpty.hidden = shown.length > 0;
+  }
+  function closePosCustomers() {
+    if (!posCustomersPage?.open) return false;
+    const steps = posCustomerAdding() ? 2 : 1;
+    posCustomersPage.close();
+    history.go(-steps); // drop the Back steps added when it opened
+    return true;
+  }
+  // The new-customer form takes the place of the list, one Back step further in.
+  function posCustomerAdding() { return Boolean(posCustomersPage?.classList.contains("is-adding")); }
+  const showPosCustomerForm = (show) => {
+    posCustomersPage?.classList.toggle("is-adding", show);
+    if (posCustomersTitle) posCustomersTitle.textContent = show ? salesLabel("Add new customer", "Ongeza mteja mpya") : salesLabel("Select Customer", "Chagua Mteja");
+    if (posCustomerError) posCustomerError.hidden = true;
+  };
+  const posCustomersBack = () => { if (posCustomerAdding()) history.back(); else closePosCustomers(); };
+  document.querySelector("[data-pos-customer-add]")?.addEventListener("click", () => {
+    if (!posCustomerForm || posCustomerAdding()) return;
+    // What was searched for is usually the customer being added.
+    const typed = (posCustomersSearch?.value || "").trim();
+    const isPhone = /^[\d\s()+-]+$/.test(typed);
+    posCustomerForm.elements.full_name.value = isPhone ? "" : typed;
+    posCustomerForm.elements.phone.value = isPhone ? typed : "";
+    posCustomerForm.elements.tin.value = "";
+    showPosCustomerForm(true);
+    history.pushState({ posCustomers: "new" }, "");
+    posCustomerForm.elements.full_name.focus();
   });
-  posCustomerCancelBtn?.addEventListener("click", () => { if (posCustomerModal) posCustomerModal.hidden = true; });
-  posCustomerConfirmBtn?.addEventListener("click", () => {
-    const id = posCustomerSelectValue?.value || "";
-    const cust = cachedCustomers.find((c) => String(c.id) === String(id));
-    setPosCustomer(id, cust ? cust.full_name : "Walk-in Customer");
-    if (posCustomerModal) posCustomerModal.hidden = true;
+  posCustomerForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (posCustomerSave?.disabled) return;
+    const fail = (message) => { if (posCustomerError) { posCustomerError.textContent = message; posCustomerError.hidden = false; } };
+    const name = posCustomerForm.elements.full_name.value.trim();
+    if (!name) {
+      fail(salesLabel("Enter the customer's name.", "Andika jina la mteja."));
+      posCustomerForm.elements.full_name.focus();
+      return;
+    }
+    if (posCustomerError) posCustomerError.hidden = true;
+    if (posCustomerSave) posCustomerSave.disabled = true;
+    const ticket = activeTicketId;
+    try {
+      const body = new FormData(posCustomerForm);
+      body.set("action", "create");
+      body.set("full_name", name);
+      const res = await fetch(`${getBasePath()}api/customers.php`, { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.customer) throw new Error(data.message || salesLabel("Could not save the customer.", "Imeshindikana kuhifadhi mteja."));
+      cachedCustomers = [...cachedCustomers, data.customer].sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+      // Closed while saving: the customer is kept, but this sale is left as it was.
+      if (!posCustomerAdding() || !posCustomersPage.open || ticket !== activeTicketId) return;
+      setPosCustomer(data.customer.id, data.customer.full_name);
+      closePosCustomers();
+    } catch (err) {
+      fail(err instanceof TypeError ? salesLabel("No connection. Check your internet and try again.", "Hakuna mtandao. Angalia intaneti kisha jaribu tena.") : err.message);
+    } finally {
+      if (posCustomerSave) posCustomerSave.disabled = false;
+    }
+  });
+  posChangeCustomerBtn?.addEventListener("click", () => {
+    if (!posCustomersPage || posCustomersPage.open) return;
+    if (posCustomersSearch) posCustomersSearch.value = "";
+    showPosCustomerForm(false);
+    renderPosCustomers();
+    posCustomersPage.showModal();
+    posCustomersList?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+    history.pushState({ posCustomers: true }, "");
+  });
+  posCustomersSearch?.addEventListener("input", renderPosCustomers);
+  document.querySelector("[data-pos-customers-close]")?.addEventListener("click", posCustomersBack);
+  posCustomersPage?.addEventListener("cancel", (event) => { event.preventDefault(); posCustomersBack(); });
+  window.addEventListener("popstate", () => {
+    if (!posCustomersPage?.open) return;
+    if (posCustomerAdding() && history.state?.posCustomers) showPosCustomerForm(false);
+    else posCustomersPage.close();
   });
 
   // Checkout flow
@@ -14178,7 +14275,8 @@ const ACCESS_RULES = [
   ['[data-open-create-warehouse], [data-wh-set-default], [data-wh-edit], [data-wh-delete], [data-wh-transfer]', "warehouses.manage"],
   ['[data-open-create-po], [data-po-receive-btn], [data-po-email-btn], [data-po-cancel-btn], [data-po-uncancel-btn]', "purchasing.manage"],
   // Customers and suppliers
-  ['[data-open-create-customer], [data-detail-edit-btn], [data-detail-delete-btn]', "customers.manage"],
+  ['[data-open-create-customer], [data-pos-customer-add]', "customers.manage sales.create"],
+  ['[data-detail-edit-btn], [data-detail-delete-btn]', "customers.manage"],
   ['[data-open-create-supplier], [data-supplier-detail-edit-btn], [data-supplier-detail-delete-btn]', "suppliers.manage"],
   ['.profile-topup', "sales.receive_payment laundry.manage"],
   // Expenses, payroll and accounts

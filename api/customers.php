@@ -91,7 +91,7 @@ try {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_action_permission($pdo, $businessId, $userId, [
-            'create' => 'customers.manage',
+            'create' => ['customers.manage', 'sales.create'], // cashiers add customers from the POS
             'update' => 'customers.manage',
             'delete' => 'customers.manage',
         ], trim((string) ($_POST['action'] ?? 'create')));

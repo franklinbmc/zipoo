@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=194">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=195">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=12">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=13">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -231,30 +231,40 @@
     </section>
   </div>
 
-  <!-- POS: Change Customer Modal -->
-  <div class="modal-backdrop" hidden data-pos-customer-modal>
-    <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="pos-customer-title">
-      <h2 id="pos-customer-title">Select Customer</h2>
+  <!-- POS: Select Customer page -->
+  <dialog class="pos-customers" data-pos-customers aria-labelledby="pos-customers-title">
+    <header class="pos-customers-head">
+      <button class="icon-button" type="button" data-pos-customers-close aria-label="Back">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+      </button>
+      <h2 id="pos-customers-title" data-pos-customers-title>Select Customer</h2>
+    </header>
+    <div class="customers-search-wrap pos-customers-search">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <path d="M221.09 64a157.09 157.09 0 10157.09 157.09A157.1 157.1 0 00221.09 64zM338.29 338.29L448 448" />
+      </svg>
+      <input type="search" class="customers-search-input" data-pos-customers-search aria-label="Search by name or phone" placeholder="Search by name or phone">
+    </div>
+    <button class="btn btn-outline pos-customers-add" type="button" data-pos-customer-add>+ Add new customer</button>
+    <div class="pos-customers-list" data-pos-customers-list></div>
+    <p class="pos-customers-empty" data-pos-customers-empty hidden>No customers match your search.</p>
+    <form class="pos-customers-form" data-pos-customer-form novalidate>
       <label class="form-field">
-        <span>Customer</span>
-        <div class="search-select" data-search-select data-pos-customer-select>
-          <input type="hidden" name="pos_customer_id" value="" data-search-select-value>
-          <button class="search-select-trigger" type="button" data-search-select-trigger aria-expanded="false">
-            <span data-search-select-label>Walk-in Customer</span>
-            <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 184l144 144 144-144" /></svg>
-          </button>
-          <div class="search-select-panel" hidden data-search-select-panel>
-            <input type="search" data-search-select-search placeholder="Search customer">
-            <div class="search-select-options" data-search-select-options></div>
-          </div>
-        </div>
+        <span><span>Full Name</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
+        <input type="text" name="full_name" maxlength="190" autocomplete="off" placeholder="e.g. Ally Mwinyi" required>
       </label>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
-        <button class="btn btn-outline" type="button" data-pos-customer-cancel>Cancel</button>
-        <button class="btn btn-primary" type="button" data-pos-customer-confirm>Use Customer</button>
-      </div>
-    </section>
-  </div>
+      <label class="form-field">
+        <span>Phone</span>
+        <input type="tel" name="phone" maxlength="50" autocomplete="off" placeholder="e.g. 0712345678">
+      </label>
+      <label class="form-field">
+        <span>TIN (optional)</span>
+        <input type="text" name="tin" maxlength="30" inputmode="numeric" autocomplete="off" placeholder="e.g. 123-456-789">
+      </label>
+      <p class="pos-customers-error" data-pos-customer-error role="alert" hidden></p>
+      <button class="btn btn-primary full" type="submit" data-pos-customer-save>Save and select</button>
+    </form>
+  </dialog>
 
   <!-- POS: Checkout Modal (Payment Workplace) -->
   <div class="modal-backdrop pos-checkout-backdrop" hidden data-pos-checkout-modal>
@@ -920,6 +930,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=245" defer></script>
+  <script src="/assets/js/app.js?v=246" defer></script>
 </body>
 </html>
