@@ -46,18 +46,19 @@
     .set-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #f4f4f5; color: #111; }
     .set-icon svg { width: 20px; height: 20px; fill: currentColor; }
     .set-value { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #85858a; }
-    .set-row .set-switch { appearance: none; -webkit-appearance: none; grid-column: 3 / 5; justify-self: end; position: relative; width: 46px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #d4d4d8; cursor: pointer; transition: background .2s; }
-    .set-row .set-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s; }
-    .set-row .set-switch:checked { background: #155eef; }
-    .set-row .set-switch:checked::after { transform: translateX(18px); }
+    div.set-row { cursor: default; }
+    .set-theme { grid-column: 3 / 5; justify-self: end; display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: #ececef; }
+    .set-theme button { min-height: 32px; margin: 0; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: #63636a; font: inherit; font-size: .8rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    .set-theme button[aria-pressed="true"] { background: #155eef; color: #ffffff; }
+    @media (max-width: 350px) { .set-theme { grid-column: 1 / -1; justify-self: stretch; margin-bottom: 12px; } .set-theme button { flex: 1; } }
     .set-chevron { width: 18px; height: 18px; fill: none; stroke: #a8a8ad; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     details[open] > .set-row .set-chevron { transform: rotate(90deg); }
   </style>
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
   <link rel="stylesheet" href="/assets/css/forms-mobile.css?v=3">
-  <link rel="stylesheet" href="/assets/css/dark.css?v=7">
-  <script src="/assets/js/theme.js?v=1"></script>
+  <link rel="stylesheet" href="/assets/css/dark.css?v=8">
+  <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
 <body>
@@ -107,7 +108,7 @@
           </button>
         </div>
         </details>
-        <label class="set-row"><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13.5A9 9 0 0 1 10.5 3a9 9 0 1 0 10.5 10.5z"/></svg></span><span class="set-label">Dark mode</span><input class="set-switch" type="checkbox" role="switch" data-theme-switch></label>
+        <div class="set-row"><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13.5A9 9 0 0 1 10.5 3a9 9 0 1 0 10.5 10.5z"/></svg></span><span class="set-label" id="theme-label">Theme</span><div class="set-theme" role="group" aria-labelledby="theme-label"><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" data-theme-choice="system" aria-pressed="true">System</button></div></div>
         <button class="set-row" type="button" data-open-language-modal><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></g></svg></span><span class="set-label">Language</span><strong class="set-value" data-settings-language-label>English</strong><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button class="set-row" type="button" data-print-row hidden><span class="set-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v5H7zM4 9h16a2 2 0 0 1 2 2v6h-4v-3H6v3H2v-6a2 2 0 0 1 2-2zm4 7h8v5H8z"/></svg></span><span class="set-label">Printing</span><strong class="set-value" data-print-value>Thermal</strong><svg class="set-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <details hidden>
@@ -617,7 +618,7 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=238" defer></script>
+  <script src="/assets/js/app.js?v=239" defer></script>
   <script src="/assets/js/print-settings.js?v=3" defer></script>
   <script src="/assets/js/account-deactivate.js?v=1" defer></script>
 </body>

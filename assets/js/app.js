@@ -11,7 +11,10 @@ const TRANSLATION_CACHE = {};
 const REGISTER_DRAFT_COOKIE = "zipoo_register_draft";
 const AUTO_SW_TRANSLATIONS = {
   "Edit profile": "Hariri wasifu",
-  "Dark mode": "Mandhari meusi",
+  "Theme": "Mandhari",
+  "Light": "Mwanga",
+  "Dark": "Giza",
+  "System": "Mfumo",
   "Account": "Akaunti",
   "Finance": "Fedha",
   "Laundry": "Dobi",

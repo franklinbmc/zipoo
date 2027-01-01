@@ -218,6 +218,21 @@ html[data-theme=dark] .dashboard-kpi-icon{background:hsl(220,28%,8%);color:hsl(2
 html[data-theme=dark] .dashboard-kpi-icon.muted{background:hsl(220,22%,19%);color:hsl(215,25%,92%)}
 html[data-theme=dark] .dashboard-kpi-icon.danger{background:hsl(353,42%,18%);color:hsl(350,74%,68%)}
 html[data-theme=dark] .dashboard-kpi-icon.warning{background:hsl(41,42%,18%);color:hsl(35,85%,68%)}
+html[data-theme=dark] .dashboard-count{color:hsl(350,85%,68%)}
+html[data-theme=dark] .dashboard-main .dashboard-row-icon.blue{color:hsl(216,83%,68%)}
+html[data-theme=dark] .dashboard-main .dashboard-row-icon.teal{color:hsl(215,25%,92%)}
+html[data-theme=dark] .dashboard-main .dashboard-row-icon.violet{color:hsl(254,54%,68%)}
+html[data-theme=dark] .dashboard-main .dashboard-row-icon.amber{color:hsl(31,85%,68%)}
+html[data-theme=dark] .dashboard-main .dashboard-row-icon.red{color:hsl(350,85%,68%)}
+html[data-theme=dark][data-theme="dark"] .dashboard-main .dashboard-row-icon.blue{color:hsl(215,85%,75%)}
+html[data-theme=dark][data-theme="dark"] .dashboard-main .dashboard-row-icon.teal{color:hsl(160,59%,68%)}
+html[data-theme=dark][data-theme="dark"] .dashboard-main .dashboard-row-icon.violet{color:hsl(253,85%,82%)}
+html[data-theme=dark][data-theme="dark"] .dashboard-main .dashboard-row-icon.amber{color:hsl(35,85%,68%)}
+html[data-theme=dark][data-theme="dark"] .dashboard-main .dashboard-row-icon.red,html[data-theme=dark][data-theme="dark"] .dashboard-count{color:hsl(351,85%,77%)}
+html[data-theme=dark][data-theme="dark"] .re-owed{color:hsl(351,85%,77%)}
+html[data-theme=dark] .re-lease.soon em{color:hsl(31,85%,68%)}
+html[data-theme=dark][data-theme="dark"] .re-lease.soon em{color:hsl(35,85%,68%)}
+html[data-theme=dark] .re-receipt-view{background:hsl(220,24%,13%)}
 html[data-theme=dark] .metrics>div span{color:hsl(216,85%,90%)}
 html[data-theme=dark] [role=alert]{background:hsl(11,42%,18%);color:hsl(8,68%,68%)}
 html[data-theme=dark] .kpis .owes strong{color:hsl(4,74%,68%)}
@@ -262,8 +277,8 @@ html[data-theme=dark] .set-danger{background:hsl(220,24%,13%);color:hsl(4,76%,68
 html[data-theme=dark] .set-row:hover,html[data-theme=dark] .set-row:focus-visible{background:hsl(220,28%,8%)}
 html[data-theme=dark] .set-icon{background:hsl(220,28%,8%);color:hsl(215,25%,92%)}
 html[data-theme=dark] .set-value{color:hsl(215,16%,68%)}
-html[data-theme=dark] .set-row .set-switch{background:hsl(220,22%,19%)}
-html[data-theme=dark] .set-row .set-switch::after{background:hsl(220,24%,13%)}
+html[data-theme=dark] .set-theme{background:hsl(220,22%,19%)}
+html[data-theme=dark] .set-theme button{color:hsl(215,16%,68%)}
 html[data-theme=dark] .logo-pick{border:2px dashed hsl(220,18%,30%);background:hsl(220,24%,13%);color:hsl(215,16%,68%)}
 html[data-theme=dark],html[data-theme=dark] body{background:hsl(220,28%,8%);color:hsl(215,25%,92%)}
 html[data-theme=dark] p{color:hsl(215,16%,68%)}
@@ -271,5 +286,4 @@ html[data-theme=dark] [style*="background:#f8fafc"],html[data-theme=dark] [style
 html[data-theme=dark] [style*="background:#e0f2fe"],html[data-theme=dark] [style*="background: #e0f2fe"],html[data-theme=dark] [style*="background: rgb(224, 242, 254)"],html[data-theme=dark] [style*="background:#eff6ff"],html[data-theme=dark] [style*="background: #eff6ff"],html[data-theme=dark] [style*="background: rgb(239, 246, 255)"]{background:#14304d !important}
 html[data-theme=dark] [style*="background:#fef2f2"],html[data-theme=dark] [style*="background: #fef2f2"],html[data-theme=dark] [style*="background: rgb(254, 242, 242)"]{background:#3a1a1f !important}
 html[data-theme=dark] [style*="color:#1d4ed8"],html[data-theme=dark] [style*="color: #1d4ed8"],html[data-theme=dark] [style*="color: rgb(29, 78, 216)"],html[data-theme=dark] [style*="color:#1e40af"],html[data-theme=dark] [style*="color: #1e40af"],html[data-theme=dark] [style*="color: rgb(30, 64, 175)"],html[data-theme=dark] [style*="color:#0369a1"],html[data-theme=dark] [style*="color: #0369a1"],html[data-theme=dark] [style*="color: rgb(3, 105, 161)"]{color:#7fb2ff !important}
-html[data-theme=dark] .set-row .set-switch::after{background:#fff}
-html[data-theme=dark] .set-row .set-switch:checked{background:#155eef}
+html[data-theme=dark] .set-theme button[aria-pressed="true"]{background:#155eef;color:#fff}

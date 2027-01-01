@@ -20,6 +20,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
@@ -60,6 +61,7 @@ public class MainActivity extends FragmentActivity {
     private ValueCallback<Uri[]> fileChooserCallback;
     private boolean firstPageLoaded = false;
     private boolean waitingForUnlock = false;
+    private boolean darkPage = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -191,6 +193,17 @@ public class MainActivity extends FragmentActivity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setUserAgentString(settings.getUserAgentString() + " ZipooAndroid/1.0");
+
+        // assets/js/theme.js reports whether the page is dark, so the clock and icons above it stay readable.
+        webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void setDark(boolean dark) {
+                runOnUiThread(() -> {
+                    darkPage = dark;
+                    enterImmersiveMode();
+                });
+            }
+        }, "ZipooAndroidTheme");
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -412,6 +425,7 @@ public class MainActivity extends FragmentActivity {
     }
 
     private void enterImmersiveMode() {
+        getWindow().setStatusBarColor(darkPage ? Color.rgb(11, 18, 32) : Color.WHITE);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(true);
             WindowInsetsController controller = getWindow().getInsetsController();
@@ -419,7 +433,7 @@ public class MainActivity extends FragmentActivity {
                 controller.show(WindowInsets.Type.statusBars());
                 controller.hide(WindowInsets.Type.navigationBars());
                 controller.setSystemBarsAppearance(
-                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                        darkPage ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 );
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -429,7 +443,7 @@ public class MainActivity extends FragmentActivity {
                     | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            if (!darkPage && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
                 flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             }
             getWindow().getDecorView().setSystemUiVisibility(flags);
