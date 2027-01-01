@@ -5871,8 +5871,8 @@ const setupStockPage = () => {
 
     if (itemForm) {
       itemForm.elements["name"].value = item.name || "";
-      itemForm.elements["selling_price"].value = item.selling_price || 0;
-      itemForm.elements["cost_price"].value = item.cost_price || 0;
+      itemForm.elements["selling_price"].value = groupThousands(Number(item.selling_price) || 0);
+      itemForm.elements["cost_price"].value = groupThousands(Number(item.cost_price) || 0);
       itemForm.elements["min_stock_alert"].value = item.min_stock_alert ?? 5;
       itemForm.elements["sku"].value = item.sku || "";
       itemForm.elements["barcode"].value = item.barcode || "";
@@ -5960,6 +5960,8 @@ const setupStockPage = () => {
     }
   });
 
+  attachThousandsFormatting(itemForm?.elements.selling_price);
+  attachThousandsFormatting(itemForm?.elements.cost_price);
   itemForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (itemFormError) itemFormError.hidden = true;
@@ -5977,6 +5979,8 @@ const setupStockPage = () => {
 
       const formData = new FormData(itemForm);
       formData.set("action", isEditing ? "update" : "create");
+      // The server reads plain numbers, so "1,500" must go as "1500".
+      ["selling_price", "cost_price"].forEach((name) => formData.set(name, String(formData.get(name) || "").replace(/,/g, "")));
       if (usingNewCategory) {
         formData.set("category", newCat);
       }
