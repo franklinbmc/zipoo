@@ -194,6 +194,10 @@ const AUTO_SW_TRANSLATIONS = {
   "Count the cash in the drawer to open the till.": "Hesabu fedha kwenye droo ili kufungua zamu.",
   "Opening Cash Balance": "Salio la Mwanzo la Taslimu",
   "Counted Closing Cash": "Fedha Taslimu Zilizohesabiwa",
+  "Opening cash": "Taslimu ya kuanzia",
+  "Wallet cash added": "Taslimu ya pochi iliyoongezwa",
+  "Expected cash": "Taslimu inayotarajiwa",
+  "Variance": "Tofauti",
   "Close Shift": "Funga Zamu",
   "Available funds": "Fedha zilizopo",
   "Cash sales": "Mauzo ya taslimu",
@@ -7400,7 +7404,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the open page with it.
-    if (!fs && !codeScanner.close() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
+    if (!fs && !codeScanner.close() && !hideCloseShift() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -8375,7 +8379,7 @@ const setupSalesPage = () => {
   const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const posTicketsBar = document.querySelector("[data-pos-tickets]");
   const posShiftStrip = document.querySelector("[data-pos-shift-strip]");
-  const posCloseShift = document.querySelector("[data-pos-close-shift]");
+  const posCloseShiftButtons = document.querySelectorAll("[data-pos-close-shift]");
   const POS_TICKETS_KEY = () => `zipoo.pos.tickets.${getStoredBusinessState().selectedBusiness?.id || 0}`;
   let posTickets = [];
   let activeTicketId = null;
@@ -8509,7 +8513,7 @@ const setupSalesPage = () => {
   };
   const renderShiftUI = () => {
     // While selling, only a missing shift needs attention. An open one just gets a small Close Shift button.
-    if (posCloseShift) posCloseShift.hidden = !currentShift;
+    posCloseShiftButtons.forEach((button) => { button.hidden = !currentShift; });
     if (posShiftStrip) posShiftStrip.innerHTML = currentShift ? "" : shiftStripHtml();
     if (shiftWsStatus) shiftWsStatus.innerHTML = shiftStripHtml();
     if (shiftStatusBadge) shiftStatusBadge.textContent = currentShift ? "Open" : "Closed";
@@ -8551,8 +8555,18 @@ const setupSalesPage = () => {
     if (csExpected) csExpected.textContent = formatCurrency(currentShift.expected_cash || 0);
     if (closeShiftAmount) closeShiftAmount.value = "";
     if (csVariance) csVariance.textContent = formatCurrency(0 - (currentShift.expected_cash || 0));
-    if (closeShiftModal) closeShiftModal.hidden = false;
+    if (!closeShiftModal?.hidden) return;
+    closeShiftModal.hidden = false;
+    history.pushState({ closeShift: true }, ""); // the phone's Back button closes this page
+    if (posOnPc()) closeShiftAmount?.focus();
   };
+  function hideCloseShift() {
+    if (!closeShiftModal || closeShiftModal.hidden) return false;
+    closeShiftModal.hidden = true;
+    history.back(); // drop the Back step added when it opened
+    return true;
+  }
+  window.addEventListener("popstate", () => { if (closeShiftModal) closeShiftModal.hidden = true; });
   closeShiftAmount?.addEventListener("input", () => {
     const counted = num(closeShiftAmount.value);
     const v = counted - (currentShift?.expected_cash || 0);
@@ -8563,7 +8577,7 @@ const setupSalesPage = () => {
     if (posWorkspace && !posWorkspace.hidden) closePos();
     else hideStartShift();
   });
-  document.querySelector("[data-close-shift-cancel]")?.addEventListener("click", () => { if (closeShiftModal) closeShiftModal.hidden = true; });
+  document.querySelector("[data-close-shift-cancel]")?.addEventListener("click", hideCloseShift);
   const startShiftConfirm = document.querySelector("[data-start-shift-confirm]");
   startShiftAmount?.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.repeat) { event.preventDefault(); startShiftConfirm?.click(); }
@@ -8691,7 +8705,8 @@ const setupSalesPage = () => {
     if (shiftSummaryModal) shiftSummaryModal.hidden = true;
   });
 
-  document.querySelector("[data-close-shift-confirm]")?.addEventListener("click", async () => {
+  const closeShiftConfirm = document.querySelector("[data-close-shift-confirm]");
+  closeShiftConfirm?.addEventListener("click", async () => {
     if (closeShiftError) closeShiftError.hidden = true;
     // An empty box is not 0: it would record all the expected cash as missing.
     if (!/\d/.test(closeShiftAmount?.value || "")) {
@@ -8702,17 +8717,25 @@ const setupSalesPage = () => {
       closeShiftAmount?.focus();
       return;
     }
+    closeShiftConfirm.disabled = true;
     try {
       const b = new FormData(); b.set("action", "close"); b.set("closing_balance", String(num(closeShiftAmount?.value)));
       const res = await fetch(`${getBasePath()}api/shifts.php`, { method: "POST", body: b });
       const d = await res.json();
       if (!res.ok || !d.ok) throw new Error(d.message || "Could not close shift.");
-      if (closeShiftModal) closeShiftModal.hidden = true;
+      hideCloseShift();
       const s = d.summary || {};
       openShiftSummaryModal(s, currentShift);
       await refreshShift();
       if (typeof loadShiftsList === "function") loadShiftsList();
-    } catch (err) { if (closeShiftError) { closeShiftError.textContent = err.message; closeShiftError.hidden = false; } }
+    } catch (err) {
+      if (closeShiftError) {
+        closeShiftError.textContent = err instanceof TypeError ? salesLabel("No connection. Check your internet and try again.", "Hakuna mtandao. Angalia intaneti kisha jaribu tena.") : err.message;
+        closeShiftError.hidden = false;
+      }
+    } finally {
+      closeShiftConfirm.disabled = false;
+    }
   });
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-start-shift-open]")) openStartShift();

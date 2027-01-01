@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=200">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=202">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=18">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=20">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -227,6 +227,8 @@
           <strong data-pos-total>TZS 0</strong>
         </div>
         <div class="pos-actions">
+          <!-- Phones and tablets; computers have it at the top -->
+          <button class="btn btn-outline pos-close-shift-bottom" type="button" data-close-shift-open data-pos-close-shift hidden>Close Shift</button>
           <button class="btn btn-danger-outline" type="button" data-pos-clear disabled>Clear</button>
           <button class="btn btn-primary" type="button" data-pos-checkout disabled>Checkout</button>
         </div>
@@ -464,10 +466,15 @@
     </section>
   </div>
 
-  <!-- Close Shift Modal -->
-  <div class="modal-backdrop" hidden data-close-shift-modal>
-    <section class="app-modal" role="dialog" aria-modal="true">
-      <h2>Close Shift</h2>
+  <!-- Close Shift: full page -->
+  <div class="modal-backdrop start-shift-page" hidden data-close-shift-modal>
+    <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="close-shift-title">
+      <header class="start-shift-head">
+        <button class="icon-button" type="button" data-close-shift-cancel aria-label="Back">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+        </button>
+        <h2 id="close-shift-title">Close Shift</h2>
+      </header>
       <div style="font-size:0.75rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin:2px 0 4px;">Available funds</div>
       <div class="shift-balances" data-close-shift-accounts></div>
       <div class="shift-summary" style="background:#f8fafc;border:1px solid var(--color-line);border-radius:12px;padding:12px;margin:10px 0;">
@@ -481,11 +488,8 @@
         <input type="text" inputmode="numeric" data-close-shift-amount placeholder="0">
       </label>
       <div style="display:flex;justify-content:space-between;font-weight:800;margin:2px 2px 10px;"><span style="color:var(--color-muted);">Variance</span><strong data-cs-variance>0</strong></div>
-      <p class="inline-error" hidden data-close-shift-error></p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button class="btn btn-outline" type="button" data-close-shift-cancel>Cancel</button>
-        <button class="btn btn-primary" type="button" data-close-shift-confirm>Close Shift</button>
-      </div>
+      <p class="inline-error" hidden role="alert" data-close-shift-error></p>
+      <button class="btn btn-primary full" type="button" data-close-shift-confirm>Close Shift</button>
     </section>
   </div>
 
@@ -969,6 +973,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=252" defer></script>
+  <script src="/assets/js/app.js?v=254" defer></script>
 </body>
 </html>

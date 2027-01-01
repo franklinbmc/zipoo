@@ -7227,9 +7227,14 @@ button.report-list-row:focus-visible {
 .pos-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .pos-top > .pos-tickets { flex: 1 1 auto; min-width: 0; }
 .pos-close-shift { flex: 0 0 auto; width: auto; min-height: 42px; padding: 0 12px; white-space: nowrap; }
-.pos-close-shift[hidden] { display: none !important; }
-.pos-ticket-new { gap: 4px; justify-content: center; min-width: 42px; }
-@media (max-width: 599.98px) { .pos-ticket-new span { display: none; } } /* leaves room for Close Shift */
+.pos-close-shift[hidden], .pos-close-shift-bottom[hidden] { display: none !important; }
+.pos-ticket-new { gap: 4px; }
+@media (min-width: 1024px) { .pos-close-shift-bottom { display: none !important; } }
+@media (max-width: 1023.98px) {
+  .pos-close-shift { display: none; }
+  .pos-actions:has(.pos-close-shift-bottom:not([hidden])) { grid-template-columns: auto auto minmax(0, 1fr); }
+  .pos-actions .btn { padding-inline: 14px; white-space: nowrap; }
+}
 .pos-fs .pos-top { padding-right: 44px; } /* room for the exit button */
 .pos-ticket {
   flex: 0 0 auto;
@@ -7256,12 +7261,13 @@ button.report-list-row:focus-visible {
 
 .app-modal .inline-error { color: var(--color-danger); }
 
-/* Start Shift: a full page, in front of the POS until a shift is open. */
+/* Start Shift and Close Shift: full pages in front of the POS. */
 .start-shift-page { display: block; padding: 0; background: var(--color-bg, #f8fafc); backdrop-filter: none; }
 .start-shift-page .app-modal { align-content: start; gap: 16px; width: min(560px, 100%); height: 100%; max-height: none; margin-inline: auto; padding: calc(12px + env(safe-area-inset-top)) 16px 24px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow-y: auto; }
 .start-shift-head { display: flex; align-items: center; gap: 12px; }
 .start-shift-page input { min-height: 56px; font-size: 1.4rem; font-weight: 800; }
 .start-shift-page .btn-primary { min-height: 52px; }
+.start-shift-page .shift-summary { margin: 0 !important; background: #fff !important; }
 
 .pos-shift-strip:empty { display: none; }
 .pos-shift-strip .pos-shift-open,
