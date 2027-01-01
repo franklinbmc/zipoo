@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=202">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=203">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=20">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=21">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -475,21 +475,27 @@
         </button>
         <h2 id="close-shift-title">Close Shift</h2>
       </header>
-      <div style="font-size:0.75rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin:2px 0 4px;">Available funds</div>
-      <div class="shift-balances" data-close-shift-accounts></div>
-      <div class="shift-summary" style="background:#f8fafc;border:1px solid var(--color-line);border-radius:12px;padding:12px;margin:10px 0;">
-        <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:4px;"><span style="color:var(--color-muted);">Opening cash</span><strong data-cs-opening>0</strong></div>
-        <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:4px;"><span style="color:var(--color-muted);">Cash sales</span><strong data-cs-cashsales>0</strong></div>
-        <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:4px;"><span style="color:var(--color-muted);">Wallet cash added</span><strong data-cs-wallet-cash>0</strong></div>
-        <div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;color:var(--color-blue);border-top:1px dashed var(--color-line);padding-top:6px;"><span>Expected cash</span><strong data-cs-expected>0</strong></div>
+      <div class="close-shift-cols">
+        <div>
+          <div style="font-size:0.75rem;text-transform:uppercase;color:var(--color-muted);font-weight:800;margin:2px 0 4px;">Available funds</div>
+          <div class="shift-balances" data-close-shift-accounts></div>
+          <div class="shift-summary" style="background:#f8fafc;border:1px solid var(--color-line);border-radius:12px;padding:12px;margin:10px 0;">
+            <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:4px;"><span style="color:var(--color-muted);">Opening cash</span><strong data-cs-opening>0</strong></div>
+            <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:4px;"><span style="color:var(--color-muted);">Cash sales</span><strong data-cs-cashsales>0</strong></div>
+            <div style="display:flex;justify-content:space-between;font-size:0.88rem;margin-bottom:4px;"><span style="color:var(--color-muted);">Wallet cash added</span><strong data-cs-wallet-cash>0</strong></div>
+            <div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;color:var(--color-blue);border-top:1px dashed var(--color-line);padding-top:6px;"><span>Expected cash</span><strong data-cs-expected>0</strong></div>
+          </div>
+        </div>
+        <div>
+          <label class="form-field">
+            <span><span>Counted Closing Cash</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
+            <input type="text" inputmode="numeric" data-close-shift-amount placeholder="0">
+          </label>
+          <div style="display:flex;justify-content:space-between;font-weight:800;margin:2px 2px 10px;"><span style="color:var(--color-muted);">Variance</span><strong data-cs-variance>0</strong></div>
+          <p class="inline-error" hidden role="alert" data-close-shift-error></p>
+          <button class="btn btn-primary full" type="button" data-close-shift-confirm>Close Shift</button>
+        </div>
       </div>
-      <label class="form-field">
-        <span><span>Counted Closing Cash</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
-        <input type="text" inputmode="numeric" data-close-shift-amount placeholder="0">
-      </label>
-      <div style="display:flex;justify-content:space-between;font-weight:800;margin:2px 2px 10px;"><span style="color:var(--color-muted);">Variance</span><strong data-cs-variance>0</strong></div>
-      <p class="inline-error" hidden role="alert" data-close-shift-error></p>
-      <button class="btn btn-primary full" type="button" data-close-shift-confirm>Close Shift</button>
     </section>
   </div>
 
