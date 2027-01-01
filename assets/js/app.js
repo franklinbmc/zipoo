@@ -7399,6 +7399,7 @@ const setupSalesPage = () => {
     openWorkspace(posWorkspace);
     posWorkspace?.classList.add("pos-fs");
     enterPosFullscreen();
+    focusPosSearch();
     refreshPosCatalogue();
     loadPosTickets();
     refreshShift();
@@ -8957,15 +8958,26 @@ const setupSalesPage = () => {
     }));
   };
 
-  const renderPosProducts = () => {
-    if (!posProductList) return;
+  // The computer layout has a keyboard and often a handheld barcode scanner. Phones and tablets keep the plain search.
+  const posOnPc = () => window.matchMedia("(min-width: 1024px)").matches;
+  const posMatches = () => {
     const q = (posSearch?.value || "").trim().toLowerCase();
-    const matches = cachedProducts.filter((p) => {
+    const words = posOnPc() ? q.split(/\s+/) : [q];
+    const found = cachedProducts.filter((p) => {
       if (p.status && p.status !== "active") return false;
       if (posCategory !== "all" && (p.category || "General") !== posCategory) return false;
       if (!q) return true;
-      return [p.name, p.sku, p.barcode, p.category].some((f) => String(f || "").toLowerCase().includes(q));
+      // Words may come in any order: "5kg rice" finds "Rice 5kg".
+      const text = [p.name, p.sku, p.barcode, p.category].map((f) => String(f || "").toLowerCase()).join("\n");
+      return words.every((word) => text.includes(word));
     });
+    if (!q || !posOnPc()) return found;
+    const starts = (p) => (String(p.name || "").toLowerCase().startsWith(q) ? 0 : 1);
+    return found.sort((a, b) => starts(a) - starts(b)); // names starting with the search come first
+  };
+  const renderPosProducts = () => {
+    if (!posProductList) return;
+    const matches = posMatches();
 
     if (posProductEmpty) posProductEmpty.hidden = matches.length > 0;
 
@@ -9037,23 +9049,29 @@ const setupSalesPage = () => {
   });
 
   // A scanned code adds the product it belongs to.
-  const usePosScan = (text) => {
+  const findPosCode = (text) => {
     const clean = (value) => {
       const code = String(value || "").trim().toLowerCase();
       return /^\d{12,}$/.test(code) ? code.replace(/^0+/, "") : code; // UPC codes are EAN codes without the leading 0
     };
     const code = clean(text);
-    const found = code ? cachedProducts.filter((p) => (!p.status || p.status === "active") && [p.barcode, p.sku].some((v) => clean(v) === code)) : [];
+    return code ? cachedProducts.filter((p) => (!p.status || p.status === "active") && [p.barcode, p.sku].some((v) => clean(v) === code)) : [];
+  };
+  const posSellable = (p) => p.type === "service" || Number(p.current_stock) > 0;
+  const addFoundPosProduct = (product) => {
+    addToPosCart(product);
+    posProductList?.querySelector(`[data-product-id="${product.id}"] .pos-product-row`)?.scrollIntoView({ block: "center" });
+  };
+  const usePosScan = (text) => {
+    const found = findPosCode(text);
     const only = found.length === 1 ? found[0] : null;
-    const sellable = only && (only.type === "service" || Number(only.current_stock) > 0);
+    const sellable = only && posSellable(only);
     posCategory = "all";
     renderPosCategories();
     // Anything that cannot be added straight away is shown as a search instead.
     if (posSearch) posSearch.value = sellable ? "" : only ? only.barcode || only.sku : String(text).trim();
     renderPosProducts();
-    if (!sellable) return;
-    addToPosCart(only);
-    posProductList?.querySelector(`[data-product-id="${only.id}"] .pos-product-row`)?.scrollIntoView({ block: "center" });
+    if (sellable) addFoundPosProduct(only);
   };
   document.querySelector("[data-pos-scan]")?.addEventListener("click", () => codeScanner.open(usePosScan));
 
@@ -9062,6 +9080,41 @@ const setupSalesPage = () => {
     clearTimeout(posSearchTimer);
     posSearchTimer = setTimeout(renderPosProducts, 150);
   });
+  // A handheld scanner types the code very fast and then presses Enter (some press Tab).
+  posSearch?.addEventListener("keydown", (event) => {
+    const text = posSearch.value.trim();
+    if (!posOnPc() || !text || event.isComposing || event.repeat) return;
+    const isCode = findPosCode(text).length > 0;
+    if (event.key !== "Enter" && !(event.key === "Tab" && !event.shiftKey && isCode)) return;
+    event.preventDefault(); // or the same Enter would close a message opened below
+    clearTimeout(posSearchTimer);
+    const matches = posMatches();
+    if (isCode) {
+      usePosScan(text);
+    } else if (matches.length === 1 && posSellable(matches[0]) && !/^\d+$/.test(text)) {
+      // Typed by hand and only one product is left. Numbers must match in full, since a wrong scan could match part of a code.
+      posSearch.value = "";
+      renderPosProducts();
+      addFoundPosProduct(matches[0]);
+    } else {
+      renderPosProducts();
+    }
+    if (posSearch.value) posSearch.select(); // the next scan replaces it
+  });
+  // Scans and typing reach the search wherever the focus was left in the POS.
+  document.addEventListener("keydown", (event) => {
+    if (!posSearch || !posWorkspace || posWorkspace.hidden || !posOnPc()) return;
+    if (event.key.length !== 1 || event.key === " " || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+    if (document.querySelector("dialog[open], .modal-backdrop:not([hidden]), .fullscreen-modal:not([hidden]):not([data-pos-workspace])")) return;
+    posSearch.focus();
+    posSearch.select();
+  });
+  function focusPosSearch() {
+    if (!posSearch || !posOnPc()) return;
+    posSearch.placeholder = salesLabel("Type a name or scan a barcode", "Andika jina au skani barcode");
+    posSearch.focus();
+  }
 
   posClearBtn?.addEventListener("click", async () => {
     if (!posCart.length) return;
@@ -9383,7 +9436,7 @@ const setupSalesPage = () => {
     if (!lastSale) return;
     window.open(`${getBasePath()}api/sales.php?action=pdf&id=${lastSale.sale_id}`, "_blank");
   });
-  posNewSaleBtn?.addEventListener("click", () => { if (posReceiptModal) posReceiptModal.hidden = true; });
+  posNewSaleBtn?.addEventListener("click", () => { if (posReceiptModal) posReceiptModal.hidden = true; focusPosSearch(); });
 
   // ---- Init ----
   loadProducts();

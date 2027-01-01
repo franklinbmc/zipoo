@@ -7164,7 +7164,9 @@ button.report-list-row:focus-visible {
   .pos-body > .pos-tickets { grid-area: tickets; margin: 0; }
   .pos-body > .pos-shift-strip { grid-area: shift; margin: 0; }
   .pos-body > .pos-customer-bar { grid-area: customer; margin: 0; }
-  .pos-body > .pos-search-wrap { grid-area: search; margin: 0; }
+  /* Same height as the customer bar beside it, so the search icon stays centred. */
+  .pos-body > .pos-search-wrap { grid-area: search; display: flex; margin: 0; }
+  .pos-body > .pos-search-wrap .scan-button { display: none; } /* camera scanning is for phones and tablets */
   .pos-body > .pos-category-filters { grid-area: filters; margin: 0; }
   .pos-body > .pos-product-list {
     grid-area: products;
@@ -7325,7 +7327,8 @@ button.report-list-row:focus-visible {
 /* Camera scan button joined to an input, and the scanner it opens. */
 .scan-field { position: relative; }
 .scan-field > input { width: 100%; }
-.scan-field > input, .pos-search-wrap .customers-search-input { padding-right: 58px !important; }
+.scan-field > input { padding-right: 58px !important; }
+@media (max-width: 1023.98px) { .pos-search-wrap .customers-search-input { padding-right: 58px !important; } }
 .scan-button { position: absolute; top: 0; right: 0; height: 44px; display: grid; place-items: center; width: 50px; padding: 0; border: 0; border-left: 1px solid var(--color-navy); border-radius: 0 var(--radius) var(--radius) 0; background: none; color: var(--color-navy); cursor: pointer; }
 .scan-field .scan-button { height: 100%; }
 .scan-button svg, .customers-search-wrap .scan-button svg { fill: none; stroke-linecap: round; stroke-linejoin: round; position: static; transform: none; width: 24px; height: 24px; stroke: currentColor; stroke-width: 2; }
@@ -7359,6 +7362,13 @@ button.report-list-row:focus-visible {
 .pos-customers.is-adding > :is(.pos-customers-search, .pos-customers-add, .pos-customers-list, .pos-customers-empty) { display: none; }
 .pos-customers-error { margin: 0; color: #b91c1c; font-size: .9rem; }
 .pos-customers-empty { padding: 24px 16px; text-align: center; color: var(--color-muted); }
+/* Computers: the same width as the rest of the app. */
+@media (min-width: 1024px) {
+  .pos-customers > *,
+  .pos-customers > :is(.pos-customers-search, .pos-customers-add) { width: min(1100px, 95vw); max-width: none; }
+  .pos-customers > :is(.pos-customers-head, .pos-customers-form) { padding-inline: 0; }
+  .pos-customers > .pos-customers-list { border: 1px solid var(--color-line); border-radius: 12px; margin-bottom: 24px; }
+}
 
 /* POS below desktop width: the sale and the product list are separate pages (.pos-picking shows the list). */
 .pos-product-item { display: contents; }
