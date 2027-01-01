@@ -7161,7 +7161,7 @@ button.report-list-row:focus-visible {
     padding-bottom: 96px; /* room for the docked register bar */
     overflow: hidden;
   }
-  .pos-body > .pos-tickets { grid-area: tickets; margin: 0; }
+  .pos-body > .pos-top { grid-area: tickets; margin: 0; }
   .pos-body > .pos-shift-strip { grid-area: shift; margin: 0; }
   .pos-body > .pos-customer-bar { grid-area: customer; margin: 0; }
   /* Same height as the customer bar beside it, so the search icon stays centred. */
@@ -7224,6 +7224,13 @@ button.report-list-row:focus-visible {
   -webkit-overflow-scrolling: touch;
 }
 .pos-tickets:empty { display: none; }
+.pos-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.pos-top > .pos-tickets { flex: 1 1 auto; min-width: 0; }
+.pos-close-shift { flex: 0 0 auto; width: auto; min-height: 42px; padding: 0 12px; white-space: nowrap; }
+.pos-close-shift[hidden] { display: none !important; }
+.pos-ticket-new { gap: 4px; justify-content: center; min-width: 42px; }
+@media (max-width: 599.98px) { .pos-ticket-new span { display: none; } } /* leaves room for Close Shift */
+.pos-fs .pos-top { padding-right: 44px; } /* room for the exit button */
 .pos-ticket {
   flex: 0 0 auto;
   display: flex;
@@ -7410,7 +7417,7 @@ button.report-list-row:focus-visible {
   .pos-open-products svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 44px; stroke-linecap: round; stroke-linejoin: round; }
   .pos-body > .pos-category-filters,
   [data-pos-workspace]:not(.pos-picking) .pos-body > :is(.pos-search-wrap, .pos-product-list, .pos-product-empty),
-  .pos-picking .pos-body > :is(.pos-tickets, .pos-shift-strip, .pos-customer-bar, .pos-open-products, .pos-cart-wrap, [data-pos-cart-empty]),
+  .pos-picking .pos-body > :is(.pos-top, .pos-shift-strip, .pos-customer-bar, .pos-open-products, .pos-cart-wrap, [data-pos-cart-empty]),
   .pos-picking .pos-actions { display: none; }
   [data-pos-workspace].pos-picking .pos-fs-exit { display: none !important; }
   /* Clears the footer. Outranks the general 12px phone padding. */

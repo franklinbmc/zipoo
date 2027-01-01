@@ -8373,6 +8373,7 @@ const setupSalesPage = () => {
   const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const posTicketsBar = document.querySelector("[data-pos-tickets]");
   const posShiftStrip = document.querySelector("[data-pos-shift-strip]");
+  const posCloseShift = document.querySelector("[data-pos-close-shift]");
   const POS_TICKETS_KEY = () => `zipoo.pos.tickets.${getStoredBusinessState().selectedBusiness?.id || 0}`;
   let posTickets = [];
   let activeTicketId = null;
@@ -8395,7 +8396,7 @@ const setupSalesPage = () => {
         <span class="pos-ticket-x" data-ticket-del="${t.id}" aria-label="Remove">${svgMarkup("close", { size: 11 })}</span>
       </button>`;
     }).join("");
-    posTicketsBar.innerHTML = chips + `<button type="button" class="pos-ticket pos-ticket-new" data-ticket-new>+ New sale</button>`;
+    posTicketsBar.innerHTML = chips + `<button type="button" class="pos-ticket pos-ticket-new" data-ticket-new aria-label="New sale" title="New sale">+<span>New sale</span></button>`;
   };
   const persistActiveTicket = () => {
     const t = activeTicket();
@@ -8504,7 +8505,8 @@ const setupSalesPage = () => {
     </div>`;
   };
   const renderShiftUI = () => {
-    // While selling, only a missing shift needs attention. An open one is shown and closed under Sales > Shift.
+    // While selling, only a missing shift needs attention. An open one just gets a small Close Shift button.
+    if (posCloseShift) posCloseShift.hidden = !currentShift;
     if (posShiftStrip) posShiftStrip.innerHTML = currentShift ? "" : shiftStripHtml();
     if (shiftWsStatus) shiftWsStatus.innerHTML = shiftStripHtml();
     if (shiftStatusBadge) shiftStatusBadge.textContent = currentShift ? "Open" : "Closed";
