@@ -247,6 +247,14 @@ html[data-theme=dark][data-theme="dark"] .re-owed{color:hsl(351,85%,77%)}
 html[data-theme=dark] .re-lease.soon em{color:hsl(31,85%,68%)}
 html[data-theme=dark][data-theme="dark"] .re-lease.soon em{color:hsl(35,85%,68%)}
 html[data-theme=dark] .re-receipt-view{background:hsl(220,24%,13%)}
+html[data-theme=dark] .sale-row{background:hsl(220,24%,13%)}
+html[data-theme=dark] .sale-row:hover,html[data-theme=dark] .sale-row:focus-visible{background:hsl(220,28%,8%)}
+@media (max-width: 767.98px){
+html[data-theme=dark] .sales-app .stock-list{background:hsl(220,24%,13%)}
+html[data-theme=dark] .sales-app .shift-detail-grid{background:hsl(220,24%,13%)}
+html[data-theme=dark] [data-invoice-lines-container] .po-line-item-row{background:hsl(220,24%,13%)}
+html[data-theme=dark] .phone-page{background:var(--color-bg, hsl(220,28%,8%))}
+}
 html[data-theme=dark] .metrics>div span{color:hsl(216,85%,90%)}
 html[data-theme=dark] [role=alert]{background:hsl(11,42%,18%);color:hsl(8,68%,68%)}
 html[data-theme=dark] .kpis .owes strong{color:hsl(4,74%,68%)}

@@ -7652,6 +7652,21 @@ const setupSalesPage = () => {
     if (invoicesSummaryPaid) invoicesSummaryPaid.textContent = String(stats.paid || 0);
   };
 
+  const invoiceStatusText = (status) => {
+    const sw = { draft: "Rasimu", sent: "Imetumwa", paid: "Imelipwa", overdue: "Imechelewa", cancelled: "Imeghairiwa", partial: "Imelipwa kiasi" };
+    const key = status || "draft";
+    return salesLabel(key, sw[key] || key).toUpperCase();
+  };
+
+  // One row of a sales list: what and when on the left, the amount on the right. Text must be escaped already.
+  const saleRow = ({ open, close, title, badge = "", meta, amount, under = "" }) => `<${open} class="sale-row has-row-chevron">
+      <div class="sale-row-main">
+        <div class="sale-row-title">${title}${badge ? " " + badge : ""}</div>
+        <div class="sale-row-meta">${meta}</div>
+      </div>
+      <div class="sale-row-side"><strong class="sale-row-amount">${formatCurrency(amount)}</strong>${under}</div>
+    </${close}>`;
+
   const renderInvoicesList = (invoices = []) => {
     if (!invoices.length) {
       invoicesList?.replaceChildren();
@@ -7660,48 +7675,21 @@ const setupSalesPage = () => {
     }
     if (invoicesEmpty) invoicesEmpty.hidden = true;
 
-    invoicesList?.replaceChildren(...invoices.map((inv) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "settings-list-row";
-      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;";
-
-      const left = document.createElement("div");
-      left.style.cssText = "display:flex;align-items:center;gap:10px;text-align:left;min-width:0;";
-      const avatar = document.createElement("div");
-      avatar.className = "customer-avatar";
-      avatar.style.cssText = "width:38px;height:38px;font-size:1.1rem;";
-      avatar.innerHTML = svgMarkup("receipt");
-      const info = document.createElement("div");
-      info.style.minWidth = "0";
-      const name = document.createElement("div");
-      name.style.cssText = "font-weight:800;color:var(--color-navy);font-size:0.94rem;";
-      name.textContent = inv.invoice_number;
-      const sub = document.createElement("div");
-      sub.style.cssText = "font-size:0.78rem;color:var(--color-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-      sub.textContent = `${inv.customer_name || "Walk-in"} • ${formatDate(inv.issue_date)} • ${inv.items_count || 0} items`;
-      info.append(name, sub);
-      left.append(avatar, info);
-
-      const right = document.createElement("div");
-      right.style.cssText = "display:flex;align-items:center;gap:8px;";
-      const amtBox = document.createElement("div");
-      amtBox.style.textAlign = "right";
-      const amt = document.createElement("strong");
-      amt.style.cssText = "color:var(--color-navy);font-size:0.92rem;";
-      amt.textContent = formatCurrency(inv.total_amount);
-      const badge = document.createElement("span");
-      badge.className = `badge-status ${statusClass(inv.effective_status)}`;
-      badge.style.cssText = "display:block;margin-top:2px;";
-      badge.textContent = (inv.effective_status || "draft").toUpperCase();
-      amtBox.append(amt, badge);
-      right.append(amtBox);
-
-      row.append(left, right);
-      row.addEventListener("click", () => loadSingleInvoiceAndOpen(inv.id));
-      return row;
-    }));
+    if (!invoicesList) return;
+    invoicesList.innerHTML = invoices.map((inv) => {
+      const count = Number(inv.items_count) || 0;
+      const meta = [formatDate(inv.issue_date), inv.customer_name || salesLabel("Walk-in", "Mteja wa papo hapo"), salesLabel(`${count} item${count === 1 ? "" : "s"}`, `Bidhaa ${count}`)];
+      return saleRow({
+        open: `button type="button" data-invoice-open="${Number(inv.id)}"`, close: "button",
+        title: escH(inv.invoice_number), meta: escH(meta.join(" · ")), amount: inv.total_amount,
+        under: `<span class="badge-status ${statusClass(inv.effective_status)}">${escH(invoiceStatusText(inv.effective_status))}</span>`,
+      });
+    }).join("");
   };
+  invoicesList?.addEventListener("click", (event) => {
+    const id = event.target.closest("[data-invoice-open]")?.dataset.invoiceOpen;
+    if (id) loadSingleInvoiceAndOpen(id);
+  });
 
   const loadInvoices = async (query = "") => {
     try {
@@ -7907,13 +7895,14 @@ const setupSalesPage = () => {
     priceInput.type = "text";
     priceInput.inputMode = "numeric";
     priceInput.name = "line_price";
-    priceInput.value = preset ? String(preset.unit_price) : "0";
-    priceInput.placeholder = "Price";
+    priceInput.value = preset ? groupThousands(String(preset.unit_price)) : "";
+    attachThousandsFormatting(priceInput);
+    priceInput.placeholder = "0";
     priceInput.style.textAlign = "right";
 
     selectValue?.addEventListener("change", () => {
       const chosen = cachedProducts.find((p) => String(p.id) === String(selectValue.value));
-      if (chosen) priceInput.value = chosen.selling_price || 0;
+      if (chosen) priceInput.value = groupThousands(String(chosen.selling_price || 0));
       calculateInvoiceTotals();
     });
     qtyInput.addEventListener("input", calculateInvoiceTotals);
@@ -7926,9 +7915,26 @@ const setupSalesPage = () => {
     removeBtn.innerHTML = `<svg viewBox="0 0 512 512" aria-hidden="true" style="width:14px;height:14px;stroke:currentColor;stroke-width:48;"><path d="M112 112l288 288M400 112L112 400" /></svg>`;
     removeBtn.addEventListener("click", () => { row.remove(); calculateInvoiceTotals(); });
 
-    row.append(select, qtyInput, priceInput, removeBtn);
+    // Phones show the product on its own line, with these named boxes and the line total below it.
+    const field = (text, input) => {
+      const label = document.createElement("label");
+      label.className = "invoice-line-field";
+      const name = document.createElement("span");
+      name.textContent = text;
+      label.append(name, input);
+      return label;
+    };
+    const lineTotal = document.createElement("strong");
+    lineTotal.className = "invoice-line-total";
+    lineTotal.dataset.lineTotal = "";
+    removeBtn.setAttribute("aria-label", salesLabel("Remove item", "Ondoa bidhaa"));
+    row.append(select, field(salesLabel("Qty", "Idadi"), qtyInput), field(salesLabel("Price", "Bei"), priceInput), lineTotal, removeBtn);
     invoiceLinesContainer.append(row);
-    if (preset && preset.item_id) setSSValue(select, String(preset.item_id));
+    if (preset && preset.item_id) {
+      setSSValue(select, String(preset.item_id));
+      // Choosing the product fills in its normal price; an invoice being edited keeps the price it was made with.
+      priceInput.value = groupThousands(String(preset.unit_price));
+    }
     calculateInvoiceTotals();
   };
   addInvoiceLineBtn?.addEventListener("click", () => addInvoiceLineItem());
@@ -8017,7 +8023,7 @@ const setupSalesPage = () => {
     if (invoiceDetailCustomer) invoiceDetailCustomer.textContent = inv.customer_name || "Walk-in Customer";
     if (invoiceDetailStatusBadge) {
       invoiceDetailStatusBadge.className = `badge-status ${statusClass(eff)}`;
-      invoiceDetailStatusBadge.textContent = (eff || "draft").toUpperCase();
+      invoiceDetailStatusBadge.textContent = invoiceStatusText(eff);
     }
     if (invoiceDetailIssue) invoiceDetailIssue.textContent = formatDate(inv.issue_date);
     if (invoiceDetailDue) invoiceDetailDue.textContent = inv.due_date ? formatDate(inv.due_date) : "-";
@@ -8030,10 +8036,10 @@ const setupSalesPage = () => {
 
     if (invoiceDetailItemsList) {
       invoiceDetailItemsList.innerHTML = (inv.items || []).map((it, idx) => `
-        <div style="padding:10px 14px;border-bottom:1px solid var(--color-line);display:flex;justify-content:space-between;align-items:center;">
-          <div><strong style="color:var(--color-navy);font-size:0.9rem;">${idx + 1}. ${it.item_name}</strong>
+        <div style="padding:10px 14px;border-bottom:1px solid var(--color-line);display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div style="min-width:0;"><strong style="color:var(--color-navy);font-size:0.9rem;">${idx + 1}. ${escH(it.item_name)}</strong>
             <div style="font-size:0.78rem;color:var(--color-muted);margin-top:2px;">${it.quantity} @ ${formatCurrency(it.unit_price)}</div></div>
-          <strong style="font-size:0.9rem;color:var(--color-navy);">${formatCurrency(it.line_total)}</strong>
+          <strong style="font-size:0.9rem;color:var(--color-navy);white-space:nowrap;">${formatCurrency(it.line_total)}</strong>
         </div>`).join("");
     }
 
@@ -8944,13 +8950,10 @@ const setupSalesPage = () => {
           const when = s.since ? salesLabel("Unpaid since", "Haijalipwa tangu") + " " + day : day;
           // Laundry orders and rent open their own screens.
           const [open, close] = s.url ? [`a href="${getBasePath()}${escH(s.url)}"`, "a"] : [`button type="button" data-debt-open="${s.id}"`, "button"];
-          return `<${open} class="settings-list-row" style="text-decoration:none;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;text-align:left;">
-            <div style="min-width:0;">
-              <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.number)} <span class="badge-stock out-of-stock">${escH(s.type)}</span></div>
-              <div style="font-size:0.76rem;color:var(--color-muted);">${escH(s.customer || salesLabel("Walk-in Customer", "Mteja wa papo hapo"))} · ${when}${s.extra ? " · " + escH(s.extra) : ""}</div>
-            </div>
-            <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.amount)}</strong>
-          </${close}>`;
+          return saleRow({
+            open, close, title: escH(s.number), badge: `<span class="badge-stock out-of-stock">${escH(s.type)}</span>`, amount: s.amount,
+            meta: `${escH(s.customer || salesLabel("Walk-in Customer", "Mteja wa papo hapo"))} · ${when}${s.extra ? " · " + escH(s.extra) : ""}`,
+          });
         }).join("");
       }
     } catch { /* offline */ }
@@ -9011,22 +9014,17 @@ const setupSalesPage = () => {
           const dt = new Date(String(s.created_at).replace(" ", "T"));
           const when = isNaN(dt.getTime()) ? s.created_at : ZipooDates.dateTime(dt);
           if (s.url) {
-            return `<a class="settings-list-row sales-history-row has-row-chevron" href="${getBasePath()}${s.url}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;text-align:left;text-decoration:none;">
-            <div style="min-width:0;">
-              <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.title)}</div>
-              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}${s.method ? " · " + escH(s.method) : ""}${s.paid_date ? " · " + salesLabel("Paid", "Imelipwa") + " " + ZipooDates.day(s.paid_date) : ""}${s.total_amount < 0 ? " · " + salesLabel("Returned", "Imerudishwa") : ""}</div>
-            </div>
-            <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.total_amount)}</strong>
-          </a>`;
+            return saleRow({
+              open: `a href="${getBasePath()}${escH(s.url)}"`, close: "a", title: escH(s.title), amount: s.total_amount,
+              meta: `${when} · ${s.source === "rent" ? salesLabel("Rent", "Kodi") : salesLabel("Laundry", "Dobi")}${s.method ? " · " + escH(s.method) : ""}${s.paid_date ? " · " + salesLabel("Paid", "Imelipwa") + " " + ZipooDates.day(s.paid_date) : ""}${s.total_amount < 0 ? " · " + salesLabel("Returned", "Imerudishwa") : ""}`,
+            });
           }
           const cancelled = s.status === "cancelled";
-          return `<button type="button" class="settings-list-row sales-history-row has-row-chevron" data-history-open="${s.id}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:12px 14px;background:#fff;border:1px solid var(--color-line);border-radius:10px;cursor:pointer;text-align:left;">
-            <div style="min-width:0;">
-              <div style="font-weight:800;color:var(--color-navy);font-size:0.9rem;">${escH(s.receipt_number)}${cancelled ? ` <span class="badge-stock out-of-stock">${salesLabel("Cancelled", "Imeghairiwa")}</span>` : ""}</div>
-              <div style="font-size:0.76rem;color:var(--color-muted);">${when} · ${escH(s.payment_method || "-")}${s.cashier ? " · " + escH(s.cashier) : ""}</div>
-            </div>
-            <strong style="color:var(--color-navy);white-space:nowrap;">${formatCurrency(s.total_amount)}</strong>
-          </button>`;
+          return saleRow({
+            open: `button type="button" data-history-open="${Number(s.id)}"`, close: "button", title: escH(s.receipt_number), amount: s.total_amount,
+            badge: cancelled ? `<span class="badge-stock out-of-stock">${salesLabel("Cancelled", "Imeghairiwa")}</span>` : "",
+            meta: `${when} · ${escH(s.payment_method || "-")}${s.cashier ? " · " + escH(s.cashier) : ""}`,
+          });
         }).join("");
       }
     } catch { /* offline */ }

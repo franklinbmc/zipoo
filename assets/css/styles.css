@@ -8920,3 +8920,66 @@ html[data-theme="dark"] .re-lease.soon em { color: #f2b45c; }
   .td-payment .btn + .btn { grid-column: 4; }
   .stock-kpi-card.td-next { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
 }
+
+/* Sales lists and forms. */
+.sale-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; box-sizing: border-box; width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 10px; background: #fff; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.sale-row:hover, .sale-row:focus-visible { background: #f8fbff; border-color: rgba(20, 119, 255, .35); outline: none; }
+.sale-row-main { flex: 1 1 auto; min-width: 0; }
+.sale-row-title { color: var(--color-navy); font-size: .9rem; font-weight: 800; }
+.sale-row-meta { color: var(--color-muted); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sale-row-side { display: grid; justify-items: end; gap: 3px; flex: 0 0 auto; }
+.sale-row-amount { color: var(--color-navy); font-size: .92rem; white-space: nowrap; }
+.filter-bar { min-height: 42px; } /* was squeezed and cut off in tall pages */
+.report-controls .filter-bar { min-height: 0; }
+[data-invoice-lines-container] .po-line-item-row { grid-template-columns: minmax(0, 1fr) 80px 130px 44px; }
+.invoice-line-field { display: contents; }
+.invoice-line-field > span, .invoice-line-total { display: none; }
+
+@media (max-width: 767.98px) {
+  /* Lists run from edge to edge with a line between rows, like Customers. */
+  .sales-app .fullscreen-modal:not([data-pos-workspace]) .fullscreen-body.stock-workspace-body { width: 100% !important; max-width: none !important; padding-inline: 0; }
+  .sales-app .fullscreen-modal:not([data-pos-workspace]) .stock-workspace-body > :not(.stock-list, .shift-detail-section, .report-controls, .sales-history-sticky) { margin-inline: 14px !important; }
+  .sales-app .stock-workspace-body > :is(.report-controls, .sales-history-sticky) { padding-inline: 14px; }
+  .sales-app .stock-list { gap: 0; background: #fff; border-block: 1px solid var(--color-line); }
+  .sales-app .stock-list:empty { display: none; }
+  .sales-app .stock-list > * { min-height: 62px; padding: 11px 14px; border: 0; border-radius: 0; }
+  .sales-app .stock-list > * + * { border-top: 1px solid var(--color-line); }
+  .sales-app .report-list-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sales-app .report-list-amount { overflow-wrap: normal; white-space: nowrap; }
+
+  /* Two cards a line, so the list starts higher up. */
+  .sales-app .stock-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-app .report-controls { grid-template-columns: minmax(0, 1fr); }
+  .sales-app .report-controls .filter-bar { flex-wrap: nowrap; overflow-x: auto; min-height: 36px; }
+
+  .sales-app .shift-list-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sales-app .shift-list-actions .btn { min-height: 38px; }
+  .sales-app .shift-detail-section-title { padding-inline: 14px; }
+  .sales-app .shift-detail-grid { gap: 0; background: #fff; border-block: 1px solid var(--color-line); }
+  .sales-app .shift-detail-row { gap: 12px; min-height: 48px; padding: 10px 14px; border-radius: 0; background: none; }
+  .sales-app .shift-detail-row + .shift-detail-row { border-top: 1px solid var(--color-line); }
+  .sales-app .shift-detail-row strong { flex: 0 0 auto; white-space: nowrap; }
+  .sales-app .shift-detail-empty { padding: 14px; }
+
+  /* Invoice form: the product has its own line, and Save stays in reach. */
+  [data-invoice-lines-container] .po-line-item-row { grid-template-columns: 76px minmax(0, 1fr) minmax(0, auto) 40px; gap: 10px; margin: 0; padding: 10px; border-radius: 12px; background: #fff; }
+  [data-invoice-lines-container] .search-select { grid-area: 1 / 1 / 2 / 4; }
+  [data-invoice-lines-container] .icon-button { grid-area: 1 / 4; width: 40px; height: 40px; }
+  [data-invoice-lines-container] .invoice-line-field { display: grid; gap: 4px; min-width: 0; }
+  [data-invoice-lines-container] .invoice-line-field > span { display: block; color: var(--color-muted); font-size: .76rem; font-weight: 700; }
+  [data-invoice-lines-container] .invoice-line-field input { width: 100%; }
+  [data-invoice-lines-container] .invoice-line-total { display: block; grid-column: 3 / 5; align-self: end; padding-bottom: 13px; color: var(--color-navy); font-size: .9rem; text-align: right; white-space: nowrap; }
+  [data-invoice-form-submit] { position: sticky; bottom: 10px; z-index: 5; }
+
+  /* Invoice details: cards keep their full height and the page scrolls. */
+  [data-invoice-detail-modal] .fullscreen-body { grid-auto-rows: max-content; align-content: start; }
+  [data-invoice-detail-modal] div:has(> [data-invoice-mark-paid-btn]) { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important; }
+
+  /* A small form that fills the screen on phones. */
+  .phone-page { display: block; padding: 0; background: var(--color-bg, #f8fafc); backdrop-filter: none; }
+  .phone-page .app-modal { align-content: start; gap: 16px; width: 100%; height: 100%; max-height: none; padding: calc(16px + env(safe-area-inset-top)) 16px 24px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow-y: auto; }
+}
+
+@media (max-width: 359.98px) {
+  [data-invoice-form] div:has(> label [name="issue_date"]) { grid-template-columns: minmax(0, 1fr) !important; }
+}

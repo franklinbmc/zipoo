@@ -24,14 +24,14 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=205">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=206">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=23">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=24">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
-<body>
+<body class="sales-app">
   <div class="app-shell stock-page-shell">
     <header class="topbar app-topbar inner-topbar">
       <a class="icon-button" href="/dashboard" aria-label="Back to dashboard">
@@ -830,7 +830,7 @@
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <label class="form-field">
-            <span>Issue Date <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
+            <span><span>Issue Date</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
             <input type="date" name="issue_date" required>
           </label>
           <label class="form-field">
@@ -899,8 +899,8 @@
             <span class="badge-status" data-invoice-detail-status-badge>DRAFT</span>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.82rem; color: var(--color-muted);">
-            <div>Issue Date: <strong data-invoice-detail-issue style="color: var(--color-text);">-</strong></div>
-            <div>Due Date: <strong data-invoice-detail-due style="color: var(--color-text);">-</strong></div>
+            <div><span>Issue Date</span>: <strong data-invoice-detail-issue style="color: var(--color-text);">-</strong></div>
+            <div><span>Due Date</span>: <strong data-invoice-detail-due style="color: var(--color-text);">-</strong></div>
             <div>Phone: <span data-invoice-detail-phone>-</span></div>
             <div>Email: <span data-invoice-detail-email>-</span></div>
           </div>
@@ -944,7 +944,7 @@
   </div>
 
   <!-- Invoice Payment Modal -->
-  <div class="modal-backdrop" hidden data-invoice-payment-modal>
+  <div class="modal-backdrop phone-page" hidden data-invoice-payment-modal>
     <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="invoice-payment-title">
       <h2 id="invoice-payment-title">Receive Payment</h2>
       <p data-invoice-payment-balance style="margin:0 0 12px;color:var(--color-muted);font-size:0.86rem;font-weight:700;">Balance: TZS 0</p>
@@ -973,6 +973,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=255" defer></script>
+  <script src="/assets/js/app.js?v=256" defer></script>
 </body>
 </html>
