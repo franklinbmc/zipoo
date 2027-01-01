@@ -234,7 +234,10 @@ try {
         if (current_open_shift($pdo, $businessId, $userId)) {
             respond(422, ['ok' => false, 'message' => 'You already have an open shift. Close it before starting a new one.']);
         }
-        $opening = round((float) ($_POST['opening_balance'] ?? 0), 2);
+        if (!is_numeric($_POST['opening_balance'] ?? null)) {
+            respond(422, ['ok' => false, 'message' => 'Enter the cash in the drawer.']);
+        }
+        $opening = round((float) $_POST['opening_balance'], 2);
         if ($opening < 0) {
             $opening = 0.0;
         }

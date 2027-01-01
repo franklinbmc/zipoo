@@ -8570,6 +8570,15 @@ const setupSalesPage = () => {
   });
   startShiftConfirm?.addEventListener("click", async () => {
     if (startShiftError) startShiftError.hidden = true;
+    // Cash left out here would show as extra money when the shift closes.
+    if (!/\d/.test(startShiftAmount?.value || "")) {
+      if (startShiftError) {
+        startShiftError.textContent = salesLabel("Enter the cash in the drawer. Type 0 if it is empty.", "Andika fedha zilizo kwenye droo. Andika 0 kama haina fedha.");
+        startShiftError.hidden = false;
+      }
+      startShiftAmount?.focus();
+      return;
+    }
     startShiftConfirm.disabled = true;
     try {
       const b = new FormData(); b.set("action", "open"); b.set("opening_balance", String(num(startShiftAmount?.value)));
