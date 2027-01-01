@@ -154,6 +154,7 @@ html[data-theme=dark] .pos-product-list::-webkit-scrollbar-thumb{background:hsl(
 html[data-theme=dark] .pos-product-row{background:hsl(220,24%,13%)}
 html[data-theme=dark] .pos-product-row:active{background:hsl(220,28%,8%)}
 html[data-theme=dark] .pos-total-bar{background:hsl(216,52%,26%)}
+html[data-theme=dark] .pos-checkout-backdrop{background:hsl(220,24%,13%)}
 html[data-theme=dark] .pos-checkout-dialog{background:hsl(220,24%,13%)}
 html[data-theme=dark] .pos-checkout-kicker{color:hsl(215,25%,92%)}
 html[data-theme=dark] .pos-checkout-close-btn:hover{background:hsl(220,28%,8%)}

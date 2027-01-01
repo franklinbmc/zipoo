@@ -7391,7 +7391,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the open page with it.
-    if (!fs && !codeScanner.close() && !closePosCustomers()) closePosProducts();
+    if (!fs && !codeScanner.close() && !closePosCustomers() && !closePosCheckout()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -9198,6 +9198,7 @@ const setupSalesPage = () => {
     const paid = num(posAmountPaid?.value);
     const change = paid > total ? paid - total : 0;
     if (posChangeDue) posChangeDue.textContent = formatCurrency(change);
+    if (posCheckoutError) posCheckoutError.hidden = true; // the amount or method changed
   };
 
   // Mobile Money / Card / Bank are exact electronic payments: auto-fill the total and lock
@@ -9267,8 +9268,17 @@ const setupSalesPage = () => {
     updatePosChange();
   };
 
+  // Full page: the phone's Back button returns to the sale.
+  function closePosCheckout() {
+    if (!posCheckoutModal || posCheckoutModal.hidden) return false;
+    posCheckoutModal.hidden = true;
+    history.back(); // drop the Back step added when it opened
+    return true;
+  }
+  window.addEventListener("popstate", () => { if (posCheckoutModal) posCheckoutModal.hidden = true; });
+
   const openPosCheckout = () => {
-    if (!posCart.length) return;
+    if (!posCart.length || !posCheckoutModal?.hidden) return;
     const { subtotal, tax, rate, total } = posTotals();
     if (posCheckoutCustomer) posCheckoutCustomer.textContent = posCustomer.name;
     if (posCheckoutSubtotal) posCheckoutSubtotal.textContent = formatCurrency(subtotal);
@@ -9284,13 +9294,14 @@ const setupSalesPage = () => {
     });
     applyAmountForMethod({ clearCash: true });
     if (posCheckoutModal) posCheckoutModal.hidden = false;
+    history.pushState({ posCheckout: true }, "");
     if (window.innerWidth >= 768) {
       setTimeout(() => { posAmountPaid?.focus(); }, 60);
     }
   };
 
   posCheckoutBtn?.addEventListener("click", openPosCheckout);
-  posCheckoutCloseBtn?.addEventListener("click", () => { if (posCheckoutModal) posCheckoutModal.hidden = true; });
+  posCheckoutCloseBtn?.addEventListener("click", closePosCheckout);
   posAmountPaid?.addEventListener("input", () => {
     posAmountPaid.value = groupAmount(posAmountPaid.value);
     updatePosChange();
@@ -9314,6 +9325,18 @@ const setupSalesPage = () => {
   posCompleteSaleBtn?.addEventListener("click", async () => {
     if (!posCart.length) return;
     if (posCheckoutError) posCheckoutError.hidden = true;
+    // Cash must be counted and typed in. The server takes a smaller amount as paid in full, so stop it here.
+    const cashDue = Math.round(posTotals().total); // totals are shown without cents
+    if (posPayment === "cash" && num(posAmountPaid?.value) < cashDue) {
+      if (posCheckoutError) {
+        posCheckoutError.textContent = num(posAmountPaid?.value) > 0
+          ? salesLabel(`The cash received is less than the total of ${formatCurrency(cashDue)}.`, `Pesa iliyopokelewa ni pungufu ya jumla ya ${formatCurrency(cashDue)}.`)
+          : salesLabel("Enter the cash amount received.", "Andika kiasi cha pesa taslimu kilichopokelewa.");
+        posCheckoutError.hidden = false;
+      }
+      posAmountPaid?.focus();
+      return;
+    }
     posCompleteSaleBtn.disabled = true;
     try {
       const items = posCart.map((l) => ({ item_id: l.id, quantity: l.qty, unit_price: l.price }));
@@ -9334,7 +9357,7 @@ const setupSalesPage = () => {
       if (!res.ok || !data.ok) throw new Error(data.message || "Could not complete the sale.");
 
       lastSale = data;
-      if (posCheckoutModal) posCheckoutModal.hidden = true;
+      closePosCheckout();
       if (posReceiptNumber) posReceiptNumber.textContent = data.receipt_number || "";
       if (posReceiptTotal) posReceiptTotal.textContent = formatCurrency(data.total_amount);
       if (posReceiptPaid) posReceiptPaid.textContent = formatCurrency(data.amount_paid);
