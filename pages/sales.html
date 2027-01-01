@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=206">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=207">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=24">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=25">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -185,10 +185,13 @@
           <svg viewBox="0 0 512 512" aria-hidden="true">
             <path d="M221.09 64a157.09 157.09 0 10157.09 157.09A157.1 157.1 0 00221.09 64zM338.29 338.29L448 448" />
           </svg>
+          <div class="search-field has-scan">
           <input type="search" class="customers-search-input" data-pos-search placeholder="Search products by name, SKU or barcode..." autocomplete="off">
-          <button class="scan-button" type="button" data-pos-scan aria-label="Scan QR code or barcode" title="Scan QR code or barcode">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 7h4v4H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h.01M17 14v3h-3"/></svg>
-          </button>
+            <button class="scan-button" type="button" data-pos-scan aria-label="Scan QR code or barcode" title="Scan QR code or barcode">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 7h4v4H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h.01M17 14v3h-3"/></svg>
+            </button>
+            <button class="scan-button filter-button" type="button" data-pos-filter aria-label="Filters" title="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="filter-count" hidden></span></button>
+          </div>
           <button class="btn btn-outline pos-item-add" type="button" data-pos-item-add>+ New product/service</button>
         </div>
 
@@ -250,6 +253,7 @@
         <path d="M221.09 64a157.09 157.09 0 10157.09 157.09A157.1 157.1 0 00221.09 64zM338.29 338.29L448 448" />
       </svg>
       <input type="search" class="customers-search-input" data-pos-customers-search aria-label="Search by name or phone" placeholder="Search by name or phone">
+      <button class="scan-button filter-button" type="button" data-pos-customers-filter aria-label="Filters" title="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="filter-count" hidden></span></button>
     </div>
     <button class="btn btn-outline pos-customers-add" type="button" data-pos-customer-add>+ Add new customer</button>
     <div class="pos-customers-list" data-pos-customers-list></div>
@@ -728,10 +732,12 @@
             <path d="M221.09 64a157.09 157.09 0 10157.09 157.09A157.1 157.1 0 00221.09 64zM338.29 338.29L448 448" />
           </svg>
           <input type="search" class="customers-search-input" data-invoices-search placeholder="Search by invoice number or customer...">
+          <button class="scan-button filter-button" type="button" data-invoices-filter aria-label="Filters" title="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="filter-count" hidden></span></button>
         </div>
 
         <!-- List -->
         <div class="stock-list" data-invoices-list></div>
+        <p class="pos-customers-empty" data-invoices-none hidden>No invoices match your search or filters.</p>
 
         <!-- Empty State -->
         <div class="company-users-empty" data-invoices-empty style="text-align: center; padding: 36px 16px; background: #f8fafc; border: 1px dashed var(--color-line); border-radius: 12px; margin-top: 8px;">
@@ -973,6 +979,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=256" defer></script>
+  <script src="/assets/js/app.js?v=257" defer></script>
 </body>
 </html>

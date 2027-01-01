@@ -173,6 +173,8 @@ const AUTO_SW_TRANSLATIONS = {
   "+ Add new customer": "+ Ongeza mteja mpya",
   "Save and select": "Hifadhi na uchague",
   "No customers match your search.": "Hakuna mteja anayelingana na utafutaji wako.",
+  "No invoices match your search or filters.": "Hakuna ankara inayolingana na utafutaji au vichujio vyako.",
+  "Filters": "Vichujio",
   "Use Customer": "Tumia Mteja",
   "COMPLETE SALE": "KAMILISHA MAUZO",
   "Payment": "Malipo",
@@ -7407,7 +7409,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the open page with it.
-    if (!fs && !codeScanner.close() && !hideCloseShift() && !hideShiftSummary() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
+    if (!fs && !hideListFilter() && !codeScanner.close() && !hideCloseShift() && !hideShiftSummary() && !closePosCustomers() && !closePosCheckout() && !closePosItem()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -7652,6 +7654,122 @@ const setupSalesPage = () => {
     if (invoicesSummaryPaid) invoicesSummaryPaid.textContent = String(stats.paid || 0);
   };
 
+  // ---- Advanced filters: an icon in the search box opens a small form ----
+  let openFilter = null;
+  function hideListFilter() {
+    if (!openFilter) return false;
+    const dialog = openFilter;
+    openFilter = null;
+    dialog.close();
+    history.back(); // drop the Back step added when it opened
+    return true;
+  }
+  window.addEventListener("popstate", () => {
+    const dialog = openFilter;
+    openFilter = null;
+    dialog?.close();
+  });
+  // fields: { name, label, type: "choice" | "select" | "dates" | "amounts" | "text", options }. A range is read as name_from and name_to.
+  const createListFilter = ({ button, fields, onChange }) => {
+    let values = {};
+    const dialog = document.createElement("dialog");
+    dialog.className = "list-filter";
+    const showCount = () => {
+      const count = fields.filter((f) => values[f.name] || values[`${f.name}_from`] || values[`${f.name}_to`]).length;
+      const badge = button?.querySelector(".filter-count");
+      if (badge) { badge.textContent = String(count); badge.hidden = !count; }
+      button?.setAttribute("aria-label", count ? salesLabel(`Filters, ${count} on`, `Vichujio, ${count} vimewashwa`) : salesLabel("Filters", "Vichujio"));
+    };
+    const build = () => {
+      const options = (f) => (typeof f.options === "function" ? f.options() : f.options);
+      const box = (f, part, label) => `<label class="form-field"><span>${label}</span><input name="${f.name}_${part}" ${f.type === "dates" ? 'type="date"' : 'type="text" inputmode="decimal" autocomplete="off" data-amount'}></label>`;
+      dialog.innerHTML = `<form novalidate>
+        <header class="list-filter-head"><h2>${salesLabel("Filters", "Vichujio")}</h2>
+          <button class="icon-button" type="button" data-filter-close aria-label="${salesLabel("Close", "Funga")}"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M112 112l288 288M400 112L112 400" /></svg></button></header>
+        <div class="list-filter-fields">${fields.map((f) => {
+          if (f.type === "text") return `<label class="form-field"><span>${f.label()}</span><input type="text" name="${f.name}" autocomplete="off"></label>`;
+          if (f.type === "select") return `<label class="form-field ${f.className || ""}"><span>${f.label()}</span><select name="${f.name}">${options(f).map(([value, text]) => `<option value="${escH(value)}">${escH(text)}</option>`).join("")}</select></label>`;
+          if (f.type === "choice") return `<fieldset><legend>${f.label()}</legend><div class="list-filter-choices">${options(f).map(([value, text]) => `<label><input type="radio" name="${f.name}" value="${escH(value)}"><span>${escH(text)}</span></label>`).join("")}</div></fieldset>`;
+          return `<fieldset><legend>${f.label()}</legend><div class="list-filter-range">${box(f, "from", salesLabel("From", "Kuanzia"))}${box(f, "to", salesLabel("To", "Hadi"))}</div></fieldset>`;
+        }).join("")}</div>
+        <footer class="list-filter-actions"><button class="btn btn-outline" type="button" data-filter-clear>${salesLabel("Clear", "Futa")}</button><button class="btn btn-primary" type="submit">${salesLabel("Show results", "Onyesha matokeo")}</button></footer>
+      </form>`;
+      const form = dialog.querySelector("form");
+      form.querySelectorAll("[data-amount]").forEach(attachThousandsFormatting);
+      [...form.elements].forEach((el) => {
+        if (!el.name) return;
+        if (el.type === "radio") el.checked = el.value === (values[el.name] || "");
+        else el.value = values[el.name] || "";
+      });
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        values = {};
+        new FormData(form).forEach((value, name) => { if (String(value).trim()) values[name] = String(value).trim(); });
+        // A range typed the wrong way round still works.
+        fields.forEach(({ name, type }) => {
+          const [from, to] = [values[`${name}_from`], values[`${name}_to`]];
+          if (from && to && (type === "amounts" ? num(from) > num(to) : from > to)) { values[`${name}_from`] = to; values[`${name}_to`] = from; }
+        });
+        hideListFilter();
+        showCount();
+        onChange();
+      });
+      dialog.querySelector("[data-filter-clear]").addEventListener("click", () => { hideListFilter(); api.reset(); onChange(); });
+      dialog.querySelector("[data-filter-close]").addEventListener("click", hideListFilter);
+    };
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); hideListFilter(); });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) hideListFilter(); }); // a tap outside
+    document.body.append(dialog);
+    button?.addEventListener("click", () => {
+      if (openFilter) return;
+      build();
+      dialog.showModal();
+      openFilter = dialog;
+      history.pushState({ ...history.state, listFilter: true }, ""); // the phone's Back button closes the filters only
+    });
+    const api = {
+      get: (name) => values[name] || "",
+      active: () => Object.keys(values).length > 0,
+      reset: () => { values = {}; showCount(); },
+      inDates: (name, value) => {
+        const [day, from, to] = [String(value || "").slice(0, 10), values[`${name}_from`], values[`${name}_to`]];
+        return (!from && !to) || (Boolean(day) && (!from || day >= from) && (!to || day <= to));
+      },
+      inAmounts: (name, value) => {
+        const [from, to] = [values[`${name}_from`], values[`${name}_to`]];
+        return (!from || Number(value) >= num(from)) && (!to || Number(value) <= num(to));
+      },
+    };
+    return api;
+  };
+
+  let loadedInvoices = [];
+  const invoiceFilter = createListFilter({
+    button: document.querySelector("[data-invoices-filter]"),
+    onChange: () => renderInvoicesList(loadedInvoices),
+    fields: [
+      { name: "issued", type: "dates", label: () => salesLabel("Issue date", "Tarehe ya kutolewa") },
+      { name: "due", type: "dates", label: () => salesLabel("Due date", "Tarehe ya malipo") },
+      { name: "total", type: "amounts", label: () => salesLabel("Invoice total", "Jumla ya ankara") },
+      { name: "payment", type: "choice", label: () => salesLabel("Payment", "Malipo"), options: () => [["", salesLabel("All", "Zote")], ["none", salesLabel("Nothing paid", "Haijalipwa")], ["part", salesLabel("Part paid", "Imelipwa kiasi")], ["full", salesLabel("Fully paid", "Imelipwa yote")]] },
+      { name: "product", type: "text", label: () => salesLabel("Product or service on the invoice", "Bidhaa au huduma kwenye ankara") },
+      { name: "sort", type: "select", label: () => salesLabel("Sort by", "Panga kwa"), options: () => [["", salesLabel("Newest first", "Mpya kwanza")], ["old", salesLabel("Oldest first", "Za zamani kwanza")], ["high", salesLabel("Highest amount", "Kiasi kikubwa kwanza")], ["low", salesLabel("Lowest amount", "Kiasi kidogo kwanza")]] },
+    ],
+  });
+  const filterInvoices = (invoices) => {
+    const payment = invoiceFilter.get("payment");
+    const product = invoiceFilter.get("product").toLowerCase();
+    const shown = invoices.filter((inv) => {
+      const paid = Number(inv.amount_paid) || 0;
+      const state = paid <= 0 ? "none" : paid < Number(inv.total_amount) ? "part" : "full";
+      return invoiceFilter.inDates("issued", inv.issue_date) && invoiceFilter.inDates("due", inv.due_date)
+        && invoiceFilter.inAmounts("total", inv.total_amount) && (!payment || payment === state)
+        && (!product || String(inv.items_summary || "").toLowerCase().includes(product));
+    });
+    const by = { old: (a, b) => a.id - b.id, high: (a, b) => b.total_amount - a.total_amount, low: (a, b) => a.total_amount - b.total_amount }[invoiceFilter.get("sort")];
+    return by ? shown.sort(by) : shown;
+  };
+
   const invoiceStatusText = (status) => {
     const sw = { draft: "Rasimu", sent: "Imetumwa", paid: "Imelipwa", overdue: "Imechelewa", cancelled: "Imeghairiwa", partial: "Imelipwa kiasi" };
     const key = status || "draft";
@@ -7667,10 +7785,16 @@ const setupSalesPage = () => {
       <div class="sale-row-side"><strong class="sale-row-amount">${formatCurrency(amount)}</strong>${under}</div>
     </${close}>`;
 
-  const renderInvoicesList = (invoices = []) => {
+  const invoicesNone = document.querySelector("[data-invoices-none]");
+  const renderInvoicesList = (all = []) => {
+    loadedInvoices = all;
+    const invoices = filterInvoices(all);
+    // "No invoices yet" is only for a list nobody has narrowed down.
+    const narrowed = invoiceFilter.active() || activeInvoiceStatus !== "all" || Boolean(invoicesSearch?.value.trim());
+    if (invoicesNone) invoicesNone.hidden = invoices.length > 0 || !narrowed;
     if (!invoices.length) {
       invoicesList?.replaceChildren();
-      if (invoicesEmpty) invoicesEmpty.hidden = false;
+      if (invoicesEmpty) invoicesEmpty.hidden = narrowed;
       return;
     }
     if (invoicesEmpty) invoicesEmpty.hidden = true;
@@ -9067,17 +9191,44 @@ const setupSalesPage = () => {
 
   // The computer layout has a keyboard and often a handheld barcode scanner. Phones and tablets keep the plain search.
   const posOnPc = () => window.matchMedia("(min-width: 1024px)").matches;
+  const posFilter = createListFilter({
+    button: document.querySelector("[data-pos-filter]"),
+    onChange: () => renderPosProducts(),
+    fields: [
+      // Computers have the category buttons beside the list.
+      { name: "category", type: "select", className: "list-filter-phone", label: () => salesLabel("Category", "Kategoria"), options: () => [["", salesLabel("All categories", "Kategoria zote")], ...Array.from(new Set(cachedProducts.map((p) => p.category || "General"))).sort().map((c) => [c, c])] },
+      { name: "type", type: "choice", label: () => salesLabel("Type", "Aina"), options: () => [["", salesLabel("All", "Zote")], ["product", salesLabel("Products", "Bidhaa")], ["service", salesLabel("Services", "Huduma")]] },
+      { name: "stock", type: "choice", label: () => salesLabel("Stock", "Stoku"), options: () => [["", salesLabel("All", "Zote")], ["in", salesLabel("In stock", "Ipo")], ["low", salesLabel("Running low", "Inakaribia kuisha")], ["out", salesLabel("Out of stock", "Imeisha")]] },
+      { name: "price", type: "amounts", label: () => salesLabel("Price", "Bei") },
+      { name: "sort", type: "select", label: () => salesLabel("Sort by", "Panga kwa"), options: () => [["", salesLabel("Default order", "Mpangilio wa kawaida")], ["name", salesLabel("Name A–Z", "Jina A–Z")], ["low", salesLabel("Lowest price", "Bei ndogo kwanza")], ["high", salesLabel("Highest price", "Bei kubwa kwanza")]] },
+    ],
+  });
+  const posFilterFits = (p) => {
+    const [type, stock, category] = [posFilter.get("type"), posFilter.get("stock"), posFilter.get("category")];
+    const isService = p.type === "service";
+    const left = Number(p.current_stock) || 0;
+    if (category && (p.category || "General") !== category) return false;
+    if (type && (type === "service") !== isService) return false;
+    // A service never runs out.
+    if (stock === "in" && !isService && left <= 0) return false;
+    if (stock === "low" && (isService || left <= 0 || left > Number(p.min_stock_alert ?? 5))) return false;
+    if (stock === "out" && (isService || left > 0)) return false;
+    return posFilter.inAmounts("price", p.selling_price);
+  };
   const posMatches = () => {
     const q = (posSearch?.value || "").trim().toLowerCase();
     const words = posOnPc() ? q.split(/\s+/) : [q];
     const found = cachedProducts.filter((p) => {
       if (p.status && p.status !== "active") return false;
       if (posCategory !== "all" && (p.category || "General") !== posCategory) return false;
+      if (!posFilterFits(p)) return false;
       if (!q) return true;
       // Words may come in any order: "5kg rice" finds "Rice 5kg".
       const text = [p.name, p.sku, p.barcode, p.category].map((f) => String(f || "").toLowerCase()).join("\n");
       return words.every((word) => text.includes(word));
     });
+    const by = { name: (a, b) => String(a.name).localeCompare(String(b.name)), low: (a, b) => a.selling_price - b.selling_price, high: (a, b) => b.selling_price - a.selling_price }[posFilter.get("sort")];
+    if (by) return found.sort(by);
     if (!q || !posOnPc()) return found;
     const starts = (p) => (String(p.name || "").toLowerCase().startsWith(q) ? 0 : 1);
     return found.sort((a, b) => starts(a) - starts(b)); // names starting with the search come first
@@ -9132,6 +9283,7 @@ const setupSalesPage = () => {
   // Below desktop width the product list is its own page. It stays open so several products can be added.
   const showPosProducts = (show) => {
     posWorkspace?.classList.toggle("pos-picking", show);
+    posFilter.reset();
     posCategory = "all";
     if (posSearch) posSearch.value = "";
     renderPosCategories();
@@ -9174,6 +9326,7 @@ const setupSalesPage = () => {
     const only = found.length === 1 ? found[0] : null;
     const sellable = only && posSellable(only);
     posCategory = "all";
+    posFilter.reset(); // or the scanned product could stay hidden
     renderPosCategories();
     // Anything that cannot be added straight away is shown as a search instead.
     if (posSearch) posSearch.value = sellable ? "" : only ? only.barcode || only.sku : String(text).trim();
@@ -9237,13 +9390,32 @@ const setupSalesPage = () => {
   };
 
   // The customer list is a full page. One tap on a name selects it and goes back to the sale.
+  const posCustomerFilter = createListFilter({
+    button: document.querySelector("[data-pos-customers-filter]"),
+    onChange: () => renderPosCustomers(),
+    fields: [
+      { name: "phone", type: "choice", label: () => salesLabel("Phone number", "Namba ya simu"), options: () => [["", salesLabel("All", "Wote")], ["yes", salesLabel("With phone", "Wenye simu")], ["no", salesLabel("No phone", "Wasio na simu")]] },
+      { name: "tin", type: "choice", label: () => "TIN", options: () => [["", salesLabel("All", "Wote")], ["yes", salesLabel("With TIN", "Wenye TIN")], ["no", salesLabel("No TIN", "Wasio na TIN")]] },
+      { name: "address", type: "text", label: () => salesLabel("Address", "Anwani") },
+      { name: "added", type: "dates", label: () => salesLabel("Date added", "Tarehe ya kuongezwa") },
+      { name: "sort", type: "select", label: () => salesLabel("Sort by", "Panga kwa"), options: () => [["", salesLabel("Name A–Z", "Jina A–Z")], ["za", salesLabel("Name Z–A", "Jina Z–A")], ["new", salesLabel("Newest first", "Wapya kwanza")]] },
+    ],
+  });
+  const filterPosCustomers = (customers) => {
+    const has = (name, value) => !posCustomerFilter.get(name) || (posCustomerFilter.get(name) === "yes") === Boolean(String(value || "").trim());
+    const address = posCustomerFilter.get("address").toLowerCase();
+    const shown = customers.filter((c) => has("phone", c.phone) && has("tin", c.tin)
+      && (!address || String(c.address || "").toLowerCase().includes(address)) && posCustomerFilter.inDates("added", c.created_at));
+    const by = { za: (a, b) => String(b.full_name).localeCompare(String(a.full_name)), new: (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || b.id - a.id }[posCustomerFilter.get("sort")];
+    return by ? shown.sort(by) : shown;
+  };
   function renderPosCustomers() {
     if (!posCustomersList) return;
     const walkIn = { id: 0, full_name: "Walk-in Customer", phone: "" };
     const query = (posCustomersSearch?.value || "").trim().toLowerCase();
     const digits = query.replace(/[\s()+-]/g, "").replace(/^0+/, ""); // 0712... also finds +255 712...
     const isPhone = /^\d+$/.test(digits);
-    const shown = [walkIn, ...cachedCustomers].filter((c) => !query
+    const shown = [...(posCustomerFilter.active() ? [] : [walkIn]), ...filterPosCustomers(cachedCustomers)].filter((c) => !query
       || `${c.full_name || ""} ${c.id ? "" : salesLabel("", "Mteja wa papo hapo")}`.toLowerCase().includes(query)
       || (isPhone && String(c.phone || "").replace(/\D/g, "").includes(digits)));
     posCustomersList.replaceChildren(...shown.map((c) => {
@@ -9323,6 +9495,7 @@ const setupSalesPage = () => {
   posChangeCustomerBtn?.addEventListener("click", () => {
     if (!posCustomersPage || posCustomersPage.open) return;
     if (posCustomersSearch) posCustomersSearch.value = "";
+    posCustomerFilter.reset();
     showPosCustomerForm(false);
     renderPosCustomers();
     posCustomersPage.showModal();
@@ -9335,7 +9508,7 @@ const setupSalesPage = () => {
   window.addEventListener("popstate", () => {
     if (!posCustomersPage?.open) return;
     if (posCustomerAdding() && history.state?.posCustomers) showPosCustomerForm(false);
-    else posCustomersPage.close();
+    else if (!history.state?.posCustomers) posCustomersPage.close(); // closing the filters lands on this page's own step
   });
 
   // New product or service, added without leaving the sale.
@@ -9426,6 +9599,7 @@ const setupSalesPage = () => {
       cachedProducts = [...cachedProducts, data.item].sort((a, b) => String(a.name).localeCompare(String(b.name)));
       const stillHere = posItemPage.open && ticket === activeTicketId;
       if (stillHere && posSearch) posSearch.value = "";
+      if (stillHere) posFilter.reset();
       renderPosCategories();
       renderPosProducts();
       // Closed while saving: the item is kept, but the sale is left as it was.

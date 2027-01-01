@@ -255,6 +255,8 @@ html[data-theme=dark] .sales-app .shift-detail-grid{background:hsl(220,24%,13%)}
 html[data-theme=dark] [data-invoice-lines-container] .po-line-item-row{background:hsl(220,24%,13%)}
 html[data-theme=dark] .phone-page{background:var(--color-bg, hsl(220,28%,8%))}
 }
+html[data-theme=dark] .list-filter{background:hsl(220,24%,13%)}
+html[data-theme=dark] .list-filter-choices span{background:hsl(220,24%,13%)}
 html[data-theme=dark] .metrics>div span{color:hsl(216,85%,90%)}
 html[data-theme=dark] [role=alert]{background:hsl(11,42%,18%);color:hsl(8,68%,68%)}
 html[data-theme=dark] .kpis .owes strong{color:hsl(4,74%,68%)}
