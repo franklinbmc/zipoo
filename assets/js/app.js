@@ -13529,8 +13529,40 @@ const setupBusinessModules = async () => {
     }
     addSuggestion();
   };
+  let loading;
+  const loadState = async () => {
+    loading ||= request("list");
+    try { state = await loading; } catch (err) { loading = null; throw err; }
+  };
+  const row = settings?.closest("details");
+  if (row) {
+    // Shown at once to those known to be admins. The server's answer below decides.
+    if (["superAdmin", "admin"].includes(readStoredJson("zipoo.user", null)?.role)) row.hidden = false;
+    // On a phone one tap opens the modules, without waiting for them to load. Their shortcuts are on the dashboard.
+    row.querySelector("summary").addEventListener("click", async (event) => {
+      if (!window.matchMedia("(max-width: 768px)").matches) return;
+      event.preventDefault();
+      error.remove();
+      if (state) return configure();
+      const sw = getSavedLanguage() === "sw";
+      const close = button("Close", () => dialog.close());
+      close.style.float = "right";
+      const wait = element("p", sw ? "Inapakia..." : "Loading...");
+      dialog.replaceChildren(close, element("h3", sw ? "Moduli za biashara" : "Business modules"), wait);
+      if (!dialog.open) dialog.showModal();
+      try {
+        await loadState();
+        if (!dialog.open) return;
+        if (state.admin) configure();
+        else dialog.close();
+      } catch (err) {
+        wait.remove();
+        if (dialog.open) showError(err);
+      }
+    });
+  }
   try {
-    state = await request("list");
+    await loadState();
     updateAccess(state);
     if (main && state.graceUntil) {
       const reminder = element("p", "Payment overdue. Renew by " + ZipooDates.day(state.graceUntil) + " to keep access. ");
@@ -13561,7 +13593,7 @@ const setupBusinessModules = async () => {
       }
     }
     if (settings) {
-      settings.closest("details").hidden = !state.admin;
+      row.hidden = !state.admin;
       const sw = getSavedLanguage() === "sw";
       const title = state.owner ? (sw ? "Dhibiti moduli" : "Manage modules") : (sw ? "Omba moduli" : "Request a module");
       bar.append(button(title, configure, true));
