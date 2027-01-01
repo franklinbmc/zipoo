@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=199">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=200">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=17">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=18">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -445,20 +445,22 @@
     </section>
   </div>
 
-  <!-- Start Shift Modal -->
-  <div class="modal-backdrop" hidden data-start-shift-modal>
-    <section class="app-modal" role="dialog" aria-modal="true">
-      <h2>Start Shift</h2>
-      <p style="color:var(--color-muted);font-size:0.85rem;margin:0;">Count the cash in the drawer to open the till.</p>
+  <!-- Start Shift: full page. It covers the POS until a shift is open. -->
+  <div class="modal-backdrop start-shift-page" hidden data-start-shift-modal>
+    <section class="app-modal" role="dialog" aria-modal="true" aria-labelledby="start-shift-title">
+      <header class="start-shift-head">
+        <button class="icon-button" type="button" data-start-shift-cancel aria-label="Back">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+        </button>
+        <h2 id="start-shift-title">Start Shift</h2>
+      </header>
+      <p>Count the cash in the drawer to open the till.</p>
       <label class="form-field">
         <span>Opening Cash Balance</span>
         <input type="text" inputmode="numeric" data-start-shift-amount placeholder="0">
       </label>
-      <p class="inline-error" hidden data-start-shift-error></p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button class="btn btn-outline" type="button" data-start-shift-cancel>Cancel</button>
-        <button class="btn btn-primary" type="button" data-start-shift-confirm>Start Shift</button>
-      </div>
+      <p class="inline-error" hidden role="alert" data-start-shift-error></p>
+      <button class="btn btn-primary full" type="button" data-start-shift-confirm>Start Shift</button>
     </section>
   </div>
 
@@ -475,7 +477,7 @@
         <div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;color:var(--color-blue);border-top:1px dashed var(--color-line);padding-top:6px;"><span>Expected cash</span><strong data-cs-expected>0</strong></div>
       </div>
       <label class="form-field">
-        <span>Counted Closing Cash</span>
+        <span><span>Counted Closing Cash</span> <strong style="color: var(--color-danger, #ef4444);">*</strong></span>
         <input type="text" inputmode="numeric" data-close-shift-amount placeholder="0">
       </label>
       <div style="display:flex;justify-content:space-between;font-weight:800;margin:2px 2px 10px;"><span style="color:var(--color-muted);">Variance</span><strong data-cs-variance>0</strong></div>
@@ -967,6 +969,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=250" defer></script>
+  <script src="/assets/js/app.js?v=251" defer></script>
 </body>
 </html>

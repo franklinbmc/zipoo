@@ -7254,6 +7254,15 @@ button.report-list-row:focus-visible {
 .pos-ticket .pos-ticket-x:hover { color: #dc2626; }
 .pos-ticket.pos-ticket-new { font-weight: 800; color: var(--color-blue); border-style: dashed; }
 
+.app-modal .inline-error { color: var(--color-danger); }
+
+/* Start Shift: a full page, in front of the POS until a shift is open. */
+.start-shift-page { display: block; padding: 0; background: var(--color-bg, #f8fafc); backdrop-filter: none; }
+.start-shift-page .app-modal { align-content: start; gap: 16px; width: min(560px, 100%); height: 100%; max-height: none; margin-inline: auto; padding: calc(12px + env(safe-area-inset-top)) 16px 24px; border: 0; border-radius: 0; background: none; box-shadow: none; overflow-y: auto; }
+.start-shift-head { display: flex; align-items: center; gap: 12px; }
+.start-shift-page input { min-height: 56px; font-size: 1.4rem; font-weight: 800; }
+.start-shift-page .btn-primary { min-height: 52px; }
+
 .pos-shift-strip:empty { display: none; }
 .pos-shift-strip .pos-shift-open,
 .pos-shift-strip .pos-shift-closed {

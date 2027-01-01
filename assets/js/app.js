@@ -193,6 +193,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Start Shift": "Anza Zamu",
   "Count the cash in the drawer to open the till.": "Hesabu fedha kwenye droo ili kufungua zamu.",
   "Opening Cash Balance": "Salio la Mwanzo la Taslimu",
+  "Counted Closing Cash": "Fedha Taslimu Zilizohesabiwa",
   "Close Shift": "Funga Zamu",
   "Available funds": "Fedha zilizopo",
   "Cash sales": "Mauzo ya taslimu",
@@ -7413,6 +7414,7 @@ const setupSalesPage = () => {
     refreshShift();
   };
   const closePos = () => {
+    hideStartShift();
     exitFullscreen();
     posWorkspace?.classList.remove("pos-fs", "pos-picking");
     closeWorkspace(posWorkspace);
@@ -8379,6 +8381,7 @@ const setupSalesPage = () => {
   let activeTicketId = null;
   let posTicketSeq = 0;
   let currentShift = null;
+  let shiftChecked = false; // true once the server has said whether a shift is open
   let shiftAccounts = [];
 
   const activeTicket = () => posTickets.find((t) => t.id === activeTicketId) || null;
@@ -8511,20 +8514,31 @@ const setupSalesPage = () => {
     if (shiftWsStatus) shiftWsStatus.innerHTML = shiftStripHtml();
     if (shiftStatusBadge) shiftStatusBadge.textContent = currentShift ? "Open" : "Closed";
     renderPosCart();
+    if (currentShift) hideStartShift();
+    else if (shiftChecked && posWorkspace && !posWorkspace.hidden && startShiftModal?.hidden) openStartShift(); // no selling without a shift
   };
   const refreshShift = async () => {
     try {
       const res = await fetch(`${getBasePath()}api/shifts.php?action=current`);
       const d = await res.json();
-      if (res.ok && d.ok) { currentShift = d.shift; shiftAccounts = d.accounts || []; }
+      if (res.ok && d.ok) { currentShift = d.shift; shiftAccounts = d.accounts || []; shiftChecked = true; }
     } catch { /* offline */ }
     renderShiftUI();
   };
   const openStartShift = () => {
     if (startShiftModal) startShiftModal.hidden = false;
     if (startShiftError) startShiftError.hidden = true;
-    if (startShiftAmount) { startShiftAmount.value = ""; startShiftAmount.focus(); }
+    if (posWorkspace) posWorkspace.inert = true; // the POS behind it can't be reached with the keyboard either
+    if (startShiftAmount) {
+      startShiftAmount.value = "";
+      // After closing a shift its summary is still in front.
+      if (!shiftSummaryModal || shiftSummaryModal.hidden) startShiftAmount.focus();
+    }
   };
+  function hideStartShift() {
+    if (startShiftModal) startShiftModal.hidden = true;
+    if (posWorkspace) posWorkspace.inert = false;
+  }
   const openCloseShift = async () => {
     await refreshShift();
     if (!currentShift) { await showAppModal("Shift", "There is no open shift to close."); return; }
@@ -8544,19 +8558,38 @@ const setupSalesPage = () => {
     const v = counted - (currentShift?.expected_cash || 0);
     if (csVariance) { csVariance.textContent = formatCurrency(v); csVariance.style.color = v === 0 ? "var(--color-navy)" : (v < 0 ? "#dc2626" : "#16a34a"); }
   });
-  document.querySelector("[data-start-shift-cancel]")?.addEventListener("click", () => { if (startShiftModal) startShiftModal.hidden = true; });
+  document.querySelector("[data-start-shift-cancel]")?.addEventListener("click", () => {
+    // Without a shift the only way out of this page is to leave the POS.
+    if (posWorkspace && !posWorkspace.hidden) closePos();
+    else hideStartShift();
+  });
   document.querySelector("[data-close-shift-cancel]")?.addEventListener("click", () => { if (closeShiftModal) closeShiftModal.hidden = true; });
-  document.querySelector("[data-start-shift-confirm]")?.addEventListener("click", async () => {
+  const startShiftConfirm = document.querySelector("[data-start-shift-confirm]");
+  startShiftAmount?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.repeat) { event.preventDefault(); startShiftConfirm?.click(); }
+  });
+  startShiftConfirm?.addEventListener("click", async () => {
     if (startShiftError) startShiftError.hidden = true;
+    startShiftConfirm.disabled = true;
     try {
       const b = new FormData(); b.set("action", "open"); b.set("opening_balance", String(num(startShiftAmount?.value)));
       const res = await fetch(`${getBasePath()}api/shifts.php`, { method: "POST", body: b });
       const d = await res.json();
       if (!res.ok || !d.ok) throw new Error(d.message || "Could not start shift.");
-      if (startShiftModal) startShiftModal.hidden = true;
+      if (d.shift) currentShift = d.shift;
       await refreshShift();
+      hideStartShift();
+      if (posWorkspace && !posWorkspace.hidden) focusPosSearch();
       if (typeof loadShiftsList === "function") loadShiftsList();
-    } catch (err) { if (startShiftError) { startShiftError.textContent = err.message; startShiftError.hidden = false; } }
+    } catch (err) {
+      if (startShiftError) {
+        startShiftError.textContent = err instanceof TypeError ? salesLabel("No connection. Check your internet and try again.", "Hakuna mtandao. Angalia intaneti kisha jaribu tena.") : err.message;
+        startShiftError.hidden = false;
+      }
+      refreshShift(); // a shift started on another device also opens the POS
+    } finally {
+      startShiftConfirm.disabled = false;
+    }
   });
   // Shift Summary & Reports Modal
   const shiftSummaryModal = document.querySelector("[data-shift-summary-modal]");
@@ -8651,6 +8684,15 @@ const setupSalesPage = () => {
 
   document.querySelector("[data-close-shift-confirm]")?.addEventListener("click", async () => {
     if (closeShiftError) closeShiftError.hidden = true;
+    // An empty box is not 0: it would record all the expected cash as missing.
+    if (!/\d/.test(closeShiftAmount?.value || "")) {
+      if (closeShiftError) {
+        closeShiftError.textContent = salesLabel("Enter the cash you counted. Type 0 if the till is empty.", "Andika fedha ulizohesabu. Andika 0 kama droo haina fedha.");
+        closeShiftError.hidden = false;
+      }
+      closeShiftAmount?.focus();
+      return;
+    }
     try {
       const b = new FormData(); b.set("action", "close"); b.set("closing_balance", String(num(closeShiftAmount?.value)));
       const res = await fetch(`${getBasePath()}api/shifts.php`, { method: "POST", body: b });

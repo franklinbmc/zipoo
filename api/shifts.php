@@ -249,7 +249,10 @@ try {
         if (!$shift) {
             respond(422, ['ok' => false, 'message' => 'No open shift to close.']);
         }
-        $closing = round((float) ($_POST['closing_balance'] ?? 0), 2);
+        if (!is_numeric($_POST['closing_balance'] ?? null)) {
+            respond(422, ['ok' => false, 'message' => 'Enter the cash you counted.']);
+        }
+        $closing = round((float) $_POST['closing_balance'], 2);
         $notes = trim((string) ($_POST['notes'] ?? ''));
         $totals = shift_sales_totals($pdo, $businessId, (int) $shift['id']);
         $walletCash = shift_wallet_cash($pdo, $businessId, $shift, $totals['cash_sales']);
