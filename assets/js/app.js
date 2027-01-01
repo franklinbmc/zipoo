@@ -147,7 +147,9 @@ const AUTO_SW_TRANSLATIONS = {
   "Item": "Bidhaa",
   "Action": "Kitendo",
   "Cart is empty": "Kikapu hakina bidhaa",
-  "Tap products below to add them to this sale.": "Gusa bidhaa hapa chini kuziongeza kwenye mauzo haya.",
+  "Add a product or service to start this sale.": "Ongeza bidhaa au huduma kuanza mauzo haya.",
+  "Open Product/Service": "Fungua Bidhaa/Huduma",
+  "Product/Service": "Bidhaa/Huduma",
   "No products match your search.": "Hakuna bidhaa zinazolingana na utafutaji wako.",
   "Grand Total": "Jumla Kuu",
   "Clear": "Futa",
@@ -7298,7 +7300,7 @@ const setupSalesPage = () => {
   };
   const closePos = () => {
     exitFullscreen();
-    posWorkspace?.classList.remove("pos-fs");
+    posWorkspace?.classList.remove("pos-fs", "pos-picking");
     closeWorkspace(posWorkspace);
     if (new URLSearchParams(window.location.search).get("workspace") === "pos") {
       window.location.href = `${getBasePath()}dashboard`;
@@ -8086,6 +8088,7 @@ const setupSalesPage = () => {
   const posTotalEl = document.querySelector("[data-pos-total]");
   const posClearBtn = document.querySelector("[data-pos-clear]");
   const posCheckoutBtn = document.querySelector("[data-pos-checkout]");
+  const posPickerDone = document.querySelector("[data-pos-picker-done]");
 
   // Customer modal
   const posCustomerModal = document.querySelector("[data-pos-customer-modal]");
@@ -8179,6 +8182,10 @@ const setupSalesPage = () => {
     if (posTotalEl) posTotalEl.textContent = formatCurrency(total);
     if (posCheckoutBtn) posCheckoutBtn.disabled = !has || !currentShift;
     if (posClearBtn) posClearBtn.disabled = !has;
+    if (posPickerDone) {
+      const count = posCart.reduce((sum, line) => sum + line.qty, 0);
+      posPickerDone.textContent = salesLabel("Done", "Maliza") + (count ? ` (${count})` : "");
+    }
     if (typeof persistActiveTicket === "function") persistActiveTicket();
   };
 
@@ -8868,6 +8875,17 @@ const setupSalesPage = () => {
   document.querySelectorAll("[data-open-pos-workspace]").forEach((btn) => {
     btn.addEventListener("click", openPos);
   });
+
+  // Below desktop width the product list is its own page. It stays open so several products can be added.
+  const showPosProducts = (show) => {
+    posWorkspace?.classList.toggle("pos-picking", show);
+    posCategory = "all";
+    if (posSearch) posSearch.value = "";
+    renderPosCategories();
+    renderPosProducts();
+  };
+  document.querySelector("[data-pos-open-products]")?.addEventListener("click", () => showPosProducts(true));
+  document.querySelectorAll("[data-pos-close-products]").forEach((btn) => btn.addEventListener("click", () => showPosProducts(false)));
 
   let posSearchTimer;
   posSearch?.addEventListener("input", () => {

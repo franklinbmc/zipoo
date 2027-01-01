@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=190">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=191">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=8">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=9">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -165,6 +165,18 @@
           <button class="btn btn-outline btn-sm" type="button" data-pos-change-customer>Change</button>
         </div>
 
+        <!-- Phones and tablets: products open as their own page -->
+        <button class="pos-total-bar pos-open-products" type="button" data-pos-open-products>
+          <span>Open Product/Service</span>
+          <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M184 112l144 144-144 144" /></svg>
+        </button>
+        <div class="pos-picker-head">
+          <button class="icon-button" type="button" data-pos-close-products aria-label="Back">
+            <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M328 112L184 256l144 144" /></svg>
+          </button>
+          <h2>Product/Service</h2>
+        </div>
+
         <!-- Product search -->
         <div class="customers-search-wrap pos-search-wrap">
           <svg viewBox="0 0 512 512" aria-hidden="true">
@@ -190,7 +202,7 @@
         <div class="company-users-empty" data-pos-cart-empty style="text-align: center; padding: 28px 16px; background: #f8fafc; border: 1px dashed var(--color-line); border-radius: 12px;">
           <svg class="svg-ico empty-ico" viewBox="0 0 512 512" aria-hidden="true"><path d="M80 112h336l-44 192H160L112 80H48M184 416a28 28 0 100 56 28 28 0 000-56m176 0a28 28 0 100 56 28 28 0 000-56" /></svg>
           <strong style="display: block; color: var(--color-navy); font-size: 1rem; margin-bottom: 4px;">Cart is empty</strong>
-          <p style="margin: 0; font-size: 0.84rem; color: var(--color-muted);">Tap products below to add them to this sale.</p>
+          <p style="margin: 0; font-size: 0.84rem; color: var(--color-muted);">Add a product or service to start this sale.</p>
         </div>
 
         <!-- Category filter pills -->
@@ -211,6 +223,7 @@
           <button class="btn btn-danger-outline" type="button" data-pos-clear disabled>Clear</button>
           <button class="btn btn-primary" type="button" data-pos-checkout disabled>Checkout</button>
         </div>
+        <button class="btn btn-primary full pos-picker-done" type="button" data-pos-close-products data-pos-picker-done>Done</button>
       </div>
     </section>
   </div>
@@ -904,6 +917,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=241" defer></script>
+  <script src="/assets/js/app.js?v=242" defer></script>
 </body>
 </html>

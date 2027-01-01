@@ -7318,6 +7318,38 @@ button.report-list-row:focus-visible {
   stroke-linejoin: round;
 }
 
+/* POS below desktop width: the sale and the product list are separate pages (.pos-picking shows the list). */
+.pos-open-products,
+.pos-picker-head,
+.pos-picker-done { display: none; }
+@media (max-width: 1023.98px) {
+  .pos-open-products {
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    margin-bottom: 12px;
+    border: 0;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .pos-open-products svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 44px; stroke-linecap: round; stroke-linejoin: round; }
+  .pos-body > .pos-category-filters,
+  [data-pos-workspace]:not(.pos-picking) .pos-body > :is(.pos-search-wrap, .pos-product-list, .pos-product-empty),
+  .pos-picking .pos-body > :is(.pos-tickets, .pos-shift-strip, .pos-customer-bar, .pos-open-products, .pos-cart-wrap, [data-pos-cart-empty]),
+  .pos-picking .pos-actions { display: none; }
+  [data-pos-workspace].pos-picking .pos-fs-exit { display: none !important; }
+  /* Clears the footer. Outranks the general 12px phone padding. */
+  [data-pos-workspace] .fullscreen-body.pos-body { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+  .pos-body { grid-auto-rows: max-content; } /* a long cart scrolls with the page */
+  .pos-picking .pos-body { display: flex; flex-direction: column; overflow: hidden; }
+  .pos-picking .pos-body > * { flex: 0 0 auto; }
+  .pos-picking .pos-body > .pos-product-list { flex: 0 1 auto; min-height: 0; max-height: none; }
+  .pos-picking .pos-picker-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .pos-picker-head h2 { margin: 0; font-size: 1.1rem; color: var(--color-navy); }
+  .pos-picking .pos-picker-done { display: flex; min-height: 48px; }
+}
+
 /* ======================= Bottom App Navigation Bar (Vodacom M-Pesa Style) ======================= */
 .app-bottom-bar {
   position: fixed !important;
