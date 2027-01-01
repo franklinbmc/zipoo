@@ -156,6 +156,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Checkout": "Malipo",
   "Select Customer": "Chagua Mteja",
   "Change customer": "Badilisha mteja",
+  "Scan QR code or barcode": "Skani QR au barcode",
   "Customer": "Mteja",
   "Search customer": "Tafuta mteja",
   "Use Customer": "Tumia Mteja",
@@ -7289,7 +7290,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the product page with it.
-    if (!fs) closePosProducts();
+    if (!fs && !closePosScanner()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -8178,11 +8179,11 @@ const setupSalesPage = () => {
 
   // On the product page, tick what is already in the sale and show how many.
   const markPosProducts = () => {
-    posProductList?.querySelectorAll("[data-product-id]").forEach((row) => {
-      const qty = posCart.find((line) => String(line.id) === row.dataset.productId)?.qty || 0;
-      row.classList.toggle("is-picked", qty > 0);
-      row.setAttribute("aria-pressed", String(qty > 0));
-      row.querySelector(".pos-product-price").dataset.qty = qty > 1 ? ` × ${qty}` : "";
+    posProductList?.querySelectorAll("[data-product-id]").forEach((item) => {
+      const qty = posCart.find((line) => String(line.id) === item.dataset.productId)?.qty || 0;
+      item.classList.toggle("is-picked", qty > 0);
+      item.querySelector(".pos-product-row").setAttribute("aria-pressed", String(qty > 0));
+      item.querySelector(".pos-product-price").dataset.qty = qty > 1 ? ` × ${qty}` : "";
     });
   };
 
@@ -8872,10 +8873,22 @@ const setupSalesPage = () => {
       row.className = "pos-product-row" + (out ? " is-out" : "");
       const meta = isProduct ? `${stock} ${p.unit || "pcs"}` : "";
       const metaHtml = meta ? `<span class="pos-product-meta">${meta}${out ? ` — ${salesLabel("Out of stock", "Stoku imeisha")}` : ""}</span>` : "";
-      row.dataset.productId = p.id;
       row.innerHTML = `<span class="pos-product-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="pos-product-text"><span class="pos-product-name">${escH(p.name)}</span>${metaHtml}</span><span class="pos-product-price">${formatCurrency(p.selling_price)}</span>`;
       if (!out) row.addEventListener("click", () => addToPosCart(p));
-      return row;
+      const less = document.createElement("button");
+      less.type = "button";
+      less.className = "pos-product-less";
+      less.setAttribute("aria-label", `${salesLabel("Remove one", "Punguza moja")}: ${p.name}`);
+      less.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>';
+      less.addEventListener("click", () => {
+        const line = posCart.find((l) => l.id === p.id);
+        if (line) changePosQty(p.id, line.qty - 1);
+      });
+      const item = document.createElement("div");
+      item.className = "pos-product-item";
+      item.dataset.productId = p.id;
+      item.append(row, less);
+      return item;
     }));
     markPosProducts();
   };
@@ -8900,6 +8913,7 @@ const setupSalesPage = () => {
     renderPosCategories();
     renderPosProducts();
   };
+  let posProductsStep = 0;
   const posProductsOpen = () => Boolean(posWorkspace?.classList.contains("pos-picking"));
   const closePosProducts = () => {
     if (!posProductsOpen()) return;
@@ -8908,10 +8922,100 @@ const setupSalesPage = () => {
   };
   document.querySelector("[data-pos-open-products]")?.addEventListener("click", () => {
     showPosProducts(true);
-    history.pushState({ posProducts: true }, ""); // gives the phone's Back button a step to undo
+    posProductsStep = Date.now();
+    history.pushState({ posProducts: posProductsStep }, ""); // gives the phone's Back button a step to undo
   });
   document.querySelectorAll("[data-pos-close-products]").forEach((btn) => btn.addEventListener("click", closePosProducts));
-  window.addEventListener("popstate", () => { if (posProductsOpen()) showPosProducts(false); });
+  window.addEventListener("popstate", () => {
+    if (posScanner?.open) stopPosScanner();
+    // Leaving the scanner lands on the product page's own step, so that page stays.
+    else if (posProductsOpen() && history.state?.posProducts !== posProductsStep) showPosProducts(false);
+  });
+
+  // Camera scanner for product QR codes and barcodes.
+  const posScanner = document.querySelector("[data-pos-scanner]");
+  const posScannerVideo = document.querySelector("[data-pos-scanner-video]");
+  const posScannerMessage = document.querySelector("[data-pos-scanner-message]");
+  let posScanStream = null;
+  let posScanReader = null;
+  let posScanRun = 0;
+  const stopPosScanner = () => {
+    posScanRun += 1;
+    posScanReader?.reset();
+    posScanReader = null;
+    posScanStream?.getTracks().forEach((track) => track.stop());
+    posScanStream = null;
+    if (posScanner?.open) posScanner.close();
+  };
+  function closePosScanner() {
+    if (!posScanner?.open) return false;
+    stopPosScanner();
+    history.back(); // drop the scanner's Back step
+    return true;
+  }
+  const loadScannerLibrary = () => window.ZXing ? Promise.resolve() : new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `${getBasePath()}assets/js/vendor/zxing.min.js`;
+    script.onload = resolve;
+    script.onerror = () => { script.remove(); reject(new Error("load")); };
+    document.head.append(script);
+  });
+  const usePosScan = (text) => {
+    const clean = (value) => {
+      const code = String(value || "").trim().toLowerCase();
+      return /^\d{12,}$/.test(code) ? code.replace(/^0+/, "") : code; // UPC codes are EAN codes without the leading 0
+    };
+    const code = clean(text);
+    const found = code ? cachedProducts.filter((p) => (!p.status || p.status === "active") && [p.barcode, p.sku].some((v) => clean(v) === code)) : [];
+    const only = found.length === 1 ? found[0] : null;
+    const sellable = only && (only.type === "service" || Number(only.current_stock) > 0);
+    posCategory = "all";
+    renderPosCategories();
+    // Anything that cannot be added straight away is shown as a search instead.
+    if (posSearch) posSearch.value = sellable ? "" : only ? only.barcode || only.sku : String(text).trim();
+    renderPosProducts();
+    if (!sellable) return;
+    addToPosCart(only);
+    posProductList?.querySelector(`[data-product-id="${only.id}"] .pos-product-row`)?.scrollIntoView({ block: "center" });
+  };
+  const openPosScanner = async () => {
+    if (!posScanner || posScanner.open) return;
+    const run = ++posScanRun;
+    const say = (en, sw) => { if (posScannerMessage) posScannerMessage.textContent = salesLabel(en, sw); };
+    say("Starting the camera...", "Kamera inawashwa...");
+    posScanner.showModal();
+    history.pushState({ posScanner: true }, "");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
+      const [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } })
+          .then((s) => { if (run !== posScanRun) s.getTracks().forEach((track) => track.stop()); else posScanStream = s; return s; }),
+        loadScannerLibrary(),
+      ]);
+      if (run !== posScanRun) return;
+      const { BarcodeFormat: F, DecodeHintType, BrowserMultiFormatReader } = window.ZXing;
+      posScanReader = new BrowserMultiFormatReader(new Map([
+        [DecodeHintType.POSSIBLE_FORMATS, [F.QR_CODE, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39]],
+        [DecodeHintType.TRY_HARDER, true],
+      ]), 150);
+      say("Hold the code inside the frame.", "Weka msimbo ndani ya fremu.");
+      await posScanReader.decodeFromStream(stream, posScannerVideo, (result) => {
+        if (!result || run !== posScanRun) return;
+        navigator.vibrate?.(80);
+        closePosScanner();
+        usePosScan(result.getText());
+      });
+    } catch (err) {
+      if (run !== posScanRun) return;
+      posScanStream?.getTracks().forEach((track) => track.stop());
+      if (err?.name === "NotAllowedError") say("The camera is blocked. Allow the camera for Zipoo in your settings, then try again. In the Zipoo Android app, install the latest version first.", "Kamera imezuiwa. Ruhusu kamera kwa Zipoo kwenye mipangilio, kisha jaribu tena. Kwenye app ya Android, sakinisha toleo jipya kwanza.");
+      else if (err?.name === "NotFoundError") say("No camera was found on this device.", "Hakuna kamera kwenye kifaa hiki.");
+      else say("The scanner could not start. Check your connection and try again.", "Skana haikuweza kuwaka. Angalia mtandao kisha jaribu tena.");
+    }
+  };
+  document.querySelector("[data-pos-scan]")?.addEventListener("click", openPosScanner);
+  document.querySelector("[data-pos-scanner-close]")?.addEventListener("click", closePosScanner);
+  posScanner?.addEventListener("cancel", (event) => { event.preventDefault(); closePosScanner(); });
 
   let posSearchTimer;
   posSearch?.addEventListener("input", () => {

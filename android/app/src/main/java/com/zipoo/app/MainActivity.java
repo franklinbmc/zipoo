@@ -21,6 +21,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
@@ -50,6 +51,7 @@ public class MainActivity extends FragmentActivity {
     private static final String HOST = Uri.parse(HOME_URL).getHost();
     private static final int ZIPOO_BLUE = Color.rgb(31, 47, 87);
     private static final int FILE_CHOOSER_REQUEST_CODE = 72;
+    private static final int CAMERA_REQUEST_CODE = 73;
     private static final String PREFS_NAME = "zipoo_android";
     private static final String PREF_HAS_AUTHENTICATED = "has_authenticated_session";
 
@@ -62,6 +64,7 @@ public class MainActivity extends FragmentActivity {
     private boolean firstPageLoaded = false;
     private boolean waitingForUnlock = false;
     private boolean darkPage = false;
+    private PermissionRequest cameraRequest;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -159,6 +162,20 @@ public class MainActivity extends FragmentActivity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != CAMERA_REQUEST_CODE || cameraRequest == null) {
+            return;
+        }
+        if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            cameraRequest.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        } else {
+            cameraRequest.deny();
+        }
+        cameraRequest = null;
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != FILE_CHOOSER_REQUEST_CODE || fileChooserCallback == null) {
@@ -210,6 +227,33 @@ public class MainActivity extends FragmentActivity {
         cookieManager.setAcceptThirdPartyCookies(webView, true);
 
         webView.setWebChromeClient(new WebChromeClient() {
+            // The product scanner needs the camera. Only Zipoo's own page may use it, and only for video.
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                boolean video = java.util.Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+                if (!video || !"https".equals(request.getOrigin().getScheme()) || !HOST.equalsIgnoreCase(request.getOrigin().getHost())) {
+                    request.deny();
+                    return;
+                }
+                if (ContextCompat.checkSelfPermission(MainActivity.this, android.Manifest.permission.CAMERA)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    return;
+                }
+                if (cameraRequest != null) {
+                    cameraRequest.deny();
+                }
+                cameraRequest = request;
+                requestPermissions(new String[]{android.Manifest.permission.CAMERA}, CAMERA_REQUEST_CODE);
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (request == cameraRequest) {
+                    cameraRequest = null;
+                }
+            }
+
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
