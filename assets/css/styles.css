@@ -7268,11 +7268,9 @@ button.report-list-row:focus-visible {
 .start-shift-page input { min-height: 56px; font-size: 1.4rem; font-weight: 800; }
 .start-shift-page .btn-primary { min-height: 52px; }
 .start-shift-page .shift-summary { margin: 0 !important; background: #fff !important; }
-.close-shift-cols, .close-shift-cols > div { display: grid; align-content: start; gap: 16px; min-width: 0; }
-/* Computers: the same width as the rest of the app. Close Shift has the till's figures beside the cash count. */
+/* Computers: the same width as the rest of the app. */
 @media (min-width: 1024px) {
   .modal-backdrop.start-shift-page > .app-modal { width: min(1100px, 95vw) !important; padding-inline: 0; } /* outranks the general modal width */
-  .close-shift-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; }
 }
 
 .pos-shift-strip:empty { display: none; }
