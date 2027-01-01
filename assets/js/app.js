@@ -155,6 +155,7 @@ const AUTO_SW_TRANSLATIONS = {
   "Clear": "Futa",
   "Checkout": "Malipo",
   "Select Customer": "Chagua Mteja",
+  "Change customer": "Badilisha mteja",
   "Customer": "Mteja",
   "Search customer": "Tafuta mteja",
   "Use Customer": "Tumia Mteja",
@@ -7287,6 +7288,8 @@ const setupSalesPage = () => {
     if (fs && !posWorkspace?.hidden) {
       posWorkspace?.classList.add("pos-fs");
     }
+    // In a full-screen browser the phone's Back button only leaves full screen, so close the product page with it.
+    if (!fs) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -8173,7 +8176,18 @@ const setupSalesPage = () => {
     return tr;
   };
 
+  // On the product page, tick what is already in the sale and show how many.
+  const markPosProducts = () => {
+    posProductList?.querySelectorAll("[data-product-id]").forEach((row) => {
+      const qty = posCart.find((line) => String(line.id) === row.dataset.productId)?.qty || 0;
+      row.classList.toggle("is-picked", qty > 0);
+      row.setAttribute("aria-pressed", String(qty > 0));
+      row.querySelector(".pos-product-price").dataset.qty = qty > 1 ? ` × ${qty}` : "";
+    });
+  };
+
   const renderPosCart = () => {
+    markPosProducts();
     const has = posCart.length > 0;
     if (posCartWrap) posCartWrap.hidden = !has;
     if (posCartEmpty) posCartEmpty.hidden = has;
@@ -8858,10 +8872,12 @@ const setupSalesPage = () => {
       row.className = "pos-product-row" + (out ? " is-out" : "");
       const meta = isProduct ? `${stock} ${p.unit || "pcs"}` : "";
       const metaHtml = meta ? `<span class="pos-product-meta">${meta}${out ? ` — ${salesLabel("Out of stock", "Stoku imeisha")}` : ""}</span>` : "";
-      row.innerHTML = `<span><span class="pos-product-name">${p.name}</span>${metaHtml}</span><span class="pos-product-price">${formatCurrency(p.selling_price)}</span>`;
+      row.dataset.productId = p.id;
+      row.innerHTML = `<span class="pos-product-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="pos-product-text"><span class="pos-product-name">${escH(p.name)}</span>${metaHtml}</span><span class="pos-product-price">${formatCurrency(p.selling_price)}</span>`;
       if (!out) row.addEventListener("click", () => addToPosCart(p));
       return row;
     }));
+    markPosProducts();
   };
 
   const refreshPosCatalogue = async () => {
@@ -8884,8 +8900,18 @@ const setupSalesPage = () => {
     renderPosCategories();
     renderPosProducts();
   };
-  document.querySelector("[data-pos-open-products]")?.addEventListener("click", () => showPosProducts(true));
-  document.querySelectorAll("[data-pos-close-products]").forEach((btn) => btn.addEventListener("click", () => showPosProducts(false)));
+  const posProductsOpen = () => Boolean(posWorkspace?.classList.contains("pos-picking"));
+  const closePosProducts = () => {
+    if (!posProductsOpen()) return;
+    showPosProducts(false);
+    history.back(); // drop the step added below
+  };
+  document.querySelector("[data-pos-open-products]")?.addEventListener("click", () => {
+    showPosProducts(true);
+    history.pushState({ posProducts: true }, ""); // gives the phone's Back button a step to undo
+  });
+  document.querySelectorAll("[data-pos-close-products]").forEach((btn) => btn.addEventListener("click", closePosProducts));
+  window.addEventListener("popstate", () => { if (posProductsOpen()) showPosProducts(false); });
 
   let posSearchTimer;
   posSearch?.addEventListener("input", () => {

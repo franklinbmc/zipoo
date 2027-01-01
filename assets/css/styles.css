@@ -6302,6 +6302,9 @@ button.report-list-row:focus-visible {
   flex: 0 0 auto;
 }
 
+.pos-change-customer { width: 48px; min-height: 40px; padding: 0; }
+.pos-change-customer svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
 .pos-search-wrap {
   margin-bottom: 12px;
 }
@@ -7320,6 +7323,7 @@ button.report-list-row:focus-visible {
 
 /* POS below desktop width: the sale and the product list are separate pages (.pos-picking shows the list). */
 .pos-open-products,
+.pos-product-check,
 .pos-picker-head,
 .pos-picker-done { display: none; }
 @media (max-width: 1023.98px) {
@@ -7348,6 +7352,16 @@ button.report-list-row:focus-visible {
   .pos-picking .pos-picker-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
   .pos-picker-head h2 { margin: 0; font-size: 1.1rem; color: var(--color-navy); }
   .pos-picking .pos-picker-done { display: flex; min-height: 48px; }
+  /* The list runs edge to edge. */
+  [data-pos-workspace].pos-picking .fullscreen-body.pos-body { width: 100% !important; max-width: none !important; padding-inline: 0; }
+  .pos-picking .pos-body > :is(.pos-picker-head, .pos-search-wrap) { margin-inline: 12px; }
+  .pos-picking .pos-product-list { border-inline: 0; border-radius: 0; }
+  .pos-picking .pos-product-text { flex: 1 1 auto; min-width: 0; }
+  .pos-picking .pos-product-check { display: grid; place-items: center; flex: 0 0 24px; height: 24px; box-sizing: border-box; border: 2px solid #94a3b8; border-radius: 50%; }
+  .pos-product-check svg { display: none; width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .pos-picking .is-picked .pos-product-check { border-color: #155eef; background: #155eef; }
+  .is-picked .pos-product-check svg { display: block; }
+  .pos-picking .is-picked .pos-product-price::after { content: attr(data-qty); color: #155eef; }
 }
 
 /* ======================= Bottom App Navigation Bar (Vodacom M-Pesa Style) ======================= */
