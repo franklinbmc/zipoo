@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Manage Zipoo products, services, inventory stock, purchasing and movements.">
   <title>Stock & Purchasing - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=193">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=194">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=11">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=12">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -470,14 +470,17 @@
             </label>
           </div>
 
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px;">
             <label class="form-field">
               <span>SKU / Product Code</span>
               <input type="text" name="sku" placeholder="e.g. SKU-001">
             </label>
             <label class="form-field">
               <span>Barcode</span>
-              <input type="text" name="barcode" placeholder="e.g. 789123456">
+              <div class="scan-field">
+                <input type="text" id="item-barcode" name="barcode" aria-label="Barcode" placeholder="e.g. 789123456">
+                <button class="scan-button" type="button" data-item-barcode-scan aria-label="Scan QR code or barcode" title="Scan QR code or barcode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 7h4v4H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h.01M17 14v3h-3"/></svg></button>
+              </div>
             </label>
           </div>
         </div>
@@ -851,6 +854,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=244" defer></script>
+  <script src="/assets/js/app.js?v=245" defer></script>
 </body>
 </html>

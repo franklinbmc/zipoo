@@ -24,10 +24,10 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Zipoo Sales: point of sale, invoices and sales reports.">
   <title>Sales - Zipoo</title>
-  <link rel="stylesheet" href="/assets/css/styles.css?v=193">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=194">
   <script src="/assets/js/offline.js?v=17"></script>
   <script src="/assets/js/dates.js?v=2"></script>
-  <link rel="stylesheet" href="/assets/css/dark.css?v=11">
+  <link rel="stylesheet" href="/assets/css/dark.css?v=12">
   <script src="/assets/js/theme.js?v=2"></script>
   <script src="/assets/js/pull-refresh.js?v=1" defer></script>
 </head>
@@ -183,7 +183,7 @@
             <path d="M221.09 64a157.09 157.09 0 10157.09 157.09A157.1 157.1 0 00221.09 64zM338.29 338.29L448 448" />
           </svg>
           <input type="search" class="customers-search-input" data-pos-search placeholder="Search products by name, SKU or barcode...">
-          <button class="pos-scan-button" type="button" data-pos-scan aria-label="Scan QR code or barcode" title="Scan QR code or barcode">
+          <button class="scan-button" type="button" data-pos-scan aria-label="Scan QR code or barcode" title="Scan QR code or barcode">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 7h4v4H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h.01M17 14v3h-3"/></svg>
           </button>
         </div>
@@ -215,16 +215,6 @@
         <div class="pos-product-list" data-pos-product-list></div>
         <div class="pos-product-empty" data-pos-product-empty hidden>No products match your search.</div>
       </div>
-
-      <dialog class="pos-scanner" data-pos-scanner aria-labelledby="pos-scanner-title">
-        <video data-pos-scanner-video playsinline muted></video>
-        <div class="pos-scanner-frame" aria-hidden="true"></div>
-        <div class="pos-scanner-bar">
-          <h2 id="pos-scanner-title">Scan QR code or barcode</h2>
-          <p data-pos-scanner-message role="status"></p>
-          <button class="btn btn-primary full" type="button" data-pos-scanner-close>Cancel</button>
-        </div>
-      </dialog>
 
       <!-- Sticky footer: grand total + actions -->
       <div class="pos-footer">
@@ -930,6 +920,6 @@
     </section>
   </div>
 
-  <script src="/assets/js/app.js?v=244" defer></script>
+  <script src="/assets/js/app.js?v=245" defer></script>
 </body>
 </html>

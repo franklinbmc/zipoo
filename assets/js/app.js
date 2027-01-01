@@ -462,6 +462,92 @@ const groupThousands = (raw) => {
   return grouped;
 };
 
+// Full-page camera scanner for QR codes and barcodes, shared by every scan button.
+// codeScanner.open(use) calls use(text) once with the code it reads. The phone's Back button closes it.
+const codeScanner = (() => {
+  let dialog = null;
+  let stream = null;
+  let reader = null;
+  let run = 0;
+  const say = (en, sw) => { dialog.querySelector("p").textContent = getSavedLanguage() === "sw" ? sw : en; };
+  const stop = () => {
+    run += 1;
+    reader?.reset();
+    reader = null;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = null;
+    if (dialog?.open) dialog.close();
+  };
+  const close = () => {
+    if (!dialog?.open) return false;
+    stop();
+    history.back(); // drop the Back step added when it opened
+    return true;
+  };
+  const build = () => {
+    const holder = document.createElement("div");
+    holder.innerHTML = `<dialog class="code-scanner" aria-labelledby="code-scanner-title">
+      <video playsinline muted></video>
+      <div class="code-scanner-frame" aria-hidden="true"></div>
+      <div class="code-scanner-bar">
+        <h2 id="code-scanner-title">Scan QR code or barcode</h2>
+        <p role="status"></p>
+        <button class="btn btn-primary full" type="button">Cancel</button>
+      </div>
+    </dialog>`;
+    document.body.append(holder);
+    dialog = holder.firstElementChild;
+    dialog.querySelector("button").addEventListener("click", close);
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
+    window.addEventListener("popstate", () => { if (dialog.open) stop(); });
+  };
+  const loadLibrary = () => window.ZXing ? Promise.resolve() : new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `${getBasePath()}assets/js/vendor/zxing.min.js`;
+    script.onload = resolve;
+    script.onerror = () => { script.remove(); reject(new Error("load")); };
+    document.head.append(script);
+  });
+  const open = async (use) => {
+    if (!dialog) build();
+    if (dialog.open) return;
+    const mine = ++run;
+    say("Starting the camera...", "Kamera inawashwa...");
+    dialog.showModal();
+    history.pushState({ codeScanner: true }, "");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
+      const camera = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } })
+        .then((s) => {
+          // Closed while the phone was still asking: switch the camera straight off again.
+          if (mine !== run) s.getTracks().forEach((track) => track.stop());
+          else stream = s;
+        });
+      await Promise.all([camera, loadLibrary()]);
+      if (mine !== run) return;
+      const { BarcodeFormat: F, DecodeHintType, BrowserMultiFormatReader } = window.ZXing;
+      reader = new BrowserMultiFormatReader(new Map([
+        [DecodeHintType.POSSIBLE_FORMATS, [F.QR_CODE, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39]],
+        [DecodeHintType.TRY_HARDER, true],
+      ]), 150);
+      say("Hold the code inside the frame.", "Weka msimbo ndani ya fremu.");
+      await reader.decodeFromStream(stream, dialog.querySelector("video"), (result) => {
+        if (!result || mine !== run) return;
+        navigator.vibrate?.(80);
+        close();
+        use(result.getText());
+      });
+    } catch (err) {
+      if (mine !== run) return;
+      stream?.getTracks().forEach((track) => track.stop());
+      if (err?.name === "NotAllowedError") say("The camera is blocked. Allow the camera for Zipoo in your settings, then try again. In the Zipoo Android app, install the latest version first.", "Kamera imezuiwa. Ruhusu kamera kwa Zipoo kwenye mipangilio, kisha jaribu tena. Kwenye app ya Android, sakinisha toleo jipya kwanza.");
+      else if (err?.name === "NotFoundError") say("No camera was found on this device.", "Hakuna kamera kwenye kifaa hiki.");
+      else say("The scanner could not start. Check your connection and try again.", "Skana haikuweza kuwaka. Angalia mtandao kisha jaribu tena.");
+    }
+  };
+  return { open, close };
+})();
+
 // Attach live thousand-separator formatting to a numeric <input>.
 const attachThousandsFormatting = (input) => {
   if (!input || input.dataset.thousandsBound === "true") return;
@@ -5966,6 +6052,15 @@ const setupStockPage = () => {
 
   attachThousandsFormatting(itemForm?.elements.selling_price);
   attachThousandsFormatting(itemForm?.elements.cost_price);
+  document.querySelector("[data-item-barcode-scan]")?.addEventListener("click", () => codeScanner.open((text) => {
+    const code = text.trim();
+    if (code.length > 100) { // the most the barcode column holds
+      const sw = getSavedLanguage() === "sw";
+      showAppModal(sw ? "Msimbo ni mrefu mno" : "Code too long", sw ? "Skani barcode ya bidhaa badala yake." : "Scan the product's barcode instead.");
+      return;
+    }
+    itemForm.elements.barcode.value = code;
+  }));
   itemForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (itemFormError) itemFormError.hidden = true;
@@ -7290,7 +7385,7 @@ const setupSalesPage = () => {
       posWorkspace?.classList.add("pos-fs");
     }
     // In a full-screen browser the phone's Back button only leaves full screen, so close the product page with it.
-    if (!fs && !closePosScanner()) closePosProducts();
+    if (!fs && !codeScanner.close()) closePosProducts();
   };
   document.addEventListener("fullscreenchange", syncPosFs);
   document.addEventListener("webkitfullscreenchange", syncPosFs);
@@ -8927,39 +9022,11 @@ const setupSalesPage = () => {
   });
   document.querySelectorAll("[data-pos-close-products]").forEach((btn) => btn.addEventListener("click", closePosProducts));
   window.addEventListener("popstate", () => {
-    if (posScanner?.open) stopPosScanner();
     // Leaving the scanner lands on the product page's own step, so that page stays.
-    else if (posProductsOpen() && history.state?.posProducts !== posProductsStep) showPosProducts(false);
+    if (posProductsOpen() && history.state?.posProducts !== posProductsStep) showPosProducts(false);
   });
 
-  // Camera scanner for product QR codes and barcodes.
-  const posScanner = document.querySelector("[data-pos-scanner]");
-  const posScannerVideo = document.querySelector("[data-pos-scanner-video]");
-  const posScannerMessage = document.querySelector("[data-pos-scanner-message]");
-  let posScanStream = null;
-  let posScanReader = null;
-  let posScanRun = 0;
-  const stopPosScanner = () => {
-    posScanRun += 1;
-    posScanReader?.reset();
-    posScanReader = null;
-    posScanStream?.getTracks().forEach((track) => track.stop());
-    posScanStream = null;
-    if (posScanner?.open) posScanner.close();
-  };
-  function closePosScanner() {
-    if (!posScanner?.open) return false;
-    stopPosScanner();
-    history.back(); // drop the scanner's Back step
-    return true;
-  }
-  const loadScannerLibrary = () => window.ZXing ? Promise.resolve() : new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = `${getBasePath()}assets/js/vendor/zxing.min.js`;
-    script.onload = resolve;
-    script.onerror = () => { script.remove(); reject(new Error("load")); };
-    document.head.append(script);
-  });
+  // A scanned code adds the product it belongs to.
   const usePosScan = (text) => {
     const clean = (value) => {
       const code = String(value || "").trim().toLowerCase();
@@ -8978,44 +9045,7 @@ const setupSalesPage = () => {
     addToPosCart(only);
     posProductList?.querySelector(`[data-product-id="${only.id}"] .pos-product-row`)?.scrollIntoView({ block: "center" });
   };
-  const openPosScanner = async () => {
-    if (!posScanner || posScanner.open) return;
-    const run = ++posScanRun;
-    const say = (en, sw) => { if (posScannerMessage) posScannerMessage.textContent = salesLabel(en, sw); };
-    say("Starting the camera...", "Kamera inawashwa...");
-    posScanner.showModal();
-    history.pushState({ posScanner: true }, "");
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
-      const [stream] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } })
-          .then((s) => { if (run !== posScanRun) s.getTracks().forEach((track) => track.stop()); else posScanStream = s; return s; }),
-        loadScannerLibrary(),
-      ]);
-      if (run !== posScanRun) return;
-      const { BarcodeFormat: F, DecodeHintType, BrowserMultiFormatReader } = window.ZXing;
-      posScanReader = new BrowserMultiFormatReader(new Map([
-        [DecodeHintType.POSSIBLE_FORMATS, [F.QR_CODE, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39]],
-        [DecodeHintType.TRY_HARDER, true],
-      ]), 150);
-      say("Hold the code inside the frame.", "Weka msimbo ndani ya fremu.");
-      await posScanReader.decodeFromStream(stream, posScannerVideo, (result) => {
-        if (!result || run !== posScanRun) return;
-        navigator.vibrate?.(80);
-        closePosScanner();
-        usePosScan(result.getText());
-      });
-    } catch (err) {
-      if (run !== posScanRun) return;
-      posScanStream?.getTracks().forEach((track) => track.stop());
-      if (err?.name === "NotAllowedError") say("The camera is blocked. Allow the camera for Zipoo in your settings, then try again. In the Zipoo Android app, install the latest version first.", "Kamera imezuiwa. Ruhusu kamera kwa Zipoo kwenye mipangilio, kisha jaribu tena. Kwenye app ya Android, sakinisha toleo jipya kwanza.");
-      else if (err?.name === "NotFoundError") say("No camera was found on this device.", "Hakuna kamera kwenye kifaa hiki.");
-      else say("The scanner could not start. Check your connection and try again.", "Skana haikuweza kuwaka. Angalia mtandao kisha jaribu tena.");
-    }
-  };
-  document.querySelector("[data-pos-scan]")?.addEventListener("click", openPosScanner);
-  document.querySelector("[data-pos-scanner-close]")?.addEventListener("click", closePosScanner);
-  posScanner?.addEventListener("cancel", (event) => { event.preventDefault(); closePosScanner(); });
+  document.querySelector("[data-pos-scan]")?.addEventListener("click", () => codeScanner.open(usePosScan));
 
   let posSearchTimer;
   posSearch?.addEventListener("input", () => {
